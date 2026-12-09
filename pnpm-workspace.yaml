@@ -1,0 +1,8 @@
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  # Prisma downloads its schema engine (used by migrations) on install.
+  "@prisma/engines": true
+  prisma: true
+  # tsx works without esbuild's install script: the binary comes from @esbuild/<platform>.
+  esbuild: false

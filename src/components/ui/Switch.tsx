@@ -1,0 +1,59 @@
+"use client";
+
+import { cx } from "@/lib/cx";
+
+type Naming =
+  /** id of the visible text that names the switch (preferred). */
+  | { labelledBy: string; label?: never }
+  /** Accessible name when there is no visible label. */
+  | { label: string; labelledBy?: never };
+
+export type SwitchProps = Naming & {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+  /** id of extra help text, e.g. the row's description. */
+  describedBy?: string;
+  className?: string;
+};
+
+/**
+ * On/off toggle: <button role="switch" aria-checked> (PRD §6). A native button, so
+ * Space and Enter toggle it. Track 56 × 32 px: lime when on, gray-700 when off.
+ */
+export function Switch({
+  checked,
+  onCheckedChange,
+  disabled,
+  labelledBy,
+  label,
+  describedBy,
+  className,
+}: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      aria-label={label}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={() => onCheckedChange(!checked)}
+      className={cx(
+        "relative inline-flex h-8 w-14 flex-none items-center rounded-full p-1",
+        "transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+        checked ? "bg-primary" : "bg-gray-700",
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cx(
+          "size-6 rounded-full bg-black transition-transform duration-200",
+          checked ? "translate-x-6" : "translate-x-0",
+        )}
+      />
+    </button>
+  );
+}

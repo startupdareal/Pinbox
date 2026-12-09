@@ -1,0 +1,512 @@
+// Pinbox database schema.
+// The connection URL lives in prisma.config.ts (Prisma 7), not here.
+//
+// Conventions
+// - Tables and columns are snake_case in Postgres (@@map / @map), camelCase in TypeScript.
+// - IDs are UUID v7: unique and roughly time-ordered.
+// - Every row belongs to a user and is deleted with that user (onDelete: Cascade).
+// - Email bodies are never stored (PRD §7). Only metadata and the LLM's output.
+// - Secrets are stored encrypted, in columns whose names end in `Enc` / `_enc`.
+//   tests/guards/schema.test.ts enforces both rules.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Users and sign-in ──────────────────────────────────────────────────────
+
+/// A Pinbox user. Field names follow Auth.js, which reads and writes this table.
+model User {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  name          String?
+  email         String    @unique
+  emailVerified DateTime? @map("email_verified") @db.Timestamptz(3)
+  image         String?
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions       Session[]
+  googleAccount  GoogleAccount?
+  llmConnection  LlmConnection?
+  settings       Settings?
+  threads        Thread[]
+  messages       MessageMeta[]
+  notes          Note[]
+  contacts       Contact[]
+  customBoards   CustomBoard[]
+  feedbackEvents FeedbackEvent[]
+  dailySummaries DailySummary[]
+
+  @@map("users")
+}
+
+/// Auth.js database session. The browser's cookie holds the random session token;
+/// this table holds only its SHA-256 hash (src/server/auth/adapter.ts).
+model Session {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// SHA-256 hex of the cookie's token, never the token itself.
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// The user's Gmail connection. Also serves as the Auth.js "account" row for Google:
+/// our adapter (task 2.2) reads and writes it, and encrypts the tokens before saving.
+/// One per user in the MVP (PRD §5: one Gmail account per user).
+model GoogleAccount {
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  userId               String              @unique @map("user_id") @db.Uuid
+  /// Google's stable account ID (OpenID `sub`), Auth.js's providerAccountId.
+  googleSub            String              @unique @map("google_sub")
+  /// The Gmail address, from Google's profile.
+  email                String
+  refreshTokenEnc      String?             @map("refresh_token_enc")
+  accessTokenEnc       String?             @map("access_token_enc")
+  accessTokenExpiresAt DateTime?           @map("access_token_expires_at") @db.Timestamptz(3)
+  /// Scopes Google actually granted, space-separated.
+  scope                String
+  status               GoogleAccountStatus @default(ACTIVE)
+
+  // Sync state.
+  /// Last Gmail historyId fully processed. Gmail IDs are unsigned 64-bit; they fit in BIGINT.
+  historyId            BigInt?   @map("history_id")
+  syncState            SyncState @default(IDLE) @map("sync_state")
+  firstSyncStartedAt   DateTime? @map("first_sync_started_at") @db.Timestamptz(3)
+  firstSyncCompletedAt DateTime? @map("first_sync_completed_at") @db.Timestamptz(3)
+  lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  /// Short machine-readable reason, never message content.
+  lastSyncError        String?   @map("last_sync_error")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("google_accounts")
+}
+
+enum GoogleAccountStatus {
+  ACTIVE
+  /// Google refused the refresh token (revoked or expired): the user must sign in again.
+  NEEDS_RECONNECT
+  /// "Desconectar Gmail" was used. Sync is stopped.
+  DISCONNECTED
+}
+
+enum SyncState {
+  IDLE
+  FIRST_SYNC
+  SYNCING
+  ERROR
+}
+
+// ─── Settings and LLM connection ────────────────────────────────────────────
+
+/// One row per user. Defaults match PRD §4.8.
+model Settings {
+  userId String @id @map("user_id") @db.Uuid
+
+  // O que vira post-it
+  showNeedsReply  Boolean @default(true) @map("show_needs_reply")
+  showNeedsAction Boolean @default(true) @map("show_needs_action")
+  showDeadlines   Boolean @default(true) @map("show_deadlines")
+  showGoodToKnow  Boolean @default(true) @map("show_good_to_know")
+  /// "Newsletters e promoções": when on, they become Good to know notes.
+  showNewsletters Boolean @default(false) @map("show_newsletters")
+
+  // Atualização e resumo
+  syncFrequency    SyncFrequency @default(HOURLY) @map("sync_frequency")
+  /// "HH:MM" in the user's time zone. One of 07:00, 08:00, 09:00, 18:00 (validated in the app).
+  dailySummaryTime String        @default("08:00") @map("daily_summary_time")
+
+  // Idioma e região
+  aiLanguage AiLanguage @default(PT_BR) @map("ai_language")
+  /// IANA time zone, e.g. America/Sao_Paulo. Replaced by the browser's on first visit.
+  timeZone   String     @default("America/Sao_Paulo") @map("time_zone")
+
+  // Aparência (D14)
+  tiltNotes Boolean @default(true) @map("tilt_notes")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("settings")
+}
+
+enum SyncFrequency {
+  EVERY_15_MIN
+  HOURLY
+  TWICE_DAILY
+}
+
+enum AiLanguage {
+  PT_BR
+  EN
+  ES
+}
+
+/// The user's own LLM provider (PRD §4.9). One per user.
+model LlmConnection {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  userId     String      @unique @map("user_id") @db.Uuid
+  provider   LlmProvider
+  /// Model name. For Azure OpenAI, unused (the deployment decides the model).
+  model      String?
+  /// Server address, for Azure OpenAI, Ollama and OpenAI-compatible providers.
+  baseUrl    String?     @map("base_url")
+  /// Azure OpenAI deployment name.
+  deployment String?
+
+  apiKeyEnc   String? @map("api_key_enc")
+  /// Shown in the UI as ••••••••a1b2. The key itself never goes back to the browser.
+  apiKeyLast4 String? @map("api_key_last4")
+
+  status        LlmConnectionStatus @default(NOT_CONFIGURED)
+  lastError     LlmErrorKind?       @map("last_error")
+  lastCheckedAt DateTime?           @map("last_checked_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("llm_connections")
+}
+
+enum LlmProvider {
+  ANTHROPIC
+  OPENAI
+  GEMINI
+  AZURE_OPENAI
+  OLLAMA
+  OPENAI_COMPATIBLE
+}
+
+/// "Testando…" is a UI-only state and is not stored.
+enum LlmConnectionStatus {
+  NOT_CONFIGURED
+  CONNECTED
+  ERROR
+}
+
+enum LlmErrorKind {
+  AUTH
+  MODEL_NOT_FOUND
+  UNREACHABLE
+  RATE_LIMITED
+  INVALID_OUTPUT
+  UNKNOWN
+}
+
+// ─── Gmail data (metadata only) ─────────────────────────────────────────────
+
+/// A Gmail thread: the unit that becomes one sticky note (PRD req. 11).
+model Thread {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  gmailThreadId  String    @map("gmail_thread_id")
+  subject        String
+  messageCount   Int       @map("message_count")
+  firstMessageAt DateTime  @map("first_message_at") @db.Timestamptz(3)
+  lastMessageAt  DateTime  @map("last_message_at") @db.Timestamptz(3)
+  /// Newest message not sent by the user. Null when every message is the user's (D10).
+  lastInboundAt  DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  /// The user sent a message after the last inbound one (D11).
+  userReplied    Boolean   @default(false) @map("user_replied")
+
+  /// Gmail historyId of the newest change stored for this thread.
+  historyId         BigInt?       @map("history_id")
+  /// historyId the current analysis was made from. Equal to historyId when up to date (idempotency).
+  analyzedHistoryId BigInt?       @map("analyzed_history_id")
+  analysisState     AnalysisState @default(PENDING) @map("analysis_state")
+  analysisAttempts  Int           @default(0) @map("analysis_attempts")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages MessageMeta[]
+  note     Note?
+  contacts ThreadContact[]
+  pins     CustomBoardPin[]
+  feedback FeedbackEvent[]
+
+  @@unique([userId, gmailThreadId])
+  @@index([userId, lastMessageAt(sort: Desc)])
+  @@index([userId, analysisState])
+  @@map("threads")
+}
+
+enum AnalysisState {
+  /// Waiting for the LLM (none connected yet, or queued).
+  PENDING
+  DONE
+  /// Two invalid LLM answers: shown as the gray "Não foi possível resumir" note (PRD req. 19).
+  FAILED
+  /// Not sent to the LLM, e.g. every message is from the user (D10).
+  NOT_NEEDED
+}
+
+/// Headers of one Gmail message. No body, ever.
+model MessageMeta {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  threadId        String   @map("thread_id") @db.Uuid
+  gmailMessageId  String   @map("gmail_message_id")
+  sentAt          DateTime @map("sent_at") @db.Timestamptz(3)
+  fromName        String?  @map("from_name")
+  fromEmail       String   @map("from_email")
+  /// [{ "name": string | null, "email": string }]
+  toAddresses     Json     @default("[]") @map("to_addresses")
+  /// [{ "name": string | null, "email": string }]
+  ccAddresses     Json     @default("[]") @map("cc_addresses")
+  labelIds        String[] @map("label_ids")
+  isFromUser      Boolean  @map("is_from_user")
+  /// File names only; attachments are never downloaded (PRD req. 13).
+  attachmentNames String[] @map("attachment_names")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gmailMessageId])
+  @@index([threadId, sentAt])
+  @@map("messages")
+}
+
+// ─── Notes ──────────────────────────────────────────────────────────────────
+
+/// The sticky note for a thread, with the LLM's stored output (PRD req. 21).
+model Note {
+  id       String @id @default(uuid(7)) @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  threadId String @unique @map("thread_id") @db.Uuid
+
+  /// What the LLM chose.
+  llmCategory NoteCategory @map("llm_category")
+  /// What the board shows, after Settings switches (D13) and user feedback.
+  category    NoteCategory
+  skipReason  SkipReason?  @map("skip_reason")
+  actionKind  ActionKind?  @map("action_kind")
+
+  title   String
+  summary String
+  task    String?
+  dueDate DateTime? @map("due_date") @db.Date
+  /// Full validated LLM output: waiting_on_you, key_dates, timeline, why_flagged…
+  /// Null when the analysis failed and this is the fallback note.
+  output  Json?
+
+  status   NoteStatus   @default(OPEN)
+  override NoteOverride @default(NONE)
+
+  /// prompts/<name>.vN.md that produced this note, e.g. "classify-thread.v1".
+  promptVersion String?      @map("prompt_version")
+  llmProvider   LlmProvider? @map("llm_provider")
+  llmModel      String?      @map("llm_model")
+
+  /// Copy of the thread's last message time, so the board sorts without a join.
+  sortAt          DateTime  @map("sort_at") @db.Timestamptz(3)
+  statusChangedAt DateTime? @map("status_changed_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, category, sortAt(sort: Desc)])
+  @@map("notes")
+}
+
+enum NoteCategory {
+  NEEDS_REPLY
+  NEEDS_ACTION
+  DEADLINE
+  GOOD_TO_KNOW
+  SKIPPED
+}
+
+enum SkipReason {
+  NEWSLETTER
+  NOTIFICATION
+  RECEIPT
+  PROMOTION
+  OTHER
+}
+
+/// Needs action subtype shown as the note's tag (D9).
+enum ActionKind {
+  FORM
+  DOWNLOAD
+  SIGN
+  PAY
+  BOOK
+  OTHER
+}
+
+enum NoteStatus {
+  OPEN
+  /// "Concluído" (PRD req. 30).
+  DONE
+  /// Removed automatically (PRD req. 29).
+  EXPIRED
+}
+
+/// The user's correction, which later LLM runs must not undo.
+enum NoteOverride {
+  NONE
+  /// "Não é importante": keep it in Skipped.
+  NOT_IMPORTANT
+  /// "Deveria estar no quadro": keep it on the board.
+  SHOULD_BE_ON_BOARD
+}
+
+// ─── Contacts ───────────────────────────────────────────────────────────────
+
+/// A person the user emails with, built from From / To / Cc (PRD §4.6).
+model Contact {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  /// Lowercased.
+  email          String
+  name           String?
+  company        String?
+  companySource  CompanySource? @map("company_source")
+  lastEmailAt    DateTime       @map("last_email_at") @db.Timestamptz(3)
+  /// Messages the user sent to this person. Used by the "Sem contato" status.
+  emailsFromUser Int            @default(0) @map("emails_from_user")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threads ThreadContact[]
+
+  @@unique([userId, email])
+  @@index([userId, lastEmailAt(sort: Desc)])
+  @@map("contacts")
+}
+
+enum CompanySource {
+  /// From the email domain (D16).
+  DOMAIN
+  /// Named by the LLM from the thread.
+  LLM
+}
+
+model ThreadContact {
+  threadId  String @map("thread_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+
+  thread  Thread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([threadId, contactId])
+  @@index([contactId])
+  @@map("thread_contacts")
+}
+
+// ─── Custom boards ──────────────────────────────────────────────────────────
+
+model CustomBoard {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  userId     String          @map("user_id") @db.Uuid
+  /// At most 4 words, written by the LLM; the user can rename it.
+  name       String
+  /// The user's goal, 10–500 characters (validated in the app).
+  goal       String
+  buildState BoardBuildState @default(BUILDING) @map("build_state")
+  builtAt    DateTime?       @map("built_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pins CustomBoardPin[]
+
+  @@index([userId, createdAt])
+  @@map("custom_boards")
+}
+
+enum BoardBuildState {
+  BUILDING
+  READY
+  FAILED
+}
+
+/// A thread pinned to a custom board because it scored ≥ 0.6 (D6).
+model CustomBoardPin {
+  boardId       String   @map("board_id") @db.Uuid
+  threadId      String   @map("thread_id") @db.Uuid
+  /// 0 to 1, from the LLM.
+  score         Float
+  promptVersion String   @map("prompt_version")
+  pinnedAt      DateTime @default(now()) @map("pinned_at") @db.Timestamptz(3)
+
+  board  CustomBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  thread Thread      @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, threadId])
+  @@index([threadId])
+  @@map("custom_board_pins")
+}
+
+// ─── Feedback and daily summary ─────────────────────────────────────────────
+
+/// Every feedback click, for the importance-accuracy metrics (PRD §8).
+model FeedbackEvent {
+  id       String       @id @default(uuid(7)) @db.Uuid
+  userId   String       @map("user_id") @db.Uuid
+  threadId String?      @map("thread_id") @db.Uuid
+  kind     FeedbackKind
+  /// The note's category when the user clicked.
+  category NoteCategory
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread Thread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("feedback_events")
+}
+
+enum FeedbackKind {
+  NOT_IMPORTANT
+  DONE
+  SHOULD_BE_ON_BOARD
+}
+
+/// The paragraph at the top of the board (PRD req. 22–23). One per user per local day.
+model DailySummary {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  /// The user's local date.
+  date          DateTime @db.Date
+  periodStart   DateTime @map("period_start") @db.Timestamptz(3)
+  periodEnd     DateTime @map("period_end") @db.Timestamptz(3)
+  text          String
+  onBoardCount  Int      @map("on_board_count")
+  skippedCount  Int      @map("skipped_count")
+  /// Null when no LLM call was needed (nothing new, D15).
+  promptVersion String?  @map("prompt_version")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("daily_summaries")
+}

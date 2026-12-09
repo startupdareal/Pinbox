@@ -1,0 +1,23 @@
+# Local development database. Not for production.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pinbox
+      POSTGRES_PASSWORD: pinbox
+      POSTGRES_DB: pinbox
+    ports:
+      # Bound to localhost only, so the dev database isn't reachable from the network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pinbox-pg:/var/lib/postgresql/data
+      # Creates the pinbox_test database for integration tests on first start.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pinbox -d pinbox"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pinbox-pg:

@@ -1,0 +1,36 @@
+// URL paths of the signed-in app, in pt-BR to match the UI. Use these, not string literals.
+
+export const routes = {
+  login: "/entrar",
+  board: "/quadro",
+  skipped: "/quadro/ignorados",
+  conversation: (threadId: string) => `/conversa/${encodeURIComponent(threadId)}`,
+  contacts: "/contatos",
+  newBoard: "/quadros/novo",
+  customBoard: (boardId: string) => `/quadros/${encodeURIComponent(boardId)}`,
+  settings: "/configuracoes",
+} as const;
+
+/** Which sidebar item a page belongs to, so it can be marked as current (PRD req. 66). */
+export type SidebarSection =
+  | { kind: "board" }
+  | { kind: "contacts" }
+  | { kind: "settings" }
+  | { kind: "new-board" }
+  | { kind: "custom-board"; boardId: string }
+  | { kind: "none" };
+
+function isUnder(pathname: string, base: string): boolean {
+  return pathname === base || pathname.startsWith(`${base}/`);
+}
+
+export function sidebarSection(pathname: string): SidebarSection {
+  // Skipped list and conversation pages belong to the main board, as in the design.
+  if (isUnder(pathname, routes.board) || isUnder(pathname, "/conversa")) return { kind: "board" };
+  if (isUnder(pathname, routes.contacts)) return { kind: "contacts" };
+  if (isUnder(pathname, routes.settings)) return { kind: "settings" };
+  if (isUnder(pathname, routes.newBoard)) return { kind: "new-board" };
+  const board = /^\/quadros\/([^/]+)/.exec(pathname);
+  if (board) return { kind: "custom-board", boardId: decodeURIComponent(board[1]) };
+  return { kind: "none" };
+}

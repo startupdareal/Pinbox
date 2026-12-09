@@ -1,0 +1,105 @@
+import type { Job } from "pg-boss";
+import { describe, expect, it, vi } from "vitest";
+import { jobs } from "./definitions";
+import type { JobHandlers } from "./handlers";
+import { enqueue } from "./queue";
+import { registerHandlers } from "./worker";
+
+const USER = "0193a000-0000-7000-8000-000000000001";
+
+describe("job definitions", () => {
+  it("gives every job a unique queue name", () => {
+    const names = Object.values(jobs).map((job) => job.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("runs at most one first sync per user at a time", () => {
+    expect(jobs.firstSync.policy).toBe("exclusive");
+    expect(jobs.firstSync.singletonKey({ userId: USER })).toBe(USER);
+    expect(jobs.firstSync.defaults).toMatchObject({ retryBackoff: true });
+  });
+});
+
+describe("enqueue", () => {
+  it("sends the job to its queue with its defaults and a per-user key", async () => {
+    const send = vi.fn(async () => "job-1");
+    expect(await enqueue("firstSync", { userId: USER }, { send })).toBe("job-1");
+    expect(send).toHaveBeenCalledWith(
+      "gmail-first-sync",
+      { userId: USER },
+      {
+        ...jobs.firstSync.defaults,
+        singletonKey: USER,
+      },
+    );
+  });
+
+  it("returns null when the same job is already queued or running", async () => {
+    const send = vi.fn(async () => null);
+    expect(await enqueue("firstSync", { userId: USER }, { send })).toBeNull();
+  });
+
+  it.each([
+    ["a user id that isn't a UUID", { userId: "123" }],
+    ["extra fields (payloads hold ids only)", { userId: USER, body: "Oi Ana, segue o contrato" }],
+    ["no user id", {}],
+  ])("rejects %s before anything is sent", async (_, payload) => {
+    const send = vi.fn();
+    await expect(enqueue("firstSync", payload as never, { send })).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerHandlers", () => {
+  function fakeBoss() {
+    const workers = new Map<string, (batch: Job<object>[]) => Promise<void>>();
+    const work = vi.fn(async (name: string, handler: (batch: Job<object>[]) => Promise<void>) => {
+      workers.set(name, handler);
+      return `worker-${name}`;
+    });
+    return { boss: { work } as never, workers };
+  }
+
+  const job = (data: object, id = "j1") => ({ id, name: "gmail-first-sync", data }) as Job<object>;
+
+  it("registers a worker for every queue", async () => {
+    const { boss, workers } = fakeBoss();
+    const handlers: JobHandlers = { firstSync: vi.fn(async () => {}) };
+    const ids = await registerHandlers(boss, handlers);
+    expect([...workers.keys()]).toEqual(Object.values(jobs).map((j) => j.name));
+    expect(ids).toHaveLength(Object.keys(jobs).length);
+  });
+
+  it("passes each job's validated payload to its handler", async () => {
+    const { boss, workers } = fakeBoss();
+    const firstSync = vi.fn(async () => {});
+    await registerHandlers(boss, { firstSync });
+
+    await workers.get("gmail-first-sync")!([
+      job({ userId: USER }, "a"),
+      job({ userId: USER }, "b"),
+    ]);
+    expect(firstSync).toHaveBeenCalledTimes(2);
+    expect(firstSync).toHaveBeenCalledWith({ userId: USER });
+  });
+
+  it("fails the job (so pg-boss retries) when the handler throws", async () => {
+    const { boss, workers } = fakeBoss();
+    await registerHandlers(boss, {
+      firstSync: async () => {
+        throw new Error("Gmail is down");
+      },
+    });
+    await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
+      "Gmail is down",
+    );
+  });
+
+  it("fails a job whose payload is invalid, without calling the handler", async () => {
+    const { boss, workers } = fakeBoss();
+    const firstSync = vi.fn(async () => {});
+    await registerHandlers(boss, { firstSync });
+    await expect(workers.get("gmail-first-sync")!([job({ userId: "nope" })])).rejects.toThrow();
+    expect(firstSync).not.toHaveBeenCalled();
+  });
+});

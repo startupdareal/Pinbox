@@ -1,0 +1,223 @@
+// UI copy shared by several screens, in pt-BR (PRD §1). Wording follows the design canvas.
+// Text used by one screen only stays in that screen's component.
+//
+// Labels for database enums are typed Record<Enum, string>: adding an enum value without
+// a label fails the type check. The enums module is plain constants, safe in the browser.
+
+import type {
+  ActionKind,
+  AiLanguage,
+  LlmErrorKind,
+  LlmProvider,
+  NoteCategory,
+  SkipReason,
+  SyncFrequency,
+} from "@/generated/prisma/enums";
+import { formatDueDate } from "./format";
+
+/** "1 e-mail", "2 e-mails". Zero takes the plural, as Brazilian UIs usually write it. */
+export function plural(count: number, singular: string, pluralForm: string): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+// ─── Navigation and shared actions ──────────────────────────────────────────
+
+export const nav = {
+  main: "Principal",
+  board: "Quadro",
+  contacts: "Contatos",
+  settings: "Configurações",
+  myBoards: "Meus quadros",
+  createBoard: "Criar quadro personalizado",
+  myBoardsHint: "Crie um quadro para um objetivo, como uma mudança ou uma contratação.",
+  connectedInbox: "Caixa conectada",
+  readOnly: "Somente leitura",
+} as const;
+
+export const actions = {
+  readSummary: "Ler resumo",
+  seeSkipped: "Ver ignorados",
+  moreActions: "Mais ações",
+  done: "Concluído",
+  notImportant: "Não é importante",
+  shouldBeOnBoard: "Deveria estar no quadro",
+  undo: "Desfazer",
+  close: "Fechar",
+  cancel: "Cancelar",
+  saved: "Salvo",
+  openInGmail: "Ver os e-mails originais no Gmail",
+} as const;
+
+// ─── Notes ──────────────────────────────────────────────────────────────────
+
+/** A category's name, e.g. in Settings and on conversation pages. */
+export const categoryLabel: Record<NoteCategory, string> = {
+  NEEDS_REPLY: "Precisa responder",
+  NEEDS_ACTION: "Precisa de ação",
+  DEADLINE: "Prazo",
+  GOOD_TO_KNOW: "Para saber",
+  SKIPPED: "Ignorado",
+};
+
+export type BoardFilter = "ALL" | Exclude<NoteCategory, "SKIPPED">;
+
+/** Board filter buttons, in display order (PRD req. 24). */
+export const boardFilters: { id: BoardFilter; label: string }[] = [
+  { id: "ALL", label: "Todas" },
+  { id: "NEEDS_REPLY", label: "Precisa responder" },
+  { id: "NEEDS_ACTION", label: "Precisa de ação" },
+  { id: "DEADLINE", label: "Prazos" },
+  { id: "GOOD_TO_KNOW", label: "Para saber" },
+];
+
+/** "Todas · 8". */
+export function filterLabel(label: string, count: number): string {
+  return `${label} · ${count}`;
+}
+
+/** Needs action subtype shown as the note's tag (D9). */
+export const actionKindLabel: Record<ActionKind, string> = {
+  FORM: "Formulário",
+  DOWNLOAD: "Download",
+  SIGN: "Assinar",
+  PAY: "Pagar",
+  BOOK: "Agendar",
+  OTHER: "Precisa de ação",
+};
+
+/**
+ * The tag at the top of a note: "Prazo 14/12" for deadlines (PRD req. 25), the action
+ * subtype for Needs action (D9), otherwise the category.
+ */
+export function noteTag(note: {
+  category: NoteCategory;
+  dueDate?: Date | null;
+  actionKind?: ActionKind | null;
+}): string {
+  if (note.category === "DEADLINE" && note.dueDate) return `Prazo ${formatDueDate(note.dueDate)}`;
+  if (note.category === "NEEDS_ACTION" && note.actionKind) return actionKindLabel[note.actionKind];
+  return categoryLabel[note.category];
+}
+
+export const noteCopy = {
+  todo: "A fazer:",
+  /** Fallback note after two failed LLM answers (PRD req. 19). */
+  summaryFailed: "Não foi possível resumir",
+} as const;
+
+/** "1 e-mail", "5 e-mails na conversa", as on the design's notes. */
+export function threadSize(messages: number): string {
+  return messages === 1 ? "1 e-mail" : `${messages} e-mails na conversa`;
+}
+
+/** "Mostrando 3 de 8 notas". */
+export function showingNotes(shown: number, total: number): string {
+  return `Mostrando ${shown} de ${plural(total, "nota", "notas")}`;
+}
+
+// ─── Skipped ────────────────────────────────────────────────────────────────
+
+/** Chip labels in the skipped strip: "Newsletters · 58". */
+export const skipReasonPlural: Record<SkipReason, string> = {
+  NEWSLETTER: "Newsletters",
+  NOTIFICATION: "Notificações",
+  RECEIPT: "Recibos",
+  PROMOTION: "Promoções",
+  OTHER: "Outros",
+};
+
+/** One row in the skipped list. */
+export const skipReasonLabel: Record<SkipReason, string> = {
+  NEWSLETTER: "Newsletter",
+  NOTIFICATION: "Notificação",
+  RECEIPT: "Recibo",
+  PROMOTION: "Promoção",
+  OTHER: "Outro",
+};
+
+/** "134 e-mails ficaram fora do quadro". */
+export function skippedHeading(count: number): string {
+  return count === 1 ? "1 e-mail ficou fora do quadro" : `${count} e-mails ficaram fora do quadro`;
+}
+
+// ─── Contacts ───────────────────────────────────────────────────────────────
+
+export type ContactStatus =
+  | { kind: "WAITING_ON_YOU" }
+  | { kind: "NEEDS_ACTION" }
+  | { kind: "DEADLINE"; dueDate: Date }
+  | { kind: "UP_TO_DATE" }
+  | { kind: "OUT_OF_TOUCH" };
+
+/** Contacts status column (PRD req. 38). */
+export function contactStatusLabel(status: ContactStatus): string {
+  switch (status.kind) {
+    case "WAITING_ON_YOU":
+      return "Esperando por você";
+    case "NEEDS_ACTION":
+      return "Precisa de ação";
+    case "DEADLINE":
+      return `Prazo ${formatDueDate(status.dueDate)}`;
+    case "UP_TO_DATE":
+      return "Em dia";
+    case "OUT_OF_TOUCH":
+      return "Sem contato";
+  }
+}
+
+// ─── LLM connection ─────────────────────────────────────────────────────────
+
+/** Provider select, in the design's order (PRD req. 56). */
+export const llmProviderLabel: Record<LlmProvider, string> = {
+  ANTHROPIC: "Anthropic (Claude)",
+  OPENAI: "OpenAI",
+  GEMINI: "Google (Gemini)",
+  AZURE_OPENAI: "Azure OpenAI",
+  OLLAMA: "Local (Ollama)",
+  OPENAI_COMPATIBLE: "Compatível com OpenAI (URL própria)",
+};
+
+/** Status chip (PRD req. 57). "testing" exists only in the browser. */
+export const llmStatusLabel = {
+  NOT_CONFIGURED: "Não configurado",
+  testing: "Testando…",
+  CONNECTED: "Conectado",
+  ERROR: "Erro",
+} as const;
+
+/** Plain reason under the "Erro" chip (PRD req. 58, D8). */
+export const llmErrorMessage: Record<LlmErrorKind, string> = {
+  AUTH: "A chave de API não foi aceita. Confira se ela está correta e ativa.",
+  MODEL_NOT_FOUND: "O modelo não foi encontrado. Confira o nome do modelo.",
+  UNREACHABLE: "Não foi possível falar com o servidor. Confira o endereço e se ele está no ar.",
+  RATE_LIMITED: "O provedor recusou por excesso de pedidos. Tente de novo em alguns minutos.",
+  INVALID_OUTPUT: "O modelo respondeu num formato que o Pinbox não entende. Tente outro modelo.",
+  UNKNOWN: "Algo deu errado ao falar com o provedor. Tente de novo.",
+};
+
+/** Features that use the connection (PRD req. 61). */
+export const llmFeatures = [
+  "Detectar e-mails importantes",
+  "Resumos dos post-its e das conversas",
+  "Resumo do dia",
+  "Quadros personalizados por objetivo",
+] as const;
+
+export const llmFeatureState = { active: "Ativo", waiting: "Aguardando conexão" } as const;
+
+// ─── Settings ───────────────────────────────────────────────────────────────
+
+export const syncFrequencyLabel: Record<SyncFrequency, string> = {
+  EVERY_15_MIN: "A cada 15 minutos",
+  HOURLY: "A cada hora",
+  TWICE_DAILY: "Duas vezes por dia",
+};
+
+/** Daily summary times offered in Settings (PRD req. 53). */
+export const dailySummaryTimes = ["07:00", "08:00", "09:00", "18:00"] as const;
+
+export const aiLanguageLabel: Record<AiLanguage, string> = {
+  PT_BR: "Português (Brasil)",
+  EN: "English",
+  ES: "Español",
+};

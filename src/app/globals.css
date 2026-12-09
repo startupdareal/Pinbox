@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+/*
+ * Pinbox design tokens, from the Coderhouse UI Library (design/tokens.json).
+ * tests/guards/design-tokens.test.ts checks these values against that file.
+ *
+ * Tailwind's default colors, radii and shadows are switched off (`initial`), so only
+ * design-system values can be used. Spacing keeps Tailwind's 4 px step; use multiples
+ * of 2 for the 8-point grid: 2 = 8px (xs), 4 = 16px (s), 6 = 24px (m), 8 = 32px (l),
+ * 10 = 40px (xl), 12 = 48px (2x-l).
+ */
+@theme {
+  /* ─── Colors ─────────────────────────────────────────────── */
+  --color-*: initial;
+
+  /* Lime, the brand color. Always black text on it. */
+  --color-primary: #e0ff00;
+  /* Orange. Accent bars, link underlines. Not for text on white (3.0:1). */
+  --color-secondary: #ff6422;
+  /* Cream surface. */
+  --color-tertiary: #fcf7f0;
+  /* Purple. Only the one call-to-action button per view, white label. */
+  --color-cta: #8443d8;
+
+  --color-black: #000000;
+  --color-white: #ffffff;
+  /* #8C8C8C fails 4.5:1 on white: never small text (PRD §6). */
+  --color-gray-800: #8c8c8c;
+  --color-gray-700: #d1d1d1;
+  --color-gray-600: #dddddd;
+  --color-gray-500: #e8e8e8;
+  --color-gray-400: #f3f3f3;
+  --color-gray-300: #f9f9f9;
+
+  --color-success: #50c24e;
+  /* Use black text on it (D8). White fails at small sizes. */
+  --color-error: #ff2222;
+  --color-link: var(--color-secondary);
+  --color-overlay: #191919e6;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Sticky note fills by category (PRD req. 15). */
+  --color-note-reply: var(--color-primary);
+  --color-note-action: var(--color-white);
+  --color-note-deadline: var(--color-tertiary);
+  --color-note-fyi: var(--color-gray-400);
+
+  /* ─── Type ───────────────────────────────────────────────── */
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  /* Graphik isn't licensed yet (PRD §6): headings fall back to Inter. */
+  --font-display: "Graphik", var(--font-inter), system-ui, sans-serif;
+
+  /* Headings (display family). Size, line height and weight in one class: text-heading-h4. */
+  --text-hero-1: 82px;
+  --text-hero-1--line-height: 1.3;
+  --text-hero-1--font-weight: 700;
+  --text-hero-2: 68px;
+  --text-hero-2--line-height: 1.3;
+  --text-hero-2--font-weight: 700;
+  --text-heading-h1: 60px;
+  --text-heading-h1--line-height: 1.3;
+  --text-heading-h1--font-weight: 700;
+  --text-heading-h2: 50px;
+  --text-heading-h2--line-height: 1.3;
+  --text-heading-h2--font-weight: 700;
+  --text-heading-h3: 44px;
+  --text-heading-h3--line-height: 1.3;
+  --text-heading-h3--font-weight: 700;
+  --text-heading-h4: 34px;
+  --text-heading-h4--line-height: 1.3;
+  --text-heading-h4--font-weight: 700;
+  --text-heading-h5: 28px;
+  --text-heading-h5--line-height: 1.3;
+  --text-heading-h5--font-weight: 700;
+  --text-heading-h6: 24px;
+  --text-heading-h6--line-height: 1.3;
+  --text-heading-h6--font-weight: 700;
+  --text-subtitle-l: 28px;
+  --text-subtitle-l--line-height: 1.3;
+  --text-subtitle-l--font-weight: 400;
+  --text-subtitle-m: 24px;
+  --text-subtitle-m--line-height: 1.3;
+  --text-subtitle-m--font-weight: 400;
+  --text-subtitle-s: 20px;
+  --text-subtitle-s--line-height: 1.3;
+  --text-subtitle-s--font-weight: 400;
+
+  /* Content headings (display family): card and note titles. */
+  --text-content-l: 24px;
+  --text-content-l--line-height: 1.3;
+  --text-content-l--font-weight: 600;
+  --text-content-m: 20px;
+  --text-content-m--line-height: 1.3;
+  --text-content-m--font-weight: 600;
+  --text-content-s: 18px;
+  --text-content-s--line-height: 1.3;
+  --text-content-s--font-weight: 600;
+
+  /* Body text (Inter). Add font-medium or font-bold for the Medium and Bold variants. */
+  --text-body-l: 18px;
+  --text-body-l--line-height: 1.5;
+  --text-body-m: 16px;
+  --text-body-m--line-height: 1.5;
+  --text-body-s: 14px;
+  --text-body-s--line-height: 1.5;
+  /* "Body XSS" in the library: legal lines, help text, small labels. */
+  --text-body-xss: 12px;
+  --text-body-xss--line-height: 1.5;
+
+  --text-button-s: 13px;
+  --text-button-s--line-height: 1.5;
+  --text-button-s--font-weight: 700;
+  --text-button-m: 15px;
+  --text-button-m--line-height: 1.5;
+  --text-button-m--font-weight: 700;
+  --text-button-l: 16px;
+  --text-button-l--line-height: 1.5;
+  --text-button-l--font-weight: 700;
+
+  /* ─── Shape and depth ────────────────────────────────────── */
+  --radius-*: initial;
+  --radius-s: 10px;
+  /* The default for buttons, inputs, cards, notes, dialogs. */
+  --radius-m: 12px;
+  /* Use rounded-full for pills, avatars and toggle tracks. */
+
+  /* Shadows only on floating surfaces: notes, cards, menus, dialogs (PRD §6). */
+  --shadow-*: initial;
+  --shadow-card: 0 10px 36px rgba(0, 0, 0, 0.1);
+  --shadow-card-hover: 0 20px 46px rgba(0, 0, 0, 0.1);
+  --shadow-menu: 8px 18px 36px rgba(0, 0, 0, 0.1);
+  --shadow-dialog: 8px 42px 80px rgba(0, 0, 0, 0.1);
+
+  /* ─── Layout ─────────────────────────────────────────────── */
+  /* Below this width the sidebar stacks above the content (PRD req. 67). */
+  --breakpoint-nav: 50rem;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    /* Focus ring color. Dark surfaces set it to white (see .surface-dark). */
+    --focus-ring: var(--color-black);
+  }
+
+  body {
+    background: var(--color-white);
+    color: var(--color-black);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+  }
+
+  /* Links: black text, orange underline. Orange alone is too faint on white (3.0:1). */
+  a {
+    color: var(--color-black);
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-secondary);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  /* One visible focus style for every control, keyboard only. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  label[for],
+  select {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* For black surfaces such as the daily summary card: white text and a white focus ring. */
+@utility surface-dark {
+  background-color: var(--color-black);
+  color: var(--color-white);
+  --focus-ring: var(--color-white);
+}

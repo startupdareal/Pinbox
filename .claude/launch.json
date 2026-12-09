@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pinbox-ui-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev", "--port", "3100"],
+      "port": 3100,
+      "env": {
+        "DATABASE_URL": "postgresql://preview:preview@localhost:5432/preview",
+        "APP_URL": "http://localhost:3100",
+        "AUTH_SECRET": "ui-preview-only-not-a-real-secret-000000",
+        "GOOGLE_CLIENT_ID": "ui-preview-only.apps.googleusercontent.com",
+        "GOOGLE_CLIENT_SECRET": "ui-preview-only",
+        "ENCRYPTION_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "ENCRYPTION_KEY_ID": "preview",
+        "LLM_ALLOW_PRIVATE_HOSTS": "false",
+        "LOG_LEVEL": "info"
+      }
+    }
+  ]
+}

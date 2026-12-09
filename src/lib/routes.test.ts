@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { routes, sidebarSection } from "./routes";
+
+describe("sidebarSection", () => {
+  it.each([
+    ["/quadro", { kind: "board" }],
+    ["/quadro/ignorados", { kind: "board" }],
+    ["/conversa/abc", { kind: "board" }], // conversation pages keep "Quadro" active
+    ["/contatos", { kind: "contacts" }],
+    ["/configuracoes", { kind: "settings" }],
+    ["/quadros/novo", { kind: "new-board" }],
+    ["/quadros/0193-board", { kind: "custom-board", boardId: "0193-board" }],
+    ["/entrar", { kind: "none" }],
+    ["/", { kind: "none" }],
+    ["/quadrox", { kind: "none" }], // a prefix alone isn't a match
+  ])("%s → %o", (path, expected) => {
+    expect(sidebarSection(path)).toEqual(expected);
+  });
+});
+
+describe("routes", () => {
+  it("builds dynamic paths, encoding the id", () => {
+    expect(routes.conversation("18c2f0a")).toBe("/conversa/18c2f0a");
+    expect(routes.customBoard("a b")).toBe("/quadros/a%20b");
+    expect(sidebarSection(routes.customBoard("a b"))).toEqual({
+      kind: "custom-board",
+      boardId: "a b",
+    });
+  });
+});

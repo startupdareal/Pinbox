@@ -1,0 +1,255 @@
+# Tasks: Pinbox MVP
+
+Source: [`0001-prd-pinbox-mvp.md`](0001-prd-pinbox-mvp.md) · Approved stack: Next.js (App Router) + TypeScript, Postgres + Prisma, pg-boss, Auth.js v5, Tailwind v4, Vitest.
+
+How we work: one sub-task at a time. After each one: run the tests, check it off here, stop and report. Commit when a parent task is complete.
+
+## Relevant Files
+
+### Project and config
+
+- `package.json`, `pnpm-lock.yaml`: scripts `dev`, `worker`, `test`, `lint`, `typecheck`, `db:migrate`, `db:seed`, `eval`.
+- `docker-compose.yml`: local Postgres.
+- `.env.example`: placeholder values for every env var. `.env.local` stays out of git.
+- `src/env.ts`: validates env vars at startup (Zod) and fails fast.
+- `vitest.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `next.config.ts`.
+- `README.md`: local setup, including the Google Cloud OAuth client in Testing mode.
+
+### Database
+
+- `prisma/schema.prisma`: all tables (see 1.3).
+- `prisma/migrations/`: generated migrations.
+- `prisma/seed.ts`: fake user, threads and notes for UI work without Gmail.
+- `src/server/db.ts`: Prisma client singleton.
+
+### Design system and layout
+
+- `src/styles/globals.css`: Tailwind v4 `@theme` tokens (colors, type, spacing, radius, shadows).
+- `src/components/ui/*.tsx`: Button, IconButton, Tag, Chip, Switch, Select, TextField, TextArea, Dialog, Menu, Toast (+ `*.test.tsx`).
+- `src/components/sidebar/Sidebar.tsx` (+ test): the shared sidebar.
+- `src/app/(app)/layout.tsx`: signed-in layout with the sidebar.
+- `src/lib/format.ts` (+ test): pt-BR dates, relative time, currency.
+- `src/lib/copy.ts`: all pt-BR UI copy in one place.
+- `src/server/log.ts` (+ test): logger that redacts tokens, keys and email bodies.
+
+### Auth and crypto
+
+- `src/server/crypto/encryption.ts` (+ test): AES-256-GCM with key IDs.
+- `src/server/crypto/key-provider.ts`: `KeyProvider` interface, env provider (KMS provider later).
+- `src/server/auth/config.ts`: Auth.js config (Google provider, scopes, database sessions).
+- `src/server/auth/adapter.ts` (+ test): adapter wrapper that encrypts tokens into `google_accounts`.
+- `src/server/auth/google-tokens.ts` (+ test): refresh the access token; handle revoked grants.
+- `src/server/auth/require-user.ts`: session guard for pages, server actions and routes.
+- `src/middleware.ts`: redirect signed-out users to `/entrar`.
+- `src/app/entrar/page.tsx`: Login screen.
+- `src/app/api/auth/[...nextauth]/route.ts`.
+- `public/google-g-logo.svg`: official "G" from Google's branding kit.
+
+### LLM gateway
+
+- `src/server/llm/gateway.ts` (+ test): `generateJson({ prompt, schema })`, retry once on invalid output.
+- `src/server/llm/types.ts`, `src/server/llm/errors.ts`: provider config types and error taxonomy.
+- `src/server/llm/registry.ts`: provider → adapter map (adding a provider touches only this and its adapter).
+- `src/server/llm/adapters/anthropic.ts`, `openai-compatible.ts`, `gemini.ts`, `fake.ts` (+ tests).
+- `src/server/llm/url-guard.ts` (+ test): blocks private and loopback hosts unless `LLM_ALLOW_PRIVATE_HOSTS=true`.
+- `src/server/llm/connection.ts` (+ test): save, test, mask key, health status.
+- `src/server/llm/schemas/thread-analysis.ts`, `daily-summary.ts`, `board-name.ts`, `board-relevance.ts` (+ tests).
+- `src/server/llm/prompts.ts` (+ test): loads versioned prompt files.
+- `prompts/classify-thread.v1.md`, `daily-summary.v1.md`, `board-name.v1.md`, `board-relevance.v1.md`.
+
+### Gmail and pipeline
+
+- `src/server/gmail/client.ts` (+ test): GET-only client with allowlisted paths, backoff.
+- `tests/guards/gmail-readonly.test.ts`: fails if any Gmail write call exists in the code (PRD req. 8).
+- `src/server/gmail/parse.ts` (+ test): headers, MIME body, attachment names.
+- `src/server/gmail/clean.ts` (+ test): HTML to text, strip quoted replies and signatures, trim to fit.
+- `src/server/gmail/sync.ts` (+ test): first 30-day import and history sync.
+- `src/server/pipeline/process-thread.ts` (+ test): classify, summarize, upsert note.
+- `src/server/pipeline/category-rules.ts` (+ test): priority order and Settings switches.
+- `src/server/pipeline/note-lifecycle.ts` (+ test): auto-removal rules (PRD req. 29).
+- `src/server/pipeline/daily-summary.ts` (+ test).
+- `src/server/pipeline/board-matching.ts` (+ test).
+- `src/server/contacts/extract.ts`, `status.ts` (+ tests).
+- `src/server/jobs/queue.ts`, `src/server/jobs/definitions.ts`, `src/server/jobs/schedules.ts`.
+- `worker/index.ts`: worker process entry point.
+- `tests/fixtures/threads/*.json`: labeled fake threads. `scripts/eval-classification.ts`: `pnpm eval`.
+
+### Screens
+
+- `src/app/(app)/quadro/page.tsx`, `src/app/(app)/quadro/ignorados/page.tsx`
+- `src/components/note/Note.tsx`, `NoteMenu.tsx` (+ tests), `src/components/board/*`
+- `src/app/(app)/conversa/[id]/page.tsx`
+- `src/app/(app)/contatos/page.tsx`
+- `src/app/(app)/quadros/novo/page.tsx`, `src/app/(app)/quadros/[id]/page.tsx`
+- `src/app/(app)/configuracoes/page.tsx` and its section components.
+- `src/server/queries/*.ts` (+ tests): data loaders for each screen.
+
+### Notes
+
+- Unit tests sit next to the code as `*.test.ts(x)`. Cross-cutting tests live in `tests/`.
+- `pnpm test` runs the unit tests (no database needed); `pnpm test path/to/file` runs one file.
+- `pnpm test:db` runs the database tests in `tests/db/*.db.test.ts` against `pinbox_test` (override with `TEST_DATABASE_URL`). It applies migrations first and empties the tables before each test. Needs `pnpm db:up`.
+- The LLM is never called in automated tests: they use the `fake` adapter or mocked HTTP. Only `pnpm eval` calls a real provider, and you run it by hand.
+
+## Decisions (Open Questions and design gaps)
+
+Each one is the simplest reasonable option. Change any of them before we reach the task that uses it.
+
+| #   | Question                                                                                  | Decision                                                                                                                                                                                                                                                                                                 |
+| --- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Data retention, deletion after "Desconectar Gmail" (OQ 1)                                 | Delete all email-derived data **right away** in a background job: threads, message metadata, notes, contacts, custom boards, daily summaries and feedback events. Keep only the user row and Settings. This meets the 30-day limit. While connected, data stays until a note's own lifecycle removes it. |
+| D2  | Board before an LLM is connected (OQ 2)                                                   | An empty-state card: "Conecte uma IA para ver seus post-its", how many threads are waiting, and a button to Settings → Conexão com IA. No hosted model.                                                                                                                                                  |
+| D3  | Where "Concluído" and "Não é importante" go (OQ 3)                                        | A "⋯" icon button (44 px, `aria-label="Mais ações"`) in the note's top-right corner opens a menu with both items.                                                                                                                                                                                        |
+| D4  | First sync window (OQ 4)                                                                  | 30 days, as one constant: `FIRST_SYNC_DAYS`.                                                                                                                                                                                                                                                             |
+| D5  | Rename and delete custom boards (OQ 5)                                                    | A "⋯" menu in the board header: "Renomear" (dialog with a text field) and "Excluir quadro" (confirmation dialog).                                                                                                                                                                                        |
+| D6  | Relevance threshold (OQ 6)                                                                | 0.6, as one constant: `BOARD_MATCH_THRESHOLD`.                                                                                                                                                                                                                                                           |
+| D7  | Skipped list (OQ 7)                                                                       | Its own page, `/quadro/ignorados`: a list of subject, sender, reason and date, reason filter chips, and "Deveria estar no quadro" on each row.                                                                                                                                                           |
+| D8  | LLM error state (OQ 8)                                                                    | An "Erro" chip with the `error` fill (#FF2222) and **black** text (white fails contrast). Below it, a plain pt-BR sentence for the reason: wrong key, model not found, server unreachable or rate limited.                                                                                               |
+| D9  | Needs action tag: the design shows "Formulário" and "Download", the PRD says the category | The LLM returns an optional `action_kind` (`form`, `download`, `sign`, `pay`, `book`, `other`). The tag shows its pt-BR label ("Formulário", "Download", "Assinar", "Pagar", "Agendar"); for `other` or nothing, "Precisa de ação". The filter and colors still use the category.                        |
+| D10 | Which threads to import                                                                   | Gmail query `newer_than:30d -in:spam -in:trash -in:chats`. Threads where every message is from the user are stored but not sent to the LLM; this saves cost.                                                                                                                                             |
+| D11 | "User replied" detection (PRD req. 29)                                                    | A message in the thread has the `SENT` label, or its `From` is the user's address, and it is newer than the last message from someone else.                                                                                                                                                              |
+| D12 | Expired `historyId` (Gmail returns 404)                                                   | Re-run the 30-day import. It is idempotent, so nothing is duplicated.                                                                                                                                                                                                                                    |
+| D13 | Turning a category off in Settings                                                        | Applies to existing notes too: they move to Skipped with reason "Other", and come back if the switch is turned on again. No LLM call.                                                                                                                                                                    |
+| D14 | Note tilt setting (Design §6)                                                             | A switch "Inclinar post-its" in a small "Aparência" group at the end of Settings. Always off under `prefers-reduced-motion`. Each note's angle comes from its thread ID, so it doesn't jump between renders.                                                                                             |
+| D15 | First daily summary                                                                       | Covers everything since the first sync finished. If nothing arrived, it says so in one sentence and makes no LLM call.                                                                                                                                                                                   |
+| D16 | Company for contacts                                                                      | From the email domain, except free-mail domains (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, uol.com.br, bol.com.br…), which show nothing unless the LLM named a company.                                                                                                                |
+| D17 | KMS (PRD §7)                                                                              | Local dev uses `ENCRYPTION_KEY` through the `KeyProvider` interface. A KMS provider is a pre-production task, outside this list.                                                                                                                                                                         |
+| D18 | Board updates during first sync                                                           | While a sync is running, the board polls for new notes every 5 seconds. No websockets in the MVP.                                                                                                                                                                                                        |
+
+## Tasks
+
+- [x] 1.0 Project setup, database schema, design tokens and the shared sidebar layout
+  - [x] 1.1 Create the Next.js + TypeScript app with pnpm, ESLint, Prettier and Vitest. Add the `test`, `lint` and `typecheck` scripts and a `.gitignore` that excludes `.env*.local`. One smoke test passes.
+    - Done: Next.js 16.5 (App Router, `src/`), Node 24+, pnpm 12. The `.gitignore` ignores every `.env*` file except `.env.example`. Prettier skips `tasks/` and `KICKOFF-claude-code.md`. `typecheck` runs `next typegen` first, so route types such as `LayoutProps` exist.
+  - [x] 1.2 Add `docker-compose.yml` (Postgres 17), Prisma, `.env.example` and `src/env.ts`, which validates every env var and fails fast with a clear message.
+    - Done: Prisma 7.10 (config in `prisma.config.ts`, client generated to `src/generated/prisma`, `@prisma/adapter-pg` driver). `src/instrumentation.ts` validates env when the server starts. A test keeps `.env.example` in sync with `src/env.ts`. Compose also creates `pinbox_test` for integration tests.
+    - Verified with Docker: Postgres 17 starts healthy on `127.0.0.1:5432` with `pinbox` and `pinbox_test`; `.env.local` (generated, Google values are `REPLACE-ME` placeholders) passes `src/env.ts`.
+  - [x] 1.3 Write the Prisma schema and first migration: `User`, `Session`, `Account` (Auth.js, no token columns used), `GoogleAccount` (encrypted tokens, `historyId`, sync state), `LlmConnection` (encrypted key, last 4 chars, status), `Settings`, `Thread`, `MessageMeta` (headers, dates, `isFromUser`, attachment names, **no bodies**), `Note` (category, `actionKind`, LLM output JSON, status, prompt version), `Contact`, `ThreadContact`, `CustomBoard`, `CustomBoardPin`, `FeedbackEvent`, `DailySummary`. Unique keys for idempotency (`userId + gmailThreadId`).
+    - Done: 14 tables, snake_case in Postgres, UUID v7 IDs, everything cascades from `users`. Migration `prisma/migrations/20261209120000_init` was generated from the schema without a database (`prisma migrate diff`). `tests/guards/schema.test.ts` fails if a column could hold an email body or a token/key column isn't `*Enc`.
+    - Changed from the plan: no separate Auth.js `Account` table. `GoogleAccount` doubles as the Auth.js account row (Google `sub` = providerAccountId), so tokens exist in one place only, encrypted. Our adapter in 2.2 maps to it. No `VerificationToken` table: there is no email sign-in.
+    - Also decided: `Note` keeps both `llmCategory` (what the LLM said) and `category` (what the board shows), so D13 can move notes to Skipped and back without an LLM call. `Note.override` records "Não é importante" / "Deveria estar no quadro", so later LLM runs don't undo the user's correction.
+    - Verified with Docker: `pnpm db:migrate` applied the offline-generated migration with no drift ("in sync with your schema"); the 6 schema tests in `tests/db/schema.db.test.ts` pass.
+  - [x] 1.4 Add the design tokens to `globals.css` with Tailwind v4 `@theme`: colors, type scale, 8-point spacing, radius, shadows. Load Inter with `next/font`. Headings use `Graphik, Inter`. Add visible focus styles.
+    - Done: Tailwind's default colors, radii and shadows are switched off, so only design-system values exist. Classes: colors `bg-primary`, `bg-note-reply|action|deadline|fyi`, `text-gray-800`…; type `text-heading-h4`, `text-content-m`, `text-body-s`, `text-button-m` (size, line height and weight in one); `rounded-m`, `shadow-card`; breakpoint `nav:` (800 px). Spacing keeps Tailwind's 4 px step (even numbers = 8-point grid). Focus: 2 px black ring, white on `surface-dark`. Reduced motion turns off transitions.
+    - `design/tokens.json` is a copy of the design system's tokens; `tests/guards/design-tokens.test.ts` keeps the CSS in step with it. `src/lib/contrast.ts` checks every text pair the screens use (≥ 4.5:1) and the focus ring (≥ 3:1).
+  - [x] 1.5 Build the UI primitives: Button (black, ghost, lime, CTA purple), IconButton (44 px, requires `aria-label`), Tag, Chip, Switch (`role="switch"`, `aria-checked`), Select, TextField, TextArea, Dialog, Menu, Toast. Tests check the accessibility attributes.
+    - Done, in `src/components/ui/` (+ `src/components/icons.tsx`). No UI library: native elements where they exist (`<select>`, `<dialog>` with `showModal()`), and the WAI-ARIA menu button pattern for Menu. Button defaults to `type="button"`. IconButton requires a `label`. Field wires label, hint and error (`aria-describedby`, `aria-invalid`). Toast is a live `role="status"` region that pauses on hover/focus; with an action it stays 8 s.
+    - Tests: `pnpm test` now runs a `ui` project (jsdom + Testing Library) next to `unit`. Every component also runs through axe-core (`tests/axe.ts`). 46 component tests.
+    - Not visually checked in a browser yet: the first screen that uses them is 1.7.
+  - [x] 1.6 Write `src/lib/format.ts`: "Quarta-feira, 9 de dezembro", DD/MM, "há 2 h", "Ontem", "Há 2 dias", R$ 2.450. Write `src/lib/copy.ts` with the shared copy. Tests for every format.
+    - Done. Every function that shows a moment takes the user's time zone (and `now` for relative times), because pages render on the server. Due dates (Postgres DATE) use `formatDueDate`, which never shifts the day.
+    - Relative-time rule for notes (my reading of the design): under 1 min "agora", under 1 h "há N min", under 6 h "há N h", later the same day "Hoje", the day before "Ontem", 2–6 days "Há N dias", older "DD/MM" (+ year if different). `formatAgoInline` gives the lowercase form for sentences ("Sincronizado há 2 min", "ontem às 18:05").
+    - `copy.ts` labels database enums with `Record<Enum, string>`, so a new enum value without a pt-BR label fails the type check. Zero counts take the plural ("0 notas").
+  - [x] 1.7 Build the shared sidebar and signed-in layout: logo + gear, Quadro and Contatos, "Meus quadros" with the + button, connected inbox with "Somente leitura". The active item gets the 4 px orange bar and bold text. It stacks above the content below 800 px. Placeholder pages for every route.
+    - Done. `SidebarView` is pure markup that takes the path; `Sidebar` reads it with `usePathname()` inside `<Suspense>`, because Cache Components can't know the path of `/conversa/[id]` and `/quadros/[id]` at build time (the fallback shows the same sidebar with nothing marked). Conversation and skipped pages keep "Quadro" active; Settings turns the gear lime; `/quadros/novo` shows a "Novo quadro" item, as in the design. Paths live in `src/lib/routes.ts`. Skip link "Pular para o conteúdo". Each page has its own title ("Contatos · Pinbox"). `/` redirects to `/quadro`.
+    - Checked in the browser at 1280 px and 375 px. Until 2.5, the sidebar shows the design's sample inbox and no boards.
+    - Also fixed in Dialog and Menu (1.5): Next 16 keeps a page mounted but hidden after navigating away, so both now close when hidden.
+    - `.claude/launch.json` ("pinbox-ui-preview") runs `pnpm dev` on port 3100 with fake env values, for UI checks before `.env.local` exists. Don't use it for real sign-in: its values override `.env.local`.
+  - [x] 1.8 Write `src/server/log.ts` with redaction of tokens, keys, `Authorization` headers and body fields. Test that they never reach the output.
+    - Done, no logging library. One JSON line per entry; `log.child({ job, userId })` adds context. Every entry is cleaned, message and bindings included: secret-named fields and email-content fields (`body`, `html`, `snippet`, `prompt`, `messages`, `parts`…) → `[REDACTED]`; secret-shaped values anywhere (Bearer, `ya29.`, `1//`, `sk-…`, `AIza…`, `GOCSPX-`, JWTs, `?access_token=`, URL passwords) → `[REDACTED]`; email addresses masked (`a***@empresa.com`); strings over 1,000 characters dropped; errors keep only name, message, stack, code, status and cause.
+    - ESLint forbids `console.*` in `src/server/`, `src/app/api/` and `worker/`, so server code can't bypass the logger.
+    - The final test logs an object full of fake secrets and an email body and checks none of them appear in the output.
+  - [x] 1.9 Write `prisma/seed.ts`: a fake user with threads and notes in every category, so the screens can be built before Gmail and the LLM are wired up.
+    - Done. `prisma/seed-data.ts` builds the data (pure, dates relative to now); `prisma/seed.ts` writes it in one transaction with `pnpm db:seed`. User `voce@suaempresa.com.br` (the design's sample): the design's 8 notes, a gray "Não foi possível resumir" note, a "Concluído" note, a pending and a not-needed thread, 12 skipped threads (newsletters, notifications, receipts, promotion), contacts including one "Sem contato", the "Mudança de janeiro" custom board, today's daily summary, an Ollama LLM connection and a Google account **with no tokens or keys**. All addresses use `.example` domains or the design's sample domain.
+    - Safe to rerun: it replaces only that user's data. It refuses `NODE_ENV=production` and any database host other than localhost.
+    - Tests: 12 unit tests on the data (PRD length limits, categories, one timeline line per message…). 6 database tests in `tests/db/seed.db.test.ts`.
+    - Verified with Docker: `pnpm db:seed` writes 24 threads, 9 notes on the board, 12 skipped, 19 contacts and 1 custom board, and running it twice changes nothing; the 6 seed tests pass.
+
+- [x] 2.0 Google sign-in (OAuth with `gmail.readonly`) and encrypted token storage — open: a real sign-in with your OAuth client (2.2)
+  - [x] 2.1 Encryption module: AES-256-GCM, a fresh IV per value, stored as `keyId:iv:tag:ciphertext`. `KeyProvider` interface plus the env provider. Tests: round trip, tampering fails, unknown key ID fails.
+    - Done: `secrets().encrypt(plaintext, context)` / `decrypt(stored, context)`. Added beyond the plan: every call takes a **context** (e.g. `google_accounts.refresh_token:${userId}`), bound in as GCM associated data, so a value copied to another user's row or another column fails to decrypt. Failures are `DecryptionError` with `MALFORMED`, `UNKNOWN_KEY` or `AUTH_FAILED`, never the value itself.
+    - `KeyProvider` is async (a KMS call will be). `createStaticKeyProvider` supports several keys for rotation; `needsReencryption()` finds values on an old key. A test decrypts our output with plain `node:crypto`, so the format is standard AES-256-GCM.
+  - [x] 2.2 Auth.js config: Google provider with exactly `openid email profile https://www.googleapis.com/auth/gmail.readonly`, `access_type=offline`, `prompt=consent`, database sessions. The adapter wrapper encrypts the refresh and access tokens into `GoogleAccount` and stores none in `Account`. Tests check that no plain token is ever written.
+    - Done with next-auth 5.0.0-beta.32. A custom adapter (`src/server/auth/adapter.ts`) rather than a wrapper, since there is no `Account` table (see 1.3). Tokens are encrypted per user and column; the `id_token` isn't stored. Auth.js only saves tokens on the first sign-in, so the `signIn` event saves them on every sign-in (Google sends a new refresh token each time with `prompt=consent`).
+    - Added beyond the plan: session tokens are stored as SHA-256 hashes (a leaked `sessions` table can't be replayed as logins); the Google provider checks `state` as well as PKCE (login-CSRF protection); Auth.js's own logs go through the redacting logger; the session sent to the browser holds only id, email, name and image.
+    - Checked against the running app: the sign-in redirect goes to Google with exactly the four scopes, `access_type=offline`, `prompt=consent`, PKCE and `state`; a sign-in without the CSRF token is refused.
+    - Fixed along the way: `/` now redirects in `next.config.ts` (the 1.7 page-level redirect logged an error under Cache Components); long stack traces in logs are cut short instead of dropped (1.8).
+    - For later: production must set `AUTH_URL` (= `APP_URL`), or Auth.js won't trust the host (10.8 README). "Desconectar Gmail" (10.2) should keep the `google_accounts` row with status `DISCONNECTED` and no tokens: deleting it would make a later sign-in fail with Auth.js's `OAuthAccountNotLinked`.
+    - Verified with Docker: the 4 tests in `tests/db/auth-adapter.db.test.ts` pass, including a raw-SQL dump of `google_accounts` with no plain token and `sessions` holding only hashes.
+    - **Open:** a real Google sign-in needs your OAuth client in `.env.local` (replace the `REPLACE-ME` values).
+  - [x] 2.3 Login page "Entrar com Google" from the design: what Pinbox can do and what it never does, and the dark Google button with the official "G" logo.
+    - Done: `src/components/auth/LoginView.tsx` (markup, testable without Auth.js), `GoogleSignInButton.tsx` (the design's black button with the full-color "G" on a white tile, inline SVG instead of `public/google-g-logo.svg`), `PendingGoogleButton.tsx` ("Abrindo o Google…" while submitting), and a server action in `src/app/entrar/actions.ts` that calls Auth.js `signIn("google")`.
+    - Checked in the browser at 1440 px and 375 px (no sideways scroll), and clicking the button reaches Google's sign-in page.
+    - **Open: Google branding.** The button follows the design (black fill, Inter, "Entrar com Google"). Before restricted-scope verification, compare it with Google's current sign-in branding guidelines: they may require their standard dark button (#131314 fill, Roboto, their pt-BR wording such as "Fazer login com o Google"). Only `GoogleSignInButton.tsx` would change.
+  - [x] 2.4 Declined permission: when Google returns `access_denied`, or the granted scopes lack `gmail.readonly`, show the explanation and a "Tentar de novo" button. Test both cases.
+    - Done. "Cancelar" on Google's screen reaches `/entrar?error=OAuthCallbackError` (Auth.js drops Google's `access_denied` from the URL). An unticked Gmail permission is caught by the Auth.js `signIn` callback, which redirects to `/entrar?error=GmailNotGranted` before any user or token is saved. Both show "O Pinbox precisa ler seu Gmail para funcionar" (`role="alert"`) and a "Tentar de novo" button; any other code shows "Não foi possível entrar".
+    - `src/lib/login-errors.ts` maps known codes to fixed copy: text from the URL is never shown. Only the sign-in card reads the URL, inside `<Suspense>`; the rest of `/entrar` stays a static shell.
+    - Checked in the browser and with direct requests, including a crafted `?error=` value (not shown on the page).
+  - [x] 2.5 Session protection: middleware for every signed-in route and `requireUser()` for server actions and route handlers. Test that the session sent to the browser holds no token fields.
+    - Done, following the Next 16 auth guide. `src/proxy.ts` (Next 16's name for middleware) only checks that a session cookie exists, with no database call, and sends anyone without one to `/entrar`. The real check is `requireUser()` / `getCurrentUser()` in `src/server/auth/session.ts` (validated against `sessions`, cached per request); **every page loader, server action and route handler that touches user data must call it** (route handlers answer `unauthorized()` → 401). Layouts aren't a security boundary.
+    - The sidebar now loads the user's Gmail address and custom boards (`src/server/queries/sidebar.ts`) inside `<Suspense>`, with a neutral loading state instead of the sample address. Signed-in users opening `/entrar` go to `/quadro` (validated session, so a stale cookie can't loop). `Session.user` is typed (`src/types/next-auth.d.ts`).
+    - Fixed: Auth.js uses random values while reading a session, which Cache Components refuses in a prerendered shell; `getCurrentUser()` calls `io()` first.
+    - Checked on the running server: every signed-in route redirects without a cookie; with a forged cookie and no database, Auth.js treats the visitor as signed out and the page redirects to `/entrar` (streamed redirect plus meta refresh).
+    - **Consequence:** the app screens now need a real session. Until Docker and the Google OAuth client are set up, only `/entrar` can be viewed in the browser.
+  - [x] 2.6 Access-token refresh helper: refresh through Google's token endpoint, re-encrypt and save. On `invalid_grant`, mark the account "needs reconnect". Tests with mocked HTTP.
+    - Done: `getGoogleAccessToken(userId)` in `src/server/auth/google-tokens.ts`. Returns the stored token while it has more than 2 minutes left; otherwise refreshes (10 s timeout) and saves the new token encrypted, plus a rotated refresh token if Google sends one. Parallel callers share one refresh.
+    - `GoogleReconnectRequired` (sync must stop for this user): no account, `DISCONNECTED`, already `NEEDS_RECONNECT`, `invalid_grant`, no refresh token, an unreadable refresh token, or a refresh whose scopes no longer include `gmail.readonly`. In the last five cases the account becomes `NEEDS_RECONNECT` and its tokens are cleared; signing in again reactivates it (2.2).
+    - `GoogleTokenError` with `retryable`: true for 429, 5xx and network failures; false for other errors such as `invalid_client` (our configuration), which never flag the user's account.
+  - [x] 2.7 Set up the pg-boss queue and `worker/index.ts`. After first sign-in, enqueue the first-sync job (a stub until 4.4).
+    - Done with pg-boss 12.41 (its own `pgboss` schema in the app database). `src/server/jobs/definitions.ts` lists every job (queue name, Zod payload of ids only, policy, retry defaults); `queue.ts` starts pg-boss, creates the queues and validates payloads in `enqueue()`; `worker.ts` + `handlers.ts` run them. `pnpm worker` / `pnpm worker:dev` start the process, which stops gracefully on SIGINT/SIGTERM.
+    - `gmail-first-sync` uses the "exclusive" policy keyed by user: one queued-or-running import per user, so repeated sign-ins are safe. Retries: 5, with exponential backoff from 30 s.
+    - The Auth.js `signIn` event queues it whenever the Google account has no `firstSyncCompletedAt` (new users, and anyone whose first import never finished). If the queue is unreachable, sign-in still succeeds and the error is logged.
+    - Verified with Docker: the 2 tests in `tests/db/queue.db.test.ts` pass; `pnpm worker` starts, creates `gmail-first-sync` with the exclusive policy, and ran a first-sync job queued for the seed user (a duplicate was refused). Graceful stop on SIGTERM isn't verified: on Windows the test harness kills the process without a signal.
+
+- [ ] 3.0 LLM gateway and the Settings → Conexão com IA screen
+  - [ ] 3.1 Gateway interface, types and error taxonomy (`auth`, `model_not_found`, `unreachable`, `rate_limited`, `invalid_output`, `unknown`). `generateJson` validates with Zod and retries once on invalid output. Provider registry and the `fake` adapter. Tests.
+  - [ ] 3.2 Anthropic adapter (structured JSON output). Tests with mocked HTTP: success, wrong key, unknown model, 429.
+  - [ ] 3.3 OpenAI-compatible adapter, covering OpenAI, Azure OpenAI (address + deployment), Ollama and custom URLs. Uses JSON-schema output where the server supports it, JSON mode otherwise. Tests with mocked HTTP.
+  - [ ] 3.4 Gemini adapter. Tests with mocked HTTP.
+  - [ ] 3.5 URL guard for user-supplied addresses: block private, loopback and link-local hosts unless `LLM_ALLOW_PRIVATE_HOSTS=true`. Resolve DNS before checking. Tests.
+  - [ ] 3.6 Connection service: test connection, save only if the test passes, encrypt the key, return only the last 4 chars, replace the key. Map errors to plain pt-BR reasons (D8). Tests.
+  - [ ] 3.7 The Conexão com IA section in Settings: provider select with the right fields per provider, status chip, "Testar conexão", "Salvar conexão", the features list with "Ativo" or "Aguardando conexão", and the privacy notice.
+  - [ ] 3.8 Connection health: when a job fails with `auth` or `model_not_found`, set the connection to "Erro" and record the reason (the board banner is in 6.5). Test.
+
+- [ ] 4.0 Gmail sync: first 30-day import and ongoing history sync, with a read-only guard test
+  - [ ] 4.1 **Read-only guard test first** (`tests/guards/gmail-readonly.test.ts`). It scans `src/` and `worker/` and fails on Gmail write paths or methods (`/send`, `/modify`, `/batchModify`, `/trash`, `/untrash`, `/delete`, `/batchDelete`, `/import`, `/insert`, `/labels`, `/drafts`, `/settings`) and on any import of `googleapis` or `@googleapis/gmail`. It also checks that the client refuses any method other than GET and any path outside the allowlist.
+  - [ ] 4.2 GET-only Gmail client: allowlisted paths (`profile`, `threads` list/get, `messages` list/get, `history` list), exponential backoff on 429 and 5xx, and quota-friendly concurrency. Tests with mocked HTTP.
+  - [ ] 4.3 Message parsing and cleaning: headers, MIME body (prefer `text/plain`, else HTML to text), strip quoted replies and signatures, attachment names, trim oldest messages first to fit the token budget. Tests with fixture messages in Portuguese and English.
+  - [ ] 4.4 First-sync job: page through the D10 query, save each thread and its `MessageMeta`, save the `historyId`, and enqueue processing for each thread as soon as it is saved. Record sync status. Tests with mocked Gmail.
+  - [ ] 4.5 Ongoing sync: a per-user schedule from the frequency setting (default 1 h) runs `history.list` from the saved `historyId`. Idempotent by `threadId` + last processed `historyId`. D12 fallback. Tests: same event twice creates no duplicate note.
+  - [ ] 4.6 Note lifecycle job (PRD req. 29): Needs reply leaves when the user replied (D11), Deadline when the due date passed by more than 1 day, Good to know after 7 days. Runs after each sync and once a day. Tests.
+  - [ ] 4.7 Sync status for the UI ("Sincronizado há 2 min", "Sincronizando…") and the "needs reconnect" state.
+
+- [ ] 5.0 Classification and summaries (prompts in versioned files)
+  - [ ] 5.1 `thread-analysis` Zod schema: `category`, `skip_reason`, `title` (≤60), `summary` (≤220), `task` (≤60, Needs action only), `action_kind` (D9), `due_date`, `waiting_on_you`, `key_dates`, `timeline`, `why_flagged` (1–3), optional `companies` per sender for contacts. Tests for the limits and conditional fields.
+  - [ ] 5.2 Prompt loader (reads `prompts/*.vN.md`, fills variables, returns the version ID) and `classify-thread.v1.md`, which takes the AI language from Settings. Tests.
+  - [ ] 5.3 Process-thread job: fetch the bodies from Gmail (in memory only), clean, call the gateway, apply the category priority order and the Settings switches (incl. "Newsletters e promoções" → Good to know, D13), upsert one note per thread with the prompt version. After two failures, the gray fallback note "Não foi possível resumir". Tests with the fake adapter.
+  - [ ] 5.4 No-LLM and failing-LLM behavior: threads wait as `pending`. When a connection is saved or recovers, all pending threads are enqueued. Existing notes are kept. Tests.
+  - [ ] 5.5 Daily summary job at the user's chosen time and time zone, with `daily-summary.v1.md`: one paragraph plus the "No seu quadro" and "Ignorados" counts. D15. Tests.
+  - [ ] 5.6 Labeled evaluation set (~20 fake threads covering all categories and skip reasons) and `pnpm eval`, which prints per-category accuracy for a provider you choose. Run by hand before prompt changes.
+
+- [ ] 6.0 Board screen: notes, filters, daily summary, skipped strip and feedback buttons
+  - [ ] 6.1 Board query: counts per filter, one active filter (default All), search by title, summary and person name, newest first. Tests.
+  - [ ] 6.2 Note component: category colors and tags (Prazo dd/mm, D9 labels), relative time, title, summary, "A fazer:" line, initials, sender and company, message count, "Ler resumo", tilt (D14). Tests.
+  - [ ] 6.3 Board page: date heading, sync status, search field, filter buttons with counts, "Mostrando X de Y notas", note grid. Matches the design.
+  - [ ] 6.4 Daily summary card (black card, lime heading, two counts).
+  - [ ] 6.5 Empty and error states: no LLM (D2), LLM error banner linking to Settings, first sync in progress, nothing on the board. Polling during first sync (D18).
+  - [ ] 6.6 Note "⋯" menu (D3): "Não é importante" moves the note to Skipped, "Concluído" removes it. Both save a `FeedbackEvent`. Optimistic UI with undo in the toast. Tests.
+  - [ ] 6.7 Skipped strip (total and chips per reason, "Ver ignorados") and the skipped list page (D7) with "Deveria estar no quadro", which saves a `FeedbackEvent`. Tests.
+
+- [ ] 7.0 Conversation summary screen
+  - [ ] 7.1 Loader that checks the thread belongs to the user (404 otherwise) and returns the stored LLM output plus thread details. Tests.
+  - [ ] 7.2 Main column: tag, title, details (emails, people, date range, last message time), "Em resumo", "Esperando por você", "Datas importantes", "Como a conversa foi" (oldest first). Empty sections are hidden.
+  - [ ] 7.3 Side column: "Pessoas nesta conversa" (name, role or company, replies from the user), "Por que está no seu quadro", and "Ver os e-mails originais no Gmail" (new tab, `rel="noopener noreferrer"`).
+
+- [ ] 8.0 Contacts screen
+  - [ ] 8.1 Contact extraction during sync from `From`, `To` and `Cc`: exclude the user's own address and no-reply patterns, apply D16 for the company. Tests.
+  - [ ] 8.2 Status rules: "Esperando por você", "Precisa de ação", "Prazo dd/mm", "Em dia", "Sem contato" (no email in 30 days, at least 3 earlier emails from the user). Tests for each rule and their order.
+  - [ ] 8.3 Contacts page: table with all columns, search (name, company, topic), status filters with counts, sideways scroll on narrow screens.
+
+- [ ] 9.0 Custom boards
+  - [ ] 9.1 Sidebar list of custom boards and the "Novo quadro" empty state: the question, a text box (10–500 chars) with a counter, three example goals, and "Montar quadro" (disabled while empty).
+  - [ ] 9.2 Build job: `board-name.v1.md` (≤4 words) and `board-relevance.v1.md`, which scores non-skipped threads from the last 30 days in batches and pins scores ≥ 0.6 (D6). A progress state while it runs. Tests with the fake adapter.
+  - [ ] 9.3 Built board page: "Quadro personalizado" tag, name, goal, how many emails were found, notes (same component), "Editar objetivo". The no-match empty state.
+  - [ ] 9.4 New and updated threads from sync are scored against each active custom board. Tests.
+  - [ ] 9.5 Edit goal (re-run matching and remove threads that no longer match), plus rename and delete through the header menu (D5). Deleting never touches the main board. Tests.
+
+- [ ] 10.0 The remaining Settings sections, disconnect, and polish
+  - [ ] 10.1 Settings page layout, autosave through server actions, and the "Salvo" toast.
+  - [ ] 10.2 "Conta": Gmail address, "Conectado com Google · somente leitura", "Desconectar Gmail" with confirmation. Disconnect revokes the Google token, cancels the user's jobs and runs the D1 deletion. Tests.
+  - [ ] 10.3 "O que vira post-it": one switch per category plus "Newsletters e promoções", applied to existing notes (D13). Tests.
+  - [ ] 10.4 "Atualização e resumo": sync frequency and summary time dropdowns. Changing one reschedules that user's jobs. Tests.
+  - [ ] 10.5 "Idioma e região" (AI language, time zone defaulting to the browser's) and "Aparência" (tilt switch, D14).
+  - [ ] 10.6 Accessibility pass: automated axe checks on every screen, keyboard-only walkthrough, focus order, contrast (no #8C8C8C small text), 44 px targets.
+  - [ ] 10.7 Mobile pass: every screen below 800 px (stacked sidebar, wrapping toolbars, contacts table scrolls sideways).
+  - [ ] 10.8 `README.md`: local setup, Docker, creating the Google Cloud OAuth client in Testing mode with you as a test user, and running the web app and worker.

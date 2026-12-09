@@ -1,0 +1,103 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { expectNoAxeViolations } from "../../../tests/axe";
+import { SidebarView, type SidebarViewProps } from "./SidebarView";
+
+const boards = [
+  { id: "b1", name: "Mudança de janeiro" },
+  { id: "b2", name: "Contratação" },
+];
+
+function renderSidebar(props: Partial<SidebarViewProps> = {}) {
+  render(<SidebarView pathname="/quadro" email="ana@empresa.com.br" boards={[]} {...props} />);
+  return screen.getByRole("navigation", { name: "Principal" });
+}
+
+function currentLinks(nav: HTMLElement) {
+  return within(nav)
+    .getAllByRole("link")
+    .filter((link) => link.getAttribute("aria-current") === "page")
+    .map((link) => link.getAttribute("aria-label") ?? link.textContent);
+}
+
+describe("SidebarView", () => {
+  it("has the logo, gear, main links, + button and inbox (PRD req. 65)", () => {
+    const nav = renderSidebar();
+    const link = (name: string) => within(nav).getByRole("link", { name });
+
+    expect(link("Pinbox")).toHaveAttribute("href", "/quadro");
+    expect(link("Configurações")).toHaveAttribute("href", "/configuracoes");
+    expect(link("Quadro")).toHaveAttribute("href", "/quadro");
+    expect(link("Contatos")).toHaveAttribute("href", "/contatos");
+    expect(link("Criar quadro personalizado")).toHaveAttribute("href", "/quadros/novo");
+    expect(within(nav).getByText("ana@empresa.com.br")).toBeInTheDocument();
+    expect(within(nav).getByText("Somente leitura")).toBeInTheDocument();
+  });
+
+  it("makes the icon-only links 44 px with a name and tooltip", () => {
+    const nav = renderSidebar();
+    for (const name of ["Configurações", "Criar quadro personalizado"]) {
+      const link = within(nav).getByRole("link", { name });
+      expect(link).toHaveAttribute("title", name);
+      expect(link).toHaveClass("size-11");
+    }
+  });
+
+  it.each([
+    ["/quadro", ["Quadro"]],
+    ["/quadro/ignorados", ["Quadro"]],
+    ["/conversa/t1", ["Quadro"]],
+    ["/contatos", ["Contatos"]],
+    ["/configuracoes", ["Configurações"]],
+    ["/quadros/b2", ["Contratação"]],
+    ["/quadros/novo", ["Novo quadro"]],
+  ])("on %s marks %o as the current page, and nothing else", (pathname, expected) => {
+    const nav = renderSidebar({ pathname, boards });
+    expect(currentLinks(nav)).toEqual(expected);
+  });
+
+  it("shows the active item with the orange bar and bold text (PRD req. 66)", () => {
+    const nav = renderSidebar({ pathname: "/contatos" });
+    const active = within(nav).getByRole("link", { name: "Contatos" });
+    expect(active).toHaveClass("font-bold");
+    expect(active.querySelector(".bg-secondary")).not.toBeNull();
+    const inactive = within(nav).getByRole("link", { name: "Quadro" });
+    expect(inactive).not.toHaveClass("font-bold");
+    expect(inactive.querySelector(".bg-secondary")).toBeNull();
+  });
+
+  it("turns the gear lime on Settings", () => {
+    const nav = renderSidebar({ pathname: "/configuracoes" });
+    expect(within(nav).getByRole("link", { name: "Configurações" })).toHaveClass("bg-primary");
+  });
+
+  it("marks nothing while the path is unknown (prerendered fallback)", () => {
+    const nav = renderSidebar({ pathname: null, boards });
+    expect(currentLinks(nav)).toEqual([]);
+  });
+
+  it("shows a placeholder, not a made-up address, while the inbox loads", () => {
+    const nav = renderSidebar({ email: null });
+    expect(within(nav).getByText("Caixa conectada")).toBeInTheDocument();
+    expect(within(nav).queryByText(/@/)).toBeNull();
+    expect(nav.querySelector(".animate-pulse")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("lists custom boards, or the hint when there are none", () => {
+    let nav = renderSidebar({ boards });
+    expect(within(nav).getByRole("link", { name: "Mudança de janeiro" })).toHaveAttribute(
+      "href",
+      "/quadros/b1",
+    );
+    expect(within(nav).queryByText(/Crie um quadro para um objetivo/)).toBeNull();
+
+    document.body.innerHTML = "";
+    nav = renderSidebar({ boards: [] });
+    expect(within(nav).getByText(/Crie um quadro para um objetivo/)).toBeInTheDocument();
+  });
+
+  it("has no axe violations", async () => {
+    renderSidebar({ pathname: "/quadros/b1", boards });
+    await expectNoAxeViolations(document.body);
+  });
+});
