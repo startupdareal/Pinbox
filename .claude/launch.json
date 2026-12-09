@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "pinbox-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev"],
+      "port": 3000
+    },
+    {
       "name": "pinbox-ui-preview",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev", "--port", "3100"],

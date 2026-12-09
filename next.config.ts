@@ -8,6 +8,12 @@ const nextConfig: NextConfig = {
     return [{ source: "/", destination: "/quadro", permanent: false }];
   },
   partialPrefetching: true,
+  logging: {
+    // The dev server logs every request URL. Auth.js URLs carry one-time OAuth codes and
+    // state (/api/auth/callback/google?code=…), which must not reach logs (PRD §7).
+    // Development only: production doesn't log requests.
+    incomingRequests: { ignore: [/^\/api\/auth\//] },
+  },
   turbopack: {
     rules: {
       "*.css": {
