@@ -18,6 +18,13 @@ import type { AdapterRequest, AdapterResult, LlmAdapter, LlmConnectionConfig } f
 
 export const OPENAI_BASE_URL = "https://api.openai.com/v1";
 export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434";
+/**
+ * Room for reasoning on top of the answer's own budget. Reasoning models (OpenAI's o and
+ * GPT-5 series, and local ones such as gemma4 or qwen3 on Ollama) count their thinking
+ * toward the token limit; without headroom they can spend it all and answer nothing.
+ * It's a cap, so models that don't think don't use it.
+ */
+export const COMPAT_THINKING_HEADROOM_TOKENS = 4096;
 /** Azure OpenAI GA API version with json_schema support. */
 export const AZURE_API_VERSION = "2024-10-21";
 
@@ -172,8 +179,11 @@ export function createOpenAiCompatibleAdapter(
         { role: "user", content: request.prompt },
       ],
       ...(hosted
-        ? { max_completion_tokens: request.maxOutputTokens }
-        : { max_tokens: request.maxOutputTokens, temperature: request.temperature }),
+        ? { max_completion_tokens: request.maxOutputTokens + COMPAT_THINKING_HEADROOM_TOKENS }
+        : {
+            max_tokens: request.maxOutputTokens + COMPAT_THINKING_HEADROOM_TOKENS,
+            temperature: request.temperature,
+          }),
       response_format:
         mode === "json_schema"
           ? {

@@ -150,8 +150,12 @@ describe("Anthropic adapter errors", () => {
       .generate(connection, request())
       .catch((e: unknown) => e);
     expect(error).toMatchObject({ name: "LlmError", kind, options: { status } });
-    // The provider's message can echo the prompt: it must not be copied.
+    // The provider's message can echo the prompt: it must not be copied into the
+    // error's message. It is kept apart, for the connection test only.
     expect((error as Error).message).not.toContain("Oi Ana");
+    expect((error as { options: { providerReason?: string } }).options.providerReason).toBe(
+      `${type}: echoed input: Oi Ana`,
+    );
   });
 
   it("passes retry-after on as milliseconds", async () => {

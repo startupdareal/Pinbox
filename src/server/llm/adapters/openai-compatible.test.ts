@@ -3,7 +3,12 @@ import { z } from "zod";
 import { createLogger } from "../../log";
 import { generateJson } from "../gateway";
 import type { AdapterRequest, LlmConnectionConfig } from "../types";
-import { AZURE_API_VERSION, createOpenAiCompatibleAdapter, endpointFor } from "./openai-compatible";
+import {
+  AZURE_API_VERSION,
+  COMPAT_THINKING_HEADROOM_TOKENS,
+  createOpenAiCompatibleAdapter,
+  endpointFor,
+} from "./openai-compatible";
 
 const jsonSchema = {
   type: "object",
@@ -158,7 +163,7 @@ describe("requests", () => {
         { role: "system", content: "Você classifica e-mails." },
         { role: "user", content: "E-mail: Oi Ana" },
       ],
-      max_completion_tokens: 800,
+      max_completion_tokens: 800 + COMPAT_THINKING_HEADROOM_TOKENS,
       response_format: {
         type: "json_schema",
         json_schema: { name: "thread_analysis", schema: jsonSchema, strict: false },
@@ -177,7 +182,11 @@ describe("requests", () => {
     const fetch = fakeFetch(json(200, completion()));
     await createOpenAiCompatibleAdapter("OLLAMA", { fetch }).generate(ollama, request());
     const { body } = sent(fetch);
-    expect(body).toMatchObject({ model: "llama3.1", max_tokens: 800, temperature: 0 });
+    expect(body).toMatchObject({
+      model: "llama3.1",
+      max_tokens: 800 + COMPAT_THINKING_HEADROOM_TOKENS,
+      temperature: 0,
+    });
     expect(body).not.toHaveProperty("max_completion_tokens");
   });
 

@@ -275,6 +275,22 @@ describe("saveConnection", () => {
     expect(row).toMatchObject({ provider: "OLLAMA", apiKeyEnc: null, apiKeyLast4: null });
   });
 
+  it("logs the provider's reason for a failed test (fixed prompt), but not on real calls", async () => {
+    const reason = "invalid_request_error: Your credit balance is too low";
+    await testConnection(
+      USER,
+      anthropic,
+      deps([new LlmError("UNKNOWN", "400", { status: 400, providerReason: reason })]).d,
+    );
+    const failed = logLines.filter((l) => l.includes("llm connection test failed"));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain("credit balance is too low");
+    // The gateway's own failure line (used by every call) keeps only name, message, stack.
+    const call = logLines.find((l) => l.includes("llm call failed"));
+    expect(call).toBeDefined();
+    expect(call).not.toContain("credit balance");
+  });
+
   it("logs the save and failures without the key", async () => {
     await saveConnection(USER, anthropic, deps([OK]).d);
     await testConnection(USER, anthropic, deps([new LlmError("AUTH", "401")]).d);

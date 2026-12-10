@@ -8,7 +8,16 @@ export class LlmError extends Error {
     readonly kind: LlmErrorKind,
     /** For logs: short and free of prompts, keys and model output. */
     message: string,
-    readonly options: { status?: number; retryAfterMs?: number } = {},
+    readonly options: {
+      status?: number;
+      retryAfterMs?: number;
+      /**
+       * The provider's own error type and message. Never logged in general (the logger
+       * keeps only name, message and stack; the message can echo the prompt): only the
+       * connection test, whose prompt is fixed, writes it out.
+       */
+      providerReason?: string;
+    } = {},
   ) {
     super(message);
     this.name = "LlmError";

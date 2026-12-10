@@ -183,7 +183,9 @@ async function runTest(
     return { ok: true, model: result.model };
   } catch (error) {
     const kind = error instanceof LlmError ? error.kind : "UNKNOWN";
-    deps.log.warn("llm connection test failed", { provider: config.provider, kind });
+    // The test prompt is fixed, so the provider's reason can't echo anyone's email.
+    const reason = error instanceof LlmError ? error.options.providerReason : undefined;
+    deps.log.warn("llm connection test failed", { provider: config.provider, kind, reason });
     return { ok: false, kind, message: llmErrorMessage[kind] };
   }
 }

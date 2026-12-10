@@ -28,6 +28,15 @@ function retryAfterMs(headers: Headers | undefined): number | undefined {
   return Number.isFinite(seconds) ? seconds * 1000 : undefined;
 }
 
+/** "invalid_request_error: Your credit balance is too low…", from the error body. */
+function providerReason(error: InstanceType<typeof Anthropic.APIError>): string | undefined {
+  const body = error.error as { error?: { type?: unknown; message?: unknown } } | undefined;
+  const type = typeof body?.error?.type === "string" ? body.error.type : undefined;
+  const message = typeof body?.error?.message === "string" ? body.error.message : undefined;
+  const reason = [type, message].filter(Boolean).join(": ");
+  return reason ? reason.slice(0, 300) : undefined;
+}
+
 /** Turns an SDK error into an LlmError. Never copies the provider's message: it can echo input. */
 export function toLlmError(error: unknown): LlmError {
   if (error instanceof LlmError) return error;
@@ -47,6 +56,7 @@ export function toLlmError(error: unknown): LlmError {
     return new LlmError(kind, `Anthropic API answered ${status}.`, {
       status,
       retryAfterMs: retryAfterMs(error.headers),
+      providerReason: providerReason(error),
     });
   }
   return new LlmError("UNKNOWN", "Unexpected error calling Anthropic.");
