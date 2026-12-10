@@ -5,9 +5,11 @@ import { runDailySummary } from "../analysis/daily-summary";
 import { runProcessThread } from "../analysis/process-thread";
 import { runFirstSync } from "../gmail/first-sync";
 import { runHistorySync } from "../gmail/history-sync";
+import { runDeleteUserData } from "../account/delete-data";
 import { runBuildBoard } from "../boards/build";
 import { runMatchThread } from "../boards/match-thread";
 import { runNoteLifecycle } from "../notes/lifecycle";
+import { getDb } from "../db";
 import { enqueue } from "./queue";
 import type { JobName, JobPayload } from "./definitions";
 
@@ -51,5 +53,8 @@ export const handlers: JobHandlers = {
   },
   async buildBoard({ userId, boardId }) {
     await runBuildBoard(userId, boardId);
+  },
+  async deleteUserData({ userId }) {
+    await runDeleteUserData({ db: getDb() }, userId);
   },
 };

@@ -90,7 +90,10 @@ export function ConversationAside({
             you
           />
         </ul>
-        <Link href={routes.contacts} className="self-start text-body-s font-bold">
+        <Link
+          href={routes.contacts}
+          className="inline-flex min-h-11 items-center self-start text-body-s font-bold"
+        >
           {asideCopy.allContacts}
         </Link>
       </section>
@@ -119,7 +122,7 @@ export function ConversationAside({
           href={c.gmailUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 self-start text-body-s font-bold"
+          className="inline-flex min-h-11 items-center gap-2 self-start text-body-s font-bold"
         >
           {asideCopy.openInGmail}
           <ExternalLinkIcon size={16} /> <span className="sr-only">{asideCopy.newTab}</span>

@@ -130,9 +130,12 @@ model Settings {
   dailySummaryTime String        @default("08:00") @map("daily_summary_time")
 
   // Idioma e região
-  aiLanguage AiLanguage @default(PT_BR) @map("ai_language")
+  aiLanguage    AiLanguage @default(PT_BR) @map("ai_language")
   /// IANA time zone, e.g. America/Sao_Paulo. Replaced by the browser's on first visit.
-  timeZone   String     @default("America/Sao_Paulo") @map("time_zone")
+  timeZone      String     @default("America/Sao_Paulo") @map("time_zone")
+  /// When the time zone was last set, from the browser on the first visit or by the user
+  /// in Settings. Null: still the default, so the browser's zone replaces it (10.5).
+  timeZoneSetAt DateTime?  @map("time_zone_set_at") @db.Timestamptz(3)
 
   // Aparência (D14)
   tiltNotes Boolean @default(true) @map("tilt_notes")
@@ -295,11 +298,13 @@ model Note {
   threadId String @unique @map("thread_id") @db.Uuid
 
   /// What the LLM chose.
-  llmCategory NoteCategory @map("llm_category")
+  llmCategory   NoteCategory @map("llm_category")
   /// What the board shows, after Settings switches (D13) and user feedback.
-  category    NoteCategory
-  skipReason  SkipReason?  @map("skip_reason")
-  actionKind  ActionKind?  @map("action_kind")
+  category      NoteCategory
+  skipReason    SkipReason?  @map("skip_reason")
+  /// What the LLM gave as the skip reason, kept so Settings switches can be applied again (D13).
+  llmSkipReason SkipReason?  @map("llm_skip_reason")
+  actionKind    ActionKind?  @map("action_kind")
 
   title   String
   summary String
@@ -409,8 +414,8 @@ enum CompanySource {
 /// A person in a thread's From/To/Cc (8.1). The contact's lastEmailAt and emailsFromUser
 /// are rebuilt from these rows, so re-syncing or removing a thread keeps them right.
 model ThreadContact {
-  threadId  String @map("thread_id") @db.Uuid
-  contactId String @map("contact_id") @db.Uuid
+  threadId       String   @map("thread_id") @db.Uuid
+  contactId      String   @map("contact_id") @db.Uuid
   /// Their newest message in this thread, sent by them or to them.
   lastSeenAt     DateTime @map("last_seen_at") @db.Timestamptz(3)
   /// The user's messages in this thread addressed to them (To or Cc).

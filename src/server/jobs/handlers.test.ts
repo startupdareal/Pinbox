@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   runDailySummary: vi.fn(),
   runProcessThread: vi.fn(),
   runMatchThread: vi.fn(),
+  runDeleteUserData: vi.fn(),
   enqueue: vi.fn(),
 }));
 vi.mock("../gmail/first-sync", () => ({ runFirstSync: mocks.runFirstSync }));
@@ -17,6 +18,8 @@ vi.mock("./queue", () => ({ enqueue: mocks.enqueue }));
 vi.mock("../analysis/process-thread", () => ({ runProcessThread: mocks.runProcessThread }));
 vi.mock("../boards/match-thread", () => ({ runMatchThread: mocks.runMatchThread }));
 vi.mock("../boards/build", () => ({ runBuildBoard: vi.fn() }));
+vi.mock("../account/delete-data", () => ({ runDeleteUserData: mocks.runDeleteUserData }));
+vi.mock("../db", () => ({ getDb: () => "db" }));
 vi.mock("../analysis/daily-summary", () => ({ runDailySummary: mocks.runDailySummary }));
 vi.mock("../analysis/analyze-pending", () => ({
   queuePendingThreads: mocks.queuePendingThreads,
@@ -84,5 +87,12 @@ describe("custom boards after analysis (PRD req. 45; task 9.4)", () => {
   it("runs the match", async () => {
     await handlers.matchThread({ userId, threadId });
     expect(mocks.runMatchThread).toHaveBeenCalledWith(userId, threadId);
+  });
+});
+
+describe("delete-user-data (D1; task 10.2)", () => {
+  it("runs the deletion for the user, on either pass", async () => {
+    await handlers.deleteUserData({ userId, pass: 2 });
+    expect(mocks.runDeleteUserData).toHaveBeenCalledWith({ db: "db" }, userId);
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { isRedirect } from "@/lib/redirect";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { GOAL_MAX, goalError, NAME_MAX, nameError } from "@/lib/custom-boards";
@@ -46,15 +47,6 @@ type Open = "goal" | "rename" | "delete" | null;
 function messageFor(result: Result | void): string | null {
   if (!result || result.ok) return null;
   return "error" in result ? result.error : boardActionsCopy.gone;
-}
-
-function isRedirect(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "digest" in error &&
-    String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")
-  );
 }
 
 /**

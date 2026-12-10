@@ -9,6 +9,10 @@ const userPayload = z.object({ userId: z.uuid() }).strict();
 const boardPayload = z.object({ userId: z.uuid(), boardId: z.uuid() }).strict();
 /** threadId is Pinbox's Thread.id (a UUID), not Gmail's thread id. */
 const threadPayload = z.object({ userId: z.uuid(), threadId: z.uuid() }).strict();
+/** pass 1 runs right after "Desconectar Gmail", pass 2 after running jobs have ended. */
+const deletePayload = z
+  .object({ userId: z.uuid(), pass: z.union([z.literal(1), z.literal(2)]) })
+  .strict();
 
 export type JobDefinition<S extends z.ZodType> = {
   /** Queue name in pg-boss. */
@@ -123,6 +127,17 @@ export const jobs = {
     defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
     singletonKey: ({ threadId }) => threadId,
     localConcurrency: 2,
+  }),
+  /**
+   * Delete the user's email-derived data after "Desconectar Gmail" (D1; task 10.2).
+   * "stately" + userId and pass: each pass queued at most once.
+   */
+  deleteUserData: define({
+    name: "delete-user-data",
+    payload: deletePayload,
+    policy: "stately",
+    defaults: { retryLimit: 5, retryDelay: 60, retryBackoff: true, expireInSeconds: 10 * 60 },
+    singletonKey: ({ userId, pass }) => `${userId}:${pass}`,
   }),
 } as const;
 

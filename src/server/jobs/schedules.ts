@@ -130,6 +130,22 @@ export async function scheduleUserJobs(userId: string, deps?: ScheduleDeps): Pro
   );
 }
 
+/**
+ * After a schedule setting changes in Settings (10.4): updates the user's schedules, but
+ * only for an account that has them (active, first import done). Returns whether it did.
+ */
+export async function rescheduleUser(userId: string, deps?: ScheduleDeps): Promise<boolean> {
+  const resolved = deps ?? (await defaultDeps());
+  const account = await resolved.db.googleAccount.findUnique({
+    where: { userId },
+    select: { status: true, firstSyncCompletedAt: true },
+  });
+  if (account?.status !== "ACTIVE" || !account.firstSyncCompletedAt) return false;
+  await scheduleUserJobs(userId, resolved);
+  scheduleLog.info("schedules updated from settings", { userId });
+  return true;
+}
+
 export async function unscheduleUserJobs(userId: string, deps?: ScheduleDeps): Promise<void> {
   const { boss } = deps ?? (await defaultDeps());
   for (const job of SCHEDULED_JOBS) await boss.unschedule(job.name, userId);

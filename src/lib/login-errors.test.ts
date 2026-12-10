@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GMAIL_NOT_GRANTED, hasGmailReadonly, loginProblem } from "./login-errors";
+import {
+  cameFromDisconnect,
+  GMAIL_NOT_GRANTED,
+  hasGmailReadonly,
+  loginProblem,
+} from "./login-errors";
 
 describe("loginProblem", () => {
   it.each([
@@ -39,5 +44,14 @@ describe("hasGmailReadonly", () => {
     ["no grant", undefined],
   ])("rejects %s", (_, scope) => {
     expect(hasGmailReadonly(scope)).toBe(false);
+  });
+});
+
+describe("cameFromDisconnect (task 10.2)", () => {
+  it("is true only for ?desconectado=1", () => {
+    expect(cameFromDisconnect("1")).toBe(true);
+    expect(cameFromDisconnect(undefined)).toBe(false);
+    expect(cameFromDisconnect("0")).toBe(false);
+    expect(cameFromDisconnect(["1"])).toBe(false);
   });
 });

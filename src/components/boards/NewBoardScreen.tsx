@@ -1,11 +1,12 @@
 "use client";
 
+import { pageTitle } from "@/lib/copy";
 import { useId, useState, useTransition } from "react";
 import { exampleGoals, GOAL_MAX, goalError } from "@/lib/custom-boards";
 import { Button } from "../ui/Button";
 
 export const newBoardCopy = {
-  title: "Novo quadro",
+  title: pageTitle.newBoard,
   question: "O que estamos organizando aqui?",
   help: "Escreva com suas palavras o que você quer resolver. O Pinbox procura no seu Gmail os e-mails ligados a esse objetivo e fixa os post-its neste quadro.",
   placeholder:

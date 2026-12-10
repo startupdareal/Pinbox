@@ -18,8 +18,8 @@ const variants: Record<ButtonVariant, string> = {
 const sizes: Record<ButtonSize, string> = {
   /** 48 px: the default. */
   m: "h-12 px-6",
-  /** 40 px: filters and compact toolbars. The hit area stays above the 24 px minimum. */
-  s: "h-10 px-4",
+  /** 44 px: filters and compact toolbars, at the PRD's minimum touch target (§6). */
+  s: "h-11 px-4",
 };
 
 /** Button classes, for links that must look like buttons. */

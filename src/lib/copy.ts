@@ -256,3 +256,18 @@ export const aiLanguageLabel: Record<AiLanguage, string> = {
   EN: "English",
   ES: "Español",
 };
+
+// ─── Page titles ────────────────────────────────────────────────────────────
+
+/**
+ * Titles used both by client screens and by server pages (metadata, loading states).
+ * They live here, not in the "use client" screen files: a server file that imports a
+ * value from a client file gets a client reference, not the string, so Next.js drops the
+ * <title> and a heading renders empty (found in 10.6).
+ */
+export const pageTitle = {
+  board: "Seu quadro",
+  skipped: "Ignorados",
+  contacts: "Contatos",
+  newBoard: "Novo quadro",
+} as const;

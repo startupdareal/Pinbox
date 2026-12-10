@@ -15,6 +15,28 @@ export type CategorySwitches = Pick<
   "showNeedsReply" | "showNeedsAction" | "showDeadlines" | "showGoodToKnow" | "showNewsletters"
 >;
 
+/** The switches from a Settings row, with the schema's defaults when there is none. */
+export function switchesFrom(
+  settings: Partial<CategorySwitches> | null | undefined,
+): CategorySwitches {
+  return {
+    showNeedsReply: settings?.showNeedsReply ?? true,
+    showNeedsAction: settings?.showNeedsAction ?? true,
+    showDeadlines: settings?.showDeadlines ?? true,
+    showGoodToKnow: settings?.showGoodToKnow ?? true,
+    showNewsletters: settings?.showNewsletters ?? false,
+  };
+}
+
+/** Settings fields that change where notes go. */
+export const CATEGORY_SWITCH_KEYS = [
+  "showNeedsReply",
+  "showNeedsAction",
+  "showDeadlines",
+  "showGoodToKnow",
+  "showNewsletters",
+] as const satisfies readonly (keyof CategorySwitches)[];
+
 const SWITCH: Record<Exclude<NoteCategory, "SKIPPED">, keyof CategorySwitches> = {
   NEEDS_REPLY: "showNeedsReply",
   NEEDS_ACTION: "showNeedsAction",

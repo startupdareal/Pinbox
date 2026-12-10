@@ -1,5 +1,7 @@
 import { UserSidebar } from "@/components/sidebar/Sidebar";
+import { BrowserTimeZone } from "@/components/settings/BrowserTimeZone";
 import { ToastProvider } from "@/components/ui/Toast";
+import { saveBrowserTimeZone } from "./configuracoes/actions";
 
 /**
  * Layout for every signed-in screen: sidebar + page (PRD §4.10).
@@ -9,6 +11,7 @@ import { ToastProvider } from "@/components/ui/Toast";
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <ToastProvider>
+      <BrowserTimeZone action={saveBrowserTimeZone} />
       <a
         href="#conteudo"
         // not-sr-only resets padding to 0, so the padding must also be set on focus.

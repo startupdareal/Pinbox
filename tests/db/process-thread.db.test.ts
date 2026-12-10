@@ -259,6 +259,7 @@ describe("process-thread (PRD req. 15–21)", () => {
     expect(await noteOf(threadId)).toMatchObject({
       category: "SKIPPED",
       skipReason: "NEWSLETTER",
+      llmSkipReason: "NEWSLETTER",
       task: null,
       actionKind: null,
     });
@@ -274,6 +275,7 @@ describe("process-thread (PRD req. 15–21)", () => {
     await runProcessThread(userId, threadId, deps({}).deps);
     expect(await noteOf(threadId)).toMatchObject({
       llmCategory: "NEEDS_REPLY",
+      llmSkipReason: null,
       category: "SKIPPED",
       skipReason: "OTHER",
     });

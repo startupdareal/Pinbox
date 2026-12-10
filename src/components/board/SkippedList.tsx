@@ -11,6 +11,7 @@ import {
   skippedHeading,
   skipReasonLabel,
   skipReasonPlural,
+  pageTitle,
 } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatRelative } from "@/lib/format";
@@ -22,7 +23,7 @@ import { useToast } from "../ui/Toast";
 import { SKIP_REASON_ORDER } from "./SkippedStrip";
 
 export const skippedCopy = {
-  title: "Ignorados",
+  title: pageTitle.skipped,
   back: "Voltar ao quadro",
   intro:
     "E-mails que o Pinbox deixou fora do quadro. Se algum importa, mande para o quadro: o Pinbox aprende com isso.",
@@ -108,7 +109,10 @@ export function SkippedList({ items, timeZone, now, moveToBoard }: SkippedListPr
   return (
     <div className="flex w-full max-w-[960px] flex-col gap-8">
       <header className="flex flex-col gap-2">
-        <Link href={routes.board} className="self-start text-body-s font-bold">
+        <Link
+          href={routes.board}
+          className="inline-flex min-h-11 items-center self-start text-body-s font-bold"
+        >
           ← {skippedCopy.back}
         </Link>
         <h1 ref={headingRef} tabIndex={-1} className="text-heading-h4 outline-none">
@@ -136,7 +140,7 @@ export function SkippedList({ items, timeZone, now, moveToBoard }: SkippedListPr
                   aria-pressed={on}
                   onClick={() => setFilter(id)}
                   className={cx(
-                    "h-10 rounded-full border px-4 text-body-s transition-colors duration-200",
+                    "h-11 rounded-full border px-4 text-body-s transition-colors duration-200",
                     on
                       ? "border-black bg-black font-bold text-white"
                       : "border-gray-700 bg-white hover:bg-gray-400",
@@ -160,9 +164,9 @@ export function SkippedList({ items, timeZone, now, moveToBoard }: SkippedListPr
                   <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
                     <Link
                       href={routes.conversation(item.threadId)}
-                      className="truncate text-body-m font-bold"
+                      className="flex min-h-11 min-w-0 items-center text-body-m font-bold"
                     >
-                      {item.subject || "(sem assunto)"}
+                      <span className="truncate">{item.subject || "(sem assunto)"}</span>
                     </Link>
                     <span className="truncate text-body-s">
                       {item.sender.name

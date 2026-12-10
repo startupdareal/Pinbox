@@ -7,6 +7,7 @@ import {
   syncCron,
   lifecycleCron,
   summaryCron,
+  rescheduleUser,
   scheduleUserJobs,
   unscheduleUserJobs,
   type ScheduleDeps,
@@ -198,5 +199,49 @@ describe("reconcileSyncSchedules", () => {
       where: { status: "ACTIVE", firstSyncCompletedAt: { not: null } },
       select: { userId: true },
     });
+  });
+});
+
+describe("rescheduleUser (task 10.4)", () => {
+  function withAccount(account: { status: string; firstSyncCompletedAt: Date | null } | null) {
+    const made = fakeDeps({
+      settings: {
+        syncFrequency: "TWICE_DAILY",
+        timeZone: "America/Manaus",
+        dailySummaryTime: "18:00",
+      },
+    });
+    (made.deps.db.googleAccount as unknown as { findUnique: unknown }).findUnique = vi.fn(
+      async () => account,
+    );
+    return made;
+  }
+
+  it("rebuilds the schedules from the new Settings for an active, imported account", async () => {
+    const { deps, schedule } = withAccount({ status: "ACTIVE", firstSyncCompletedAt: new Date() });
+    await expect(rescheduleUser(A, deps)).resolves.toBe(true);
+    const byJob = Object.fromEntries(
+      schedule.mock.calls.map(([name, cron, , opts]) => [name, { cron, tz: opts?.tz }]),
+    );
+    expect(byJob[jobs.historySync.name]).toEqual({
+      cron: syncCron("TWICE_DAILY", A),
+      tz: "America/Manaus",
+    });
+    expect(byJob[jobs.dailySummary.name]).toEqual({ cron: "0 18 * * *", tz: "America/Manaus" });
+    expect(byJob[jobs.noteLifecycle.name]?.tz).toBe("America/Manaus");
+  });
+
+  it.each([
+    ["no account", null],
+    ["a disconnected account", { status: "DISCONNECTED", firstSyncCompletedAt: new Date() }],
+    [
+      "an account needing reconnect",
+      { status: "NEEDS_RECONNECT", firstSyncCompletedAt: new Date() },
+    ],
+    ["an import still running", { status: "ACTIVE", firstSyncCompletedAt: null }],
+  ])("schedules nothing for %s", async (_label, account) => {
+    const { deps, schedule } = withAccount(account);
+    await expect(rescheduleUser(A, deps)).resolves.toBe(false);
+    expect(schedule).not.toHaveBeenCalled();
   });
 });

@@ -88,6 +88,7 @@ describe("registerHandlers", () => {
       dailySummary: vi.fn(async () => {}),
       buildBoard: vi.fn(async () => {}),
       matchThread: vi.fn(async () => {}),
+      deleteUserData: vi.fn(async () => {}),
     };
     const ids = await registerHandlers(boss, handlers);
     expect([...workers.keys()]).toEqual(Object.values(jobs).map((j) => j.name));
@@ -105,6 +106,7 @@ describe("registerHandlers", () => {
       dailySummary: vi.fn(),
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
+      deleteUserData: vi.fn(),
     });
     expect(options.get("process-thread")).toEqual({ localConcurrency: 4 });
     expect(options.get("gmail-first-sync")).toEqual({ localConcurrency: 1 });
@@ -123,6 +125,7 @@ describe("registerHandlers", () => {
       dailySummary: vi.fn(),
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
+      deleteUserData: vi.fn(),
     });
 
     await workers.get("gmail-first-sync")!([
@@ -146,6 +149,7 @@ describe("registerHandlers", () => {
       dailySummary: vi.fn(),
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
+      deleteUserData: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
       "Gmail is down",
@@ -164,6 +168,7 @@ describe("registerHandlers", () => {
       dailySummary: vi.fn(),
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
+      deleteUserData: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: "nope" })])).rejects.toThrow();
     expect(firstSync).not.toHaveBeenCalled();

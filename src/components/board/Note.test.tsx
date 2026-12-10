@@ -47,11 +47,14 @@ describe("Note (PRD req. 25)", () => {
     expect(inNote.queryByText(/A fazer:/)).not.toBeInTheDocument();
   });
 
-  it("links 'Ler resumo' to the conversation, described by the title", () => {
+  it("links 'Ler resumo' to the conversation, named by its note (10.6)", () => {
     show(note());
-    const link = screen.getByRole("link", { name: "Ler resumo" });
+    const link = screen.getByRole("link", {
+      name: "Ler resumo: A Northwind quer um sim para a renovação",
+    });
     expect(link).toHaveAttribute("href", "/conversa/0193a1b2-0000-7000-8000-000000000001");
-    expect(link).toHaveAccessibleDescription("A Northwind quer um sim para a renovação");
+    // The visible words come first, so voice control can say what's on screen.
+    expect(link).toHaveTextContent("Ler resumo");
   });
 
   it.each([

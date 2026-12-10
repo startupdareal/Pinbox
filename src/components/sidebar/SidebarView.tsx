@@ -73,15 +73,16 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
     <nav
       aria-label={nav.main}
       className={cx(
-        "flex flex-col gap-10 bg-gray-300 px-6 py-8",
-        // Beside the content from 800 px up, stacked above it below (PRD req. 67).
+        "flex flex-col gap-6 bg-gray-300 px-6 py-6 nav:gap-10 nav:py-8",
+        // Beside the content from 800 px up, stacked above it below (PRD req. 67). Stacked,
+        // the spacing is tighter so the page starts sooner on a phone (10.7).
         "nav:sticky nav:top-0 nav:h-screen nav:w-60 nav:flex-none nav:overflow-y-auto",
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <Link
           href={routes.board}
-          className="flex items-center gap-2 text-heading-h6 text-black no-underline"
+          className="flex min-h-11 items-center gap-2 text-heading-h6 text-black no-underline"
         >
           <LogoMark />
           <span className="font-display">Pinbox</span>

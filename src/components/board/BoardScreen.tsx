@@ -11,6 +11,7 @@ import {
   filterLabel,
   showingNotes,
   type BoardFilter,
+  pageTitle,
 } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatLongDate } from "@/lib/format";
@@ -24,7 +25,7 @@ import { BoardNotice, EmptyBoard } from "./BoardNotice";
 import { Note } from "./Note";
 
 export const boardCopy = {
-  title: "Seu quadro",
+  title: pageTitle.board,
   search: "Buscar resumos e pessoas",
   filters: "Filtrar notas",
   noMatch: (query: string) => `Nenhuma nota encontrada para “${query.trim()}”.`,
@@ -221,7 +222,7 @@ export function BoardScreen({
                     aria-pressed={on}
                     onClick={() => pick(id)}
                     className={cx(
-                      "h-10 rounded-m px-4 text-button-m transition-colors duration-200",
+                      "h-11 rounded-m px-4 text-button-m transition-colors duration-200",
                       on ? "bg-black text-white" : "bg-gray-400 text-black hover:bg-gray-500",
                     )}
                   >
@@ -252,7 +253,7 @@ export function BoardScreen({
                     menu={
                       feedback && (
                         <Menu
-                          label={actionCopy.moreActions}
+                          label={`${actionCopy.moreActions}: ${note.title}`}
                           items={[
                             {
                               label: actionCopy.notImportant,

@@ -267,13 +267,15 @@ describe("the note's ⋯ menu (task 6.6, D3)", () => {
   const noteNamed = (title: string) => screen.getByRole("article", { name: title });
 
   async function choose(title: string, item: "Não é importante" | "Concluído") {
-    await userEvent.click(within(noteNamed(title)).getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(
+      within(noteNamed(title)).getByRole("button", { name: `Mais ações: ${title}` }),
+    );
     await userEvent.click(screen.getByRole("menuitem", { name: item }));
   }
 
   it("offers both actions in a 'Mais ações' menu on each note", async () => {
     show({ feedback: fakeFeedback() });
-    const triggers = screen.getAllByRole("button", { name: "Mais ações" });
+    const triggers = screen.getAllByRole("button", { name: /^Mais ações: / });
     expect(triggers).toHaveLength(4);
     await userEvent.click(triggers[0]);
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
@@ -333,7 +335,9 @@ describe("the note's ⋯ menu (task 6.6, D3)", () => {
     // Newest first: Entrevistas, Inscrição, Documentos, Renovação.
     await choose("Inscrição no plano de saúde", "Concluído");
     expect(document.activeElement).toBe(
-      within(noteNamed("Documentos do contador")).getByRole("button", { name: "Mais ações" }),
+      within(noteNamed("Documentos do contador")).getByRole("button", {
+        name: "Mais ações: Documentos do contador",
+      }),
     );
   });
 
@@ -346,6 +350,6 @@ describe("the note's ⋯ menu (task 6.6, D3)", () => {
 
   it("has no menu without feedback actions", () => {
     show();
-    expect(screen.queryByRole("button", { name: "Mais ações" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mais ações/ })).toBeNull();
   });
 });

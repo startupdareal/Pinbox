@@ -125,8 +125,9 @@ export function Note({ note, now, timeZone, tilt, menu }: NoteProps) {
         </div>
         <Link
           href={routes.conversation(note.threadId)}
-          aria-describedby={titleId}
-          className="text-body-s font-bold whitespace-nowrap"
+          // Nine "Ler resumo" links read alike in a list of links: name each by its note.
+          aria-label={`${actions.readSummary}: ${note.title}`}
+          className="inline-flex min-h-11 items-center text-body-s font-bold whitespace-nowrap"
         >
           {actions.readSummary}
         </Link>

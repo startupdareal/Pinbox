@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { NoteCategory, SkipReason } from "@/generated/prisma/enums";
-import { boardCategory, statusAfterAnalysis, type CategorySwitches } from "./board-category";
+import {
+  boardCategory,
+  statusAfterAnalysis,
+  switchesFrom,
+  type CategorySwitches,
+} from "./board-category";
 
 const allOn: CategorySwitches = {
   showNeedsReply: true,
@@ -91,5 +96,18 @@ describe("statusAfterAnalysis", () => {
       status: "EXPIRED",
       reopened: false,
     });
+  });
+});
+
+describe("switchesFrom", () => {
+  it("uses the schema defaults when there is no Settings row", () => {
+    expect(switchesFrom(null)).toEqual({
+      showNeedsReply: true,
+      showNeedsAction: true,
+      showDeadlines: true,
+      showGoodToKnow: true,
+      showNewsletters: false,
+    });
+    expect(switchesFrom({ showDeadlines: false }).showDeadlines).toBe(false);
   });
 });

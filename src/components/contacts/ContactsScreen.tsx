@@ -9,7 +9,7 @@ import {
   type ContactRow,
   type ContactStatusKind,
 } from "@/lib/contacts";
-import { filterLabel } from "@/lib/copy";
+import { filterLabel, pageTitle } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { initials } from "@/lib/format";
 import { routes } from "@/lib/routes";
@@ -17,7 +17,7 @@ import { SearchIcon } from "../icons";
 import { Tag, type TagTone } from "../ui/Tag";
 
 export const contactsCopy = {
-  title: "Contatos",
+  title: pageTitle.contacts,
   intro:
     "Criados a partir das pessoas com quem você troca e-mails. Atualizados a cada sincronização.",
   search: "Buscar contatos",
@@ -102,7 +102,7 @@ export function ContactsScreen({ contacts }: { contacts: ContactRow[] }) {
                     aria-pressed={on}
                     onClick={() => setFilter(id)}
                     className={cx(
-                      "h-10 rounded-m px-4 text-button-m transition-colors duration-200",
+                      "h-11 rounded-m px-4 text-button-m transition-colors duration-200",
                       on ? "bg-black text-white" : "bg-gray-400 text-black hover:bg-gray-500",
                     )}
                   >
@@ -126,7 +126,7 @@ export function ContactsScreen({ contacts }: { contacts: ContactRow[] }) {
               tabIndex={0}
               className="overflow-x-auto rounded-m shadow-card"
             >
-              <table className="w-full min-w-[900px] bg-white text-body-s">
+              <table className="w-full min-w-[1040px] bg-white text-body-s nav:min-w-[900px]">
                 <thead>
                   <tr>
                     <th scope="col" className={cx(head, "w-[26%] pl-6")}>
@@ -176,7 +176,8 @@ function ContactTableRow({ row }: { row: ContactRow }) {
           </span>
           <div className="flex min-w-0 flex-col">
             <span className="font-bold break-words">{row.name ?? row.email}</span>
-            {row.name && <span className="break-all">{row.email}</span>}
+            {/* One line: a broken address is hard to read, and the table scrolls (10.7). */}
+            {row.name && <span className="whitespace-nowrap">{row.email}</span>}
           </div>
         </div>
       </th>
@@ -185,7 +186,10 @@ function ContactTableRow({ row }: { row: ContactRow }) {
       <td className={cx(cell, "text-right")}>{row.threads}</td>
       <td className={cell}>
         {row.openTopic && (
-          <Link href={routes.conversation(row.openTopic.threadId)} className="font-medium">
+          <Link
+            href={routes.conversation(row.openTopic.threadId)}
+            className="inline-flex min-h-11 items-center font-medium"
+          >
             {row.openTopic.title}
           </Link>
         )}

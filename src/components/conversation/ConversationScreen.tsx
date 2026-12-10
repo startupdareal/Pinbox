@@ -87,7 +87,7 @@ export function ConversationScreen({
     <div className="flex w-full flex-col gap-8">
       <Link
         href={skipped ? routes.skipped : routes.board}
-        className="self-start text-body-s font-bold"
+        className="inline-flex min-h-11 items-center self-start text-body-s font-bold"
       >
         <span aria-hidden="true">← </span>
         {skipped ? conversationCopy.backToSkipped : conversationCopy.backToBoard}

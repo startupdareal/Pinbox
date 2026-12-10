@@ -21,6 +21,13 @@ export function loginProblem(error: unknown): LoginProblem | null {
   return "failed";
 }
 
+/** /entrar?desconectado=1: where "Desconectar Gmail" lands (task 10.2). */
+export const DISCONNECTED_PARAM = "desconectado";
+
+export function cameFromDisconnect(value: unknown): boolean {
+  return value === "1";
+}
+
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 
 /** True when Google's granted scopes include read-only Gmail access. */

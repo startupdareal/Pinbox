@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { NewBoardScreen, newBoardCopy } from "@/components/boards/NewBoardScreen";
+import { pageTitle } from "@/lib/copy";
+import { NewBoardScreen } from "@/components/boards/NewBoardScreen";
 import { buildBoard } from "./actions";
 
-export const metadata: Metadata = { title: newBoardCopy.title };
+export const metadata: Metadata = { title: pageTitle.newBoard };
 
 export default function NewBoardPage() {
   return <NewBoardScreen onBuild={buildBoard} />;

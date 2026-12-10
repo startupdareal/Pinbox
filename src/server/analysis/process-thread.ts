@@ -9,7 +9,7 @@ import { removeThread, saveThread, threadHistoryId, visibleMessages } from "../g
 import { LlmError } from "../llm/errors";
 import { generateForUser, LlmNotConnectedError } from "../llm/user-llm";
 import { log as rootLog, type Logger } from "../log";
-import { boardCategory, statusAfterAnalysis } from "./board-category";
+import { boardCategory, statusAfterAnalysis, switchesFrom } from "./board-category";
 import { buildClassifyPrompt } from "./classify-prompt";
 import {
   actionKindToDb,
@@ -193,7 +193,7 @@ export async function runProcessThread(
       skipReason: analysis.skip_reason ? skipReasonToDb[analysis.skip_reason] : null,
     };
     placement = boardCategory(llm, switchesFrom(settings), thread.note?.override);
-    content = noteFromAnalysis(analysis, llm.category, placement, {
+    content = noteFromAnalysis(analysis, llm, placement, {
       promptVersion: prompt.id,
       llmProvider: result.provider,
       llmModel: result.model,
@@ -216,6 +216,7 @@ export async function runProcessThread(
     placement = { category: "GOOD_TO_KNOW" as const, skipReason: null };
     content = {
       llmCategory: "GOOD_TO_KNOW",
+      llmSkipReason: null,
       category: "GOOD_TO_KNOW",
       skipReason: null,
       actionKind: null,
@@ -276,21 +277,9 @@ export async function runProcessThread(
 /** PRD req. 19. The board adds the link to Gmail. */
 export const FALLBACK_SUMMARY = "Não foi possível resumir";
 
-function switchesFrom(
-  settings: Awaited<ReturnType<ProcessThreadDeps["db"]["settings"]["findUnique"]>>,
-) {
-  return {
-    showNeedsReply: settings?.showNeedsReply ?? true,
-    showNeedsAction: settings?.showNeedsAction ?? true,
-    showDeadlines: settings?.showDeadlines ?? true,
-    showGoodToKnow: settings?.showGoodToKnow ?? true,
-    showNewsletters: settings?.showNewsletters ?? false,
-  };
-}
-
 function noteFromAnalysis(
   analysis: NormalizedAnalysis,
-  llmCategory: NoteContent["llmCategory"],
+  llm: { category: NoteContent["llmCategory"]; skipReason: NoteContent["skipReason"] },
   placement: { category: NoteContent["category"]; skipReason: NoteContent["skipReason"] },
   source: Pick<NoteContent, "promptVersion" | "llmProvider" | "llmModel" | "sortAt">,
 ): NoteContent {
@@ -304,7 +293,8 @@ function noteFromAnalysis(
     companies: analysis.companies,
   } satisfies Prisma.InputJsonValue;
   return {
-    llmCategory,
+    llmCategory: llm.category,
+    llmSkipReason: llm.skipReason,
     category: placement.category,
     skipReason: placement.skipReason,
     actionKind: actionKind ? actionKindToDb[actionKind] : null,

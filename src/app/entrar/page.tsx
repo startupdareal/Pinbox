@@ -5,7 +5,7 @@ import { routes } from "@/lib/routes";
 import { getCurrentUser } from "@/server/auth/session";
 import { LoginCta } from "@/components/auth/LoginCta";
 import { LoginView } from "@/components/auth/LoginView";
-import { loginProblem } from "@/lib/login-errors";
+import { cameFromDisconnect, DISCONNECTED_PARAM, loginProblem } from "@/lib/login-errors";
 import { signInWithGoogle } from "./actions";
 
 export const metadata: Metadata = { title: "Entrar com Google" };
@@ -21,8 +21,14 @@ async function CtaFromUrl({
   searchParams: PageProps<"/entrar">["searchParams"];
 }) {
   if (await getCurrentUser()) redirect(routes.board);
-  const { error } = await searchParams;
-  return <LoginCta action={signInWithGoogle} problem={loginProblem(error)} />;
+  const params = await searchParams;
+  return (
+    <LoginCta
+      action={signInWithGoogle}
+      problem={loginProblem(params.error)}
+      disconnected={cameFromDisconnect(params[DISCONNECTED_PARAM])}
+    />
+  );
 }
 
 // Outside the (app) group: no sidebar before sign-in. The page is a static shell; only

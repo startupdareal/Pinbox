@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
+import { pageTitle } from "@/lib/copy";
 import { Suspense } from "react";
-import { BoardScreen, boardCopy } from "@/components/board/BoardScreen";
+import { BoardScreen } from "@/components/board/BoardScreen";
 import { DailySummaryCard } from "@/components/board/DailySummaryCard";
 import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam } from "@/lib/board";
 import { getBoardData } from "@/server/queries/board";
 import { markNoteDone, markNoteNotImportant, undoNoteFeedback } from "./actions";
 
-export const metadata: Metadata = { title: boardCopy.title };
+export const metadata: Metadata = { title: pageTitle.board };
 
 /** Loads the board (request-time data, behind Suspense). */
 async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["searchParams"] }) {
@@ -50,7 +51,7 @@ export default function BoardPage({ searchParams }: PageProps<"/quadro">) {
 function BoardLoading() {
   return (
     <div className="flex flex-col gap-8" aria-busy="true">
-      <h1 className="text-heading-h4">{boardCopy.title}</h1>
+      <h1 className="text-heading-h4">{pageTitle.board}</h1>
       <p className="text-body-s">Carregando suas notas…</p>
     </div>
   );

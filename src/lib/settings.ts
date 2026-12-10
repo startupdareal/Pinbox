@@ -1,0 +1,49 @@
+// What a Settings change may contain (PRD §4.8, req. 55). Shared by the server action and
+// the Settings screen, so both check the same rules.
+
+import { z } from "zod";
+
+/** "Resumo do dia pronto às" options. */
+export const SUMMARY_TIMES = ["07:00", "08:00", "09:00", "18:00"] as const;
+
+/** True for an IANA time zone this runtime knows, e.g. "America/Sao_Paulo". */
+export function isTimeZone(value: string): boolean {
+  if (!value || value.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One autosave: any subset of the user's settings, at least one field. */
+export const settingsPatchSchema = z
+  .strictObject({
+    showNeedsReply: z.boolean(),
+    showNeedsAction: z.boolean(),
+    showDeadlines: z.boolean(),
+    showGoodToKnow: z.boolean(),
+    showNewsletters: z.boolean(),
+    syncFrequency: z.enum(["EVERY_15_MIN", "HOURLY", "TWICE_DAILY"]),
+    dailySummaryTime: z.enum(SUMMARY_TIMES),
+    aiLanguage: z.enum(["PT_BR", "EN", "ES"]),
+    timeZone: z.string().refine(isTimeZone),
+    tiltNotes: z.boolean(),
+  })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0);
+
+export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
+
+/** Fields the per-user schedules are built from (sync, lifecycle, daily summary). */
+export const SCHEDULE_KEYS = ["syncFrequency", "dailySummaryTime", "timeZone"] as const;
+
+/** True when saving this change must rebuild the user's schedules (10.4). */
+export function touchesSchedule(patch: SettingsPatch): boolean {
+  return SCHEDULE_KEYS.some((key) => key in patch);
+}
+
+/** Toast copy for autosave. */
+export const settingsSavedMessage = "Salvo";
+export const settingsErrorMessage = "Não foi possível salvar. Tente de novo.";

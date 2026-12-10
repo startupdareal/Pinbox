@@ -72,6 +72,12 @@ describe("ContactsScreen (PRD req. 37–40)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("keeps each address on one line, since the table scrolls (10.7)", () => {
+    render(<ContactsScreen contacts={contacts} />);
+    expect(screen.getByText("dana@northwind.example")).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("table")).toHaveClass("min-w-[1040px]", "nav:min-w-[900px]");
+  });
+
   it("filters by status, with counts", async () => {
     render(<ContactsScreen contacts={contacts} />);
     const filters = within(screen.getByRole("group", { name: "Filtrar contatos" }));

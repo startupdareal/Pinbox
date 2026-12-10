@@ -2,7 +2,7 @@
 // Used by both the web app (to enqueue) and the worker (to run jobs), so it must not
 // import Next.js-only modules.
 
-import { PgBoss } from "pg-boss";
+import { PgBoss, type SendOptions } from "pg-boss";
 import { getEnv } from "@/env";
 import { log } from "../log";
 import { jobs, type JobName, type JobPayload } from "./definitions";
@@ -43,12 +43,15 @@ export async function enqueue<N extends JobName>(
   name: N,
   payload: JobPayload<N>,
   sender?: Sender,
+  /** Extra send options for this job, e.g. startAfter. */
+  options?: SendOptions,
 ): Promise<string | null> {
   const job = jobs[name];
   const data = job.payload.parse(payload) as JobPayload<N>;
   const boss = sender ?? (await getBoss());
   const id = await boss.send(job.name, data, {
     ...job.defaults,
+    ...options,
     singletonKey: job.singletonKey(data as never),
   });
   queueLog.info(id ? "job queued" : "job already queued", { job: job.name, jobId: id });
