@@ -25,6 +25,7 @@
     "worker:dev": "tsx watch worker/index.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "next": "16.5.1",
@@ -33,6 +34,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

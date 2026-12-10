@@ -195,6 +195,23 @@ export const llmErrorMessage: Record<LlmErrorKind, string> = {
   UNKNOWN: "Algo deu errado ao falar com o provedor. Tente de novo.",
 };
 
+/** Why a server address was refused before any request (URL guard, task 3.5). */
+export const llmAddressMessage = {
+  INVALID_URL: "Esse endereço não é válido. Use um endereço que comece com http:// ou https://.",
+  PRIVATE_ADDRESS:
+    "Por segurança, o Pinbox não acessa endereços de redes privadas ou locais. Use um endereço público.",
+  UNRESOLVABLE: "Esse endereço não foi encontrado. Confira se ele está escrito corretamente.",
+} as const;
+
+/** Missing or invalid fields in the connection form. */
+export const llmFieldMessage = {
+  model: "Informe o nome do modelo.",
+  baseUrl: "Informe o endereço do servidor.",
+  deployment: "Informe o nome da implantação (deployment).",
+  apiKey: "Informe a chave de API.",
+  invalid: "Confira os dados da conexão.",
+} as const;
+
 /** Features that use the connection (PRD req. 61). */
 export const llmFeatures = [
   "Detectar e-mails importantes",
