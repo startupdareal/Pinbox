@@ -18,8 +18,8 @@ export function Sidebar(props: Omit<SidebarViewProps, "pathname">) {
 
 /** Loads the signed-in user's inbox and boards (and checks the session) before rendering. */
 async function SidebarWithData() {
-  const { email, boards } = await getSidebarData();
-  return <Sidebar email={email} boards={boards} />;
+  const { email, boards, sync } = await getSidebarData();
+  return <Sidebar email={email} boards={boards} sync={sync} />;
 }
 
 /**
@@ -29,7 +29,7 @@ async function SidebarWithData() {
  */
 export function UserSidebar() {
   return (
-    <Suspense fallback={<SidebarView pathname={null} email={null} boards={[]} />}>
+    <Suspense fallback={<SidebarView pathname={null} email={null} boards={[]} sync={null} />}>
       <SidebarWithData />
     </Suspense>
   );

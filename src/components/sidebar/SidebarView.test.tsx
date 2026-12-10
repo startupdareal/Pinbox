@@ -9,7 +9,15 @@ const boards = [
 ];
 
 function renderSidebar(props: Partial<SidebarViewProps> = {}) {
-  render(<SidebarView pathname="/quadro" email="ana@empresa.com.br" boards={[]} {...props} />);
+  render(
+    <SidebarView
+      pathname="/quadro"
+      email="ana@empresa.com.br"
+      boards={[]}
+      sync={null}
+      {...props}
+    />,
+  );
   return screen.getByRole("navigation", { name: "Principal" });
 }
 

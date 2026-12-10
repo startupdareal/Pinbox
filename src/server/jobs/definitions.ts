@@ -6,6 +6,8 @@ import { z } from "zod";
 import type { QueuePolicy, SendOptions } from "pg-boss";
 
 const userPayload = z.object({ userId: z.uuid() }).strict();
+/** threadId is Pinbox's Thread.id (a UUID), not Gmail's thread id. */
+const threadPayload = z.object({ userId: z.uuid(), threadId: z.uuid() }).strict();
 
 export type JobDefinition<S extends z.ZodType> = {
   /** Queue name in pg-boss. */
@@ -34,6 +36,41 @@ export const jobs = {
     policy: "exclusive",
     defaults: { retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 30 * 60 },
     singletonKey: ({ userId }) => userId,
+  }),
+  /**
+   * Ongoing sync from Gmail's history (PRD req. 10; task 4.5). Sent by each user's
+   * schedule (jobs/schedules.ts). "exclusive" + userId: never two syncs for one user.
+   */
+  historySync: define({
+    name: "gmail-history-sync",
+    payload: userPayload,
+    policy: "exclusive",
+    defaults: { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 30 * 60 },
+    singletonKey: ({ userId }) => userId,
+  }),
+  /**
+   * Analyze one thread with the user's LLM and write its note (task 5.3). Queued by sync
+   * as soon as a new or changed thread is saved. "stately" + threadId: at most one
+   * queued and one running per thread, so a thread that changes while it's being
+   * analyzed gets one more run, never a pile of them.
+   */
+  /**
+   * Retire notes that stopped being relevant (PRD req. 29; task 4.6). Queued after each
+   * sync and by a daily schedule. "stately" + userId: one queued and one running at most.
+   */
+  noteLifecycle: define({
+    name: "note-lifecycle",
+    payload: userPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
+    singletonKey: ({ userId }) => userId,
+  }),
+  processThread: define({
+    name: "process-thread",
+    payload: threadPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
+    singletonKey: ({ threadId }) => threadId,
   }),
 } as const;
 

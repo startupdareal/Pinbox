@@ -12,6 +12,8 @@ import {
   NoteIcon,
   PlusIcon,
 } from "../icons";
+import type { SyncStatusData } from "@/lib/sync-status";
+import { SyncStatus } from "../sync/SyncStatus";
 import { Tag } from "../ui/Tag";
 import { iconButtonClasses } from "../ui/IconButton";
 
@@ -23,6 +25,8 @@ export type SidebarViewProps = {
   /** The connected Gmail address, or null while it loads. */
   email: string | null;
   boards: SidebarBoard[];
+  /** Sync status for the inbox card (4.7), or null while it loads. */
+  sync: SyncStatusData | null;
 };
 
 function NavItem({
@@ -60,7 +64,7 @@ function NavItem({
  * The sidebar on every signed-in screen (PRD req. 65). Pure markup: the current item
  * comes from `pathname`, so tests and the prerendered fallback can render it directly.
  */
-export function SidebarView({ pathname, email, boards }: SidebarViewProps) {
+export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps) {
   const section: SidebarSection = pathname ? sidebarSection(pathname) : { kind: "none" };
   const onSettings = section.kind === "settings";
   const onNewBoard = section.kind === "new-board";
@@ -157,6 +161,7 @@ export function SidebarView({ pathname, email, boards }: SidebarViewProps) {
           <LockIcon size={14} />
           {nav.readOnly}
         </Tag>
+        {sync && <SyncStatus initial={sync} />}
       </div>
     </nav>
   );
