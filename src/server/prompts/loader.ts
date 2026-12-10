@@ -21,6 +21,8 @@ import path from "node:path";
 export const PROMPT_VERSIONS = {
   "classify-thread": 1,
   "daily-summary": 1,
+  "board-name": 1,
+  "board-relevance": 1,
 } as const;
 
 export type PromptName = keyof typeof PROMPT_VERSIONS;

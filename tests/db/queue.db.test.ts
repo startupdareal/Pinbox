@@ -46,6 +46,8 @@ describe("pg-boss on Postgres", () => {
         noteLifecycle: async () => {},
         analyzePending: async () => {},
         dailySummary: async () => {},
+        buildBoard: async () => {},
+        matchThread: async () => {},
       });
     });
 

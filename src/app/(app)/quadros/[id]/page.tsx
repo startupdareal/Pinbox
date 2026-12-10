@@ -1,8 +1,60 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { Suspense } from "react";
+import { BoardActions } from "@/components/boards/BoardActions";
+import { BoardBuilding } from "@/components/boards/BoardBuilding";
+import { CustomBoardScreen } from "@/components/boards/CustomBoardScreen";
+import { getCustomBoard } from "@/server/queries/custom-board";
+import { deleteCustomBoard, editBoardGoal, renameCustomBoard, retryBoardBuild } from "./actions";
 
 export const metadata: Metadata = { title: "Quadro personalizado" };
 
-export default function Page() {
-  return <PagePlaceholder title="Quadro personalizado" task="9.3" />;
+async function CustomBoard({ params }: { params: PageProps<"/quadros/[id]">["params"] }) {
+  const { id } = await params;
+  const { board, notes, timeZone, tilt, now } = await getCustomBoard(id);
+  if (board.buildState !== "READY") {
+    return (
+      <BoardBuilding
+        boardId={board.id}
+        goal={board.goal}
+        failed={board.buildState === "FAILED"}
+        onRetry={retryBoardBuild}
+      />
+    );
+  }
+  return (
+    <CustomBoardScreen
+      name={board.name}
+      goal={board.goal}
+      notes={notes}
+      timeZone={timeZone}
+      tilt={tilt}
+      now={now}
+      actions={
+        <BoardActions
+          boardId={board.id}
+          name={board.name}
+          goal={board.goal}
+          actions={{
+            editGoal: editBoardGoal,
+            rename: renameCustomBoard,
+            remove: deleteCustomBoard,
+          }}
+        />
+      }
+    />
+  );
+}
+
+export default function CustomBoardPage({ params }: PageProps<"/quadros/[id]">) {
+  return (
+    <Suspense
+      fallback={
+        <p aria-busy="true" className="text-body-s">
+          Carregando o quadro…
+        </p>
+      }
+    >
+      <CustomBoard params={params} />
+    </Suspense>
+  );
 }

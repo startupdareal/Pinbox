@@ -5,6 +5,8 @@ import { runDailySummary } from "../analysis/daily-summary";
 import { runProcessThread } from "../analysis/process-thread";
 import { runFirstSync } from "../gmail/first-sync";
 import { runHistorySync } from "../gmail/history-sync";
+import { runBuildBoard } from "../boards/build";
+import { runMatchThread } from "../boards/match-thread";
 import { runNoteLifecycle } from "../notes/lifecycle";
 import { enqueue } from "./queue";
 import type { JobName, JobPayload } from "./definitions";
@@ -37,6 +39,17 @@ export const handlers: JobHandlers = {
     await runNoteLifecycle(userId);
   },
   async processThread({ userId, threadId }) {
-    await runProcessThread(userId, threadId);
+    const result = await runProcessThread(userId, threadId);
+    // A new or changed note: match it against the custom boards (9.4). A thread sync
+    // removed (D20) loses its pins with it (cascade).
+    if (result.status === "done" || result.status === "fallback") {
+      await enqueue("matchThread", { userId, threadId });
+    }
+  },
+  async matchThread({ userId, threadId }) {
+    await runMatchThread(userId, threadId);
+  },
+  async buildBoard({ userId, boardId }) {
+    await runBuildBoard(userId, boardId);
   },
 };

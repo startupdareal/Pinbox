@@ -6,13 +6,17 @@ const mocks = vi.hoisted(() => ({
   runNoteLifecycle: vi.fn(),
   queuePendingThreads: vi.fn(),
   runDailySummary: vi.fn(),
+  runProcessThread: vi.fn(),
+  runMatchThread: vi.fn(),
   enqueue: vi.fn(),
 }));
 vi.mock("../gmail/first-sync", () => ({ runFirstSync: mocks.runFirstSync }));
 vi.mock("../gmail/history-sync", () => ({ runHistorySync: mocks.runHistorySync }));
 vi.mock("../notes/lifecycle", () => ({ runNoteLifecycle: mocks.runNoteLifecycle }));
 vi.mock("./queue", () => ({ enqueue: mocks.enqueue }));
-vi.mock("../analysis/process-thread", () => ({ runProcessThread: vi.fn() }));
+vi.mock("../analysis/process-thread", () => ({ runProcessThread: mocks.runProcessThread }));
+vi.mock("../boards/match-thread", () => ({ runMatchThread: mocks.runMatchThread }));
+vi.mock("../boards/build", () => ({ runBuildBoard: vi.fn() }));
 vi.mock("../analysis/daily-summary", () => ({ runDailySummary: mocks.runDailySummary }));
 vi.mock("../analysis/analyze-pending", () => ({
   queuePendingThreads: mocks.queuePendingThreads,
@@ -59,5 +63,26 @@ describe("note lifecycle after sync (PRD req. 29)", () => {
   it("runs the lifecycle for the user", async () => {
     await handlers.noteLifecycle({ userId });
     expect(mocks.runNoteLifecycle).toHaveBeenCalledWith(userId);
+  });
+});
+
+describe("custom boards after analysis (PRD req. 45; task 9.4)", () => {
+  const threadId = "0193a000-0000-7000-8000-0000000000aa";
+
+  it.each([
+    [{ status: "done", category: "NEEDS_REPLY", reopened: false }, true],
+    [{ status: "fallback" }, true],
+    [{ status: "skipped", reason: "up_to_date" }, false],
+    [{ status: "skipped", reason: "no_llm" }, false],
+  ] as const)("%j → match queued: %s", async (result, queued) => {
+    mocks.runProcessThread.mockResolvedValue(result);
+    await handlers.processThread({ userId, threadId });
+    if (queued) expect(mocks.enqueue).toHaveBeenCalledWith("matchThread", { userId, threadId });
+    else expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("runs the match", async () => {
+    await handlers.matchThread({ userId, threadId });
+    expect(mocks.runMatchThread).toHaveBeenCalledWith(userId, threadId);
   });
 });

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { QueuePolicy, SendOptions } from "pg-boss";
 
 const userPayload = z.object({ userId: z.uuid() }).strict();
+const boardPayload = z.object({ userId: z.uuid(), boardId: z.uuid() }).strict();
 /** threadId is Pinbox's Thread.id (a UUID), not Gmail's thread id. */
 const threadPayload = z.object({ userId: z.uuid(), threadId: z.uuid() }).strict();
 
@@ -98,6 +99,30 @@ export const jobs = {
     policy: "stately",
     defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
     singletonKey: ({ userId }) => userId,
+  }),
+  /**
+   * Name a new custom board and pin the threads that match its goal (PRD req. 43; task
+   * 9.2). "stately" + boardId: building again while it runs queues one more build.
+   * Slow local models score a few hundred threads in minutes, hence the long expiry.
+   */
+  buildBoard: define({
+    name: "build-board",
+    payload: boardPayload,
+    policy: "stately",
+    defaults: { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 30 * 60 },
+    singletonKey: ({ boardId }) => boardId,
+  }),
+  /**
+   * Score one newly analyzed thread against the user's custom boards (PRD req. 45; task
+   * 9.4). Queued by process-thread's handler. "stately" + threadId, like processThread.
+   */
+  matchThread: define({
+    name: "match-thread",
+    payload: threadPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
+    singletonKey: ({ threadId }) => threadId,
+    localConcurrency: 2,
   }),
 } as const;
 

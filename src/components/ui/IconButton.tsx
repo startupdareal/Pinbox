@@ -1,11 +1,13 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cx } from "@/lib/cx";
 
-export type IconButtonVariant = "white" | "lime" | "ghost";
+export type IconButtonVariant = "white" | "gray" | "lime" | "ghost";
 
 const variants: Record<IconButtonVariant, string> = {
   /** On gray surfaces, e.g. the sidebar gear. */
   white: "bg-white hover:bg-gray-400",
+  /** On white surfaces, beside a secondary button, e.g. a custom board's "⋯". */
+  gray: "bg-gray-400 hover:bg-gray-500",
   /** The "+ Criar quadro personalizado" button. */
   lime: "bg-primary hover:bg-primary/85",
   /** No fill until hovered, e.g. the "⋯" on a note. */

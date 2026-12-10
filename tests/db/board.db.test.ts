@@ -261,3 +261,31 @@ describe("loadBoard (task 6.3)", () => {
     });
   });
 });
+
+describe("loadBoardNotes for a custom board (task 9.3)", () => {
+  it("returns only the board's pinned notes that are open and not skipped", async () => {
+    const board = await db.customBoard.create({
+      data: { userId, name: "Mudança", goal: "Acompanhar a mudança", buildState: "READY" },
+    });
+    const other = await db.customBoard.create({
+      data: { userId, name: "Outro", goal: "Outro objetivo qualquer", buildState: "READY" },
+    });
+    const pin = (boardId: string, threadId: string) =>
+      db.customBoardPin.create({
+        data: { boardId, threadId, score: 0.8, promptVersion: "board-relevance.v1" },
+      });
+    const older = await boardNote({ at: "2026-12-08T10:00:00Z" });
+    const newer = await boardNote({ category: "DEADLINE", at: "2026-12-09T10:00:00Z" });
+    const done = await boardNote({ status: "DONE" });
+    const skipped = await boardNote({ category: "SKIPPED" });
+    const elsewhere = await boardNote();
+    await boardNote(); // not pinned anywhere
+    for (const n of [older, newer, done, skipped]) await pin(board.id, n.threadId);
+    await pin(other.id, elsewhere.threadId);
+
+    const notes = await loadBoardNotes(db, userId, board.id);
+    expect(notes.map((n) => n.id)).toEqual([newer.id, older.id]);
+    // The main board still has every open note, pinned or not (PRD req. 47).
+    expect(await loadBoardNotes(db, userId)).toHaveLength(4);
+  });
+});

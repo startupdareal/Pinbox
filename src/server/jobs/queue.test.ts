@@ -86,6 +86,8 @@ describe("registerHandlers", () => {
       noteLifecycle: vi.fn(async () => {}),
       analyzePending: vi.fn(async () => {}),
       dailySummary: vi.fn(async () => {}),
+      buildBoard: vi.fn(async () => {}),
+      matchThread: vi.fn(async () => {}),
     };
     const ids = await registerHandlers(boss, handlers);
     expect([...workers.keys()]).toEqual(Object.values(jobs).map((j) => j.name));
@@ -101,6 +103,8 @@ describe("registerHandlers", () => {
       noteLifecycle: vi.fn(),
       analyzePending: vi.fn(),
       dailySummary: vi.fn(),
+      buildBoard: vi.fn(),
+      matchThread: vi.fn(),
     });
     expect(options.get("process-thread")).toEqual({ localConcurrency: 4 });
     expect(options.get("gmail-first-sync")).toEqual({ localConcurrency: 1 });
@@ -117,6 +121,8 @@ describe("registerHandlers", () => {
       noteLifecycle: vi.fn(),
       analyzePending: vi.fn(),
       dailySummary: vi.fn(),
+      buildBoard: vi.fn(),
+      matchThread: vi.fn(),
     });
 
     await workers.get("gmail-first-sync")!([
@@ -138,6 +144,8 @@ describe("registerHandlers", () => {
       noteLifecycle: vi.fn(),
       analyzePending: vi.fn(),
       dailySummary: vi.fn(),
+      buildBoard: vi.fn(),
+      matchThread: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
       "Gmail is down",
@@ -154,6 +162,8 @@ describe("registerHandlers", () => {
       noteLifecycle: vi.fn(),
       analyzePending: vi.fn(),
       dailySummary: vi.fn(),
+      buildBoard: vi.fn(),
+      matchThread: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: "nope" })])).rejects.toThrow();
     expect(firstSync).not.toHaveBeenCalled();

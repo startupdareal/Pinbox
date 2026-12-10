@@ -20,9 +20,16 @@ import { loadSyncStatus } from "./sync-status";
 export async function loadBoardNotes(
   db: Pick<PrismaClient, "note">,
   userId: string,
+  /** Only the notes pinned to this custom board (9.3). */
+  customBoardId?: string,
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
-    where: { userId, status: "OPEN", category: { not: "SKIPPED" } },
+    where: {
+      userId,
+      status: "OPEN",
+      category: { not: "SKIPPED" },
+      ...(customBoardId ? { thread: { pins: { some: { boardId: customBoardId } } } } : {}),
+    },
     orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
