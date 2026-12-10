@@ -149,3 +149,14 @@ export function SearchIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** "Ver os e-mails originais no Gmail": opens in a new tab. */
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-9 9" />
+      <path d="M18 14v6H4V6h6" />
+    </Icon>
+  );
+}

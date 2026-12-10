@@ -110,6 +110,24 @@ export function threadSize(messages: number): string {
   return messages === 1 ? "1 e-mail" : `${messages} e-mails na conversa`;
 }
 
+/**
+ * The conversation page's details line (PRD req. 32), as in the design:
+ * "5 e-mails · 3 pessoas · 2 a 9 de dez · última mensagem há 2 h".
+ */
+export function conversationDetails(d: {
+  messages: number;
+  people: number;
+  range: string;
+  lastMessage: string;
+}): string {
+  return [
+    plural(d.messages, "e-mail", "e-mails"),
+    plural(d.people, "pessoa", "pessoas"),
+    d.range,
+    `última mensagem ${d.lastMessage}`,
+  ].join(" · ");
+}
+
 /** "Mostrando 3 de 8 notas". */
 export function showingNotes(shown: number, total: number): string {
   return `Mostrando ${shown} de ${plural(total, "nota", "notas")}`;

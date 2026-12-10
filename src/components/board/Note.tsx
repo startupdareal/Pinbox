@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
+import type { NoteCategory } from "@/generated/prisma/enums";
 import type { BoardNote } from "@/lib/board";
 import { actions, noteCopy, noteTag, threadSize } from "@/lib/copy";
 import { cx } from "@/lib/cx";
@@ -18,6 +19,15 @@ const styles: Record<BoardNote["category"], Style> = {
   NEEDS_ACTION: { note: "bg-note-action", tag: "lime", avatar: "bg-gray-400" },
   DEADLINE: { note: "bg-note-deadline", tag: "orange", avatar: "bg-white" },
   GOOD_TO_KNOW: { note: "bg-note-fyi", tag: "white", avatar: "bg-white" },
+};
+
+/** The category tag's tone, shared with the conversation page (7.2). */
+export const categoryTagTone: Record<NoteCategory, TagTone> = {
+  NEEDS_REPLY: "black",
+  NEEDS_ACTION: "lime",
+  DEADLINE: "orange",
+  GOOD_TO_KNOW: "white",
+  SKIPPED: "gray",
 };
 
 /** Largest tilt either way, in degrees; the design's notes lean up to 0.9°. */

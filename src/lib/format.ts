@@ -112,6 +112,24 @@ export function formatAgoInline(date: Date, now: Date, timeZone: string): string
   return `em ${formatDayMonth(date, timeZone, now)}`;
 }
 
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+/**
+ * A thread's date range, as in the design's "2 a 9 de dez": "9 de dez" for one day,
+ * "28 de nov a 9 de dez" across months, with the year on both ends when either isn't
+ * `now`'s year ("28 de dez de 2025 a 3 de jan de 2026").
+ */
+export function formatDateRange(first: Date, last: Date, timeZone: string, now: Date): string {
+  const [a, b, today] = [first, last, now].map((d) => calendarDay(d, timeZone).split("-"));
+  const withYear = a[0] !== today[0] || b[0] !== today[0];
+  const day = (p: string[]) => String(Number(p[2]));
+  const month = (p: string[]) => MONTHS[Number(p[1]) - 1];
+  const full = (p: string[]) => `${day(p)} de ${month(p)}${withYear ? ` de ${p[0]}` : ""}`;
+  if (a.join("-") === b.join("-")) return full(b);
+  if (a[0] === b[0] && a[1] === b[1]) return `${day(a)} a ${full(b)}`;
+  return `${full(a)} a ${full(b)}`;
+}
+
 /** "R$ 2.450" for whole amounts, "R$ 2.450,50" otherwise. The space doesn't break. */
 export function formatBRL(amount: number): string {
   const whole = Number.isInteger(amount);

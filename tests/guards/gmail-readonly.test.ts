@@ -29,8 +29,11 @@ const GMAIL_RECEIVER = /\busers\s*\.\s*(messages|threads|drafts|labels|settings|
 /** Google's Gmail client libraries. Pinbox calls the REST API through its own GET-only client. */
 const FORBIDDEN_PACKAGE = /^(googleapis|@googleapis\/.+)$/;
 /** OAuth scopes beyond read-only. Only gmail.readonly is allowed (PRD req. 2). */
+// `https://mail.google.com/` is the full-access scope. Gmail's web pages live under
+// `https://mail.google.com/mail/` (the "open in Gmail" link, PRD req. 34): only that
+// path is allowed.
 const WRITE_SCOPE =
-  /googleapis\.com\/auth\/gmail\.(modify|send|compose|insert|labels|settings\.\w+|metadata)|mail\.google\.com/;
+  /googleapis\.com\/auth\/gmail\.(modify|send|compose|insert|labels|settings\.\w+|metadata)|mail\.google\.com(?!\/mail\/)/;
 const GMAIL_HOST = /gmail\.googleapis\.com/;
 
 function sourceFiles(dir: string): string[] {
@@ -158,6 +161,7 @@ describe("the scanner catches what it should (self-test)", () => {
     ["a dynamic import", 'await import("@googleapis/gmail");'],
     ["the modify scope", 'scope: "https://www.googleapis.com/auth/gmail.modify"'],
     ["full mailbox access", 'scope: "https://mail.google.com/"'],
+    ["full mailbox access, without the slash", 'scope: "https://mail.google.com"'],
     [
       "the Gmail host outside the guard",
       'fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile");',
@@ -174,6 +178,7 @@ describe("the scanner catches what it should (self-test)", () => {
     ["a non-Gmail send", "socket.send(data); queue.send(job);"],
     ["the Anthropic SDK", "await client.messages.create({ model, messages });"],
     ["app routes", 'redirect("/configuracoes"); redirect("/notas");'],
+    ["a link to a thread in Gmail's web app", "`https://mail.google.com/mail/u/0/#all/${id}`"],
   ])("allows %s", (_label, code) => {
     expect(problemsIn(code)).toEqual([]);
   });

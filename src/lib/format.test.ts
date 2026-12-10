@@ -3,6 +3,7 @@ import {
   calendarDaysBetween,
   formatAgoInline,
   formatBRL,
+  formatDateRange,
   formatDayMonth,
   formatDueDate,
   formatHourShort,
@@ -157,5 +158,26 @@ describe("initials", () => {
     expect(initials(null, "financeiro@acme.com")).toBe("FI");
     expect(initials("", "no.reply@x.com")).toBe("NO");
     expect(initials(undefined)).toBe("?");
+  });
+});
+
+describe("formatDateRange (conversation details)", () => {
+  const tz = "America/Sao_Paulo";
+  const now = new Date("2026-12-10T15:00:00Z");
+  const at = (iso: string) => new Date(iso);
+  it.each([
+    ["one day", "2026-12-09T10:00:00Z", "2026-12-09T20:00:00Z", "9 de dez"],
+    ["one month", "2026-12-02T10:00:00Z", "2026-12-09T10:00:00Z", "2 a 9 de dez"],
+    ["two months", "2026-11-28T10:00:00Z", "2026-12-09T10:00:00Z", "28 de nov a 9 de dez"],
+    [
+      "another year",
+      "2025-12-28T10:00:00Z",
+      "2026-01-03T10:00:00Z",
+      "28 de dez de 2025 a 3 de jan de 2026",
+    ],
+    // 01:00 UTC on the 3rd is still the 2nd in São Paulo.
+    ["the user's time zone", "2026-12-03T01:00:00Z", "2026-12-09T10:00:00Z", "2 a 9 de dez"],
+  ])("%s", (_label, first, last, expected) => {
+    expect(formatDateRange(at(first), at(last), tz, now)).toBe(expected);
   });
 });
