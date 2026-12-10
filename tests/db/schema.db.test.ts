@@ -102,7 +102,9 @@ describe("database schema", () => {
           isFromUser: false,
         },
       }),
-      db.threadContact.create({ data: { threadId: thread.id, contactId: contact.id } }),
+      db.threadContact.create({
+        data: { threadId: thread.id, contactId: contact.id, lastSeenAt: new Date() },
+      }),
       db.customBoardPin.create({
         data: { boardId: board.id, threadId: thread.id, score: 0.8, promptVersion: "v1" },
       }),

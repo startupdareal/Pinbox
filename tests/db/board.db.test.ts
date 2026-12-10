@@ -67,7 +67,9 @@ async function boardNote(
       },
       update: {},
     });
-    await db.threadContact.create({ data: { threadId: thread.id, contactId: contact.id } });
+    await db.threadContact.create({
+      data: { threadId: thread.id, contactId: contact.id, lastSeenAt: at },
+    });
   }
   const category = opts.category ?? "NEEDS_REPLY";
   return db.note.create({

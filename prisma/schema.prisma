@@ -406,9 +406,15 @@ enum CompanySource {
   LLM
 }
 
+/// A person in a thread's From/To/Cc (8.1). The contact's lastEmailAt and emailsFromUser
+/// are rebuilt from these rows, so re-syncing or removing a thread keeps them right.
 model ThreadContact {
   threadId  String @map("thread_id") @db.Uuid
   contactId String @map("contact_id") @db.Uuid
+  /// Their newest message in this thread, sent by them or to them.
+  lastSeenAt     DateTime @map("last_seen_at") @db.Timestamptz(3)
+  /// The user's messages in this thread addressed to them (To or Cc).
+  emailsFromUser Int      @default(0) @map("emails_from_user")
 
   thread  Thread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
   contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)

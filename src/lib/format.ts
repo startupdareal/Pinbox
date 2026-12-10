@@ -95,6 +95,14 @@ export function formatRelative(date: Date, now: Date, timeZone: string): string 
   return formatDayMonth(date, timeZone, now);
 }
 
+/** A day, for tables (the Contacts screen's "Último e-mail"): "Hoje", "Ontem", "07/12". */
+export function formatDayRelative(date: Date, now: Date, timeZone: string): string {
+  const days = calendarDaysBetween(date, now, timeZone);
+  if (days <= 0) return "Hoje";
+  if (days === 1) return "Ontem";
+  return formatDayMonth(date, timeZone, now);
+}
+
 /**
  * For the middle of a sentence, e.g. "Sincronizado há 2 min": "agora", "há 5 min",
  * "há 3 h", "ontem às 18:05", "em 28/11".

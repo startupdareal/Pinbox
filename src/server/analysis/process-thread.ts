@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { applyLlmCompanies } from "../contacts/extract";
 import { analysisCutoff } from "./window";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
 import { getDb } from "../db";
@@ -40,7 +41,7 @@ const MAX_OUTPUT_TOKENS = 4_000;
 export type ProcessThreadDeps = {
   db: Pick<
     PrismaClient,
-    "thread" | "note" | "settings" | "googleAccount" | "llmConnection" | "$transaction"
+    "thread" | "note" | "settings" | "googleAccount" | "llmConnection" | "contact" | "$transaction"
   >;
   gmail: (userId: string) => Pick<GmailClient, "getThread">;
   generate: typeof generateForUser;
@@ -175,6 +176,7 @@ export async function runProcessThread(
 
   let content: NoteContent;
   let analysisState: "DONE" | "FAILED";
+  let companies: { email: string; company: string }[] = [];
   let placement;
   try {
     const result = await deps.generate(userId, {
@@ -185,6 +187,7 @@ export async function runProcessThread(
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     });
     const analysis = normalizeAnalysis(result.data);
+    companies = analysis.companies ?? [];
     const llm = {
       category: categoryToDb[analysis.category],
       skipReason: analysis.skip_reason ? skipReasonToDb[analysis.skip_reason] : null,
@@ -256,6 +259,9 @@ export async function runProcessThread(
       data: { analysisState, analyzedHistoryId: historyId },
     });
   });
+
+  // 8.1, D16: companies the LLM named, for free-mail contacts the domain can't name.
+  if (companies.length) await applyLlmCompanies(deps.db, userId, companies);
 
   if (analysisState === "FAILED") return { status: "fallback" };
   log.info("thread analyzed", {

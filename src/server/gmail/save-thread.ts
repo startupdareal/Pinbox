@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { refreshContacts, saveThreadContacts, threadPeople } from "../contacts/extract";
 import type { GmailThread } from "./client";
 import { parseMessage, type ParsedMessage } from "./parse";
 
@@ -152,6 +153,9 @@ export async function saveThread(
       });
     }
 
+    // 8.1: the thread's people become contacts (From, To, Cc; not the user, not no-reply).
+    await saveThreadContacts(tx, userId, saved.id, threadPeople(messages, userEmail));
+
     return {
       saved: true,
       threadId: saved.id,
@@ -165,10 +169,21 @@ export async function saveThread(
  * note and messages (cascade). Returns whether a row was removed.
  */
 export async function removeThread(
-  db: Pick<PrismaClient, "thread">,
+  db: Pick<PrismaClient, "$transaction">,
   userId: string,
   gmailThreadId: string,
 ): Promise<boolean> {
-  const { count } = await db.thread.deleteMany({ where: { userId, gmailThreadId } });
-  return count > 0;
+  return db.$transaction(async (tx) => {
+    // Its people's totals are rebuilt without it; anyone left with no thread goes (8.1).
+    const links = await tx.threadContact.findMany({
+      where: { thread: { userId, gmailThreadId } },
+      select: { contactId: true },
+    });
+    const { count } = await tx.thread.deleteMany({ where: { userId, gmailThreadId } });
+    await refreshContacts(
+      tx,
+      links.map((l) => l.contactId),
+    );
+    return count > 0;
+  });
 }
