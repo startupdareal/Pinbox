@@ -5,7 +5,9 @@
 
 import { refresh } from "next/cache";
 import { requireUser } from "@/server/auth/session";
+import { enqueue } from "@/server/jobs/queue";
 import { saveConnection, testConnection, type ConnectionResult } from "@/server/llm/connection";
+import { log } from "@/server/log";
 
 function formInput(formData: FormData) {
   const text = (name: string) => {
@@ -31,7 +33,16 @@ export async function testLlmConnection(formData: FormData): Promise<ConnectionR
 export async function saveLlmConnection(formData: FormData): Promise<ConnectionResult> {
   const user = await requireUser();
   const result = await saveConnection(user.id, formInput(formData));
-  // Re-render the page so the status chip and features list show the saved connection.
-  if (result.ok) refresh();
+  if (result.ok) {
+    try {
+      // 5.4: analyze every thread that waited for a working connection.
+      await enqueue("analyzePending", { userId: user.id });
+    } catch (error) {
+      // The connection is saved; the next sync queues them anyway.
+      log.error("could not queue pending threads", { userId: user.id, err: error });
+    }
+    // Re-render the page so the status chip and features list show the saved connection.
+    refresh();
+  }
   return result;
 }

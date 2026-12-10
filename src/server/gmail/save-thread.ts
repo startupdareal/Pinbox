@@ -46,7 +46,16 @@ export function summarizeThread(messages: ParsedMessage[]) {
   };
 }
 
-function threadHistoryId(thread: GmailThread): bigint | null {
+/** The thread's messages Pinbox shows (not in trash, spam, drafts or chats), oldest first. */
+export function visibleMessages(thread: GmailThread, userEmail: string): ParsedMessage[] {
+  return (thread.messages ?? [])
+    .filter((message) => !(message.labelIds ?? []).some((label) => HIDDEN_LABELS.has(label)))
+    .map((message) => parseMessage(message, userEmail))
+    .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+}
+
+/** The newest historyId Gmail reported for the thread or any of its messages. */
+export function threadHistoryId(thread: GmailThread): bigint | null {
   const ids = [thread.historyId, ...(thread.messages ?? []).map((m) => m.historyId)]
     .filter((id): id is string => !!id && /^\d+$/.test(id))
     .map((id) => BigInt(id));
@@ -69,10 +78,7 @@ export async function saveThread(
   thread: GmailThread,
   { hasParts }: SaveThreadOptions,
 ): Promise<SaveThreadResult> {
-  const messages = (thread.messages ?? [])
-    .filter((message) => !(message.labelIds ?? []).some((label) => HIDDEN_LABELS.has(label)))
-    .map((message) => parseMessage(message, userEmail))
-    .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+  const messages = visibleMessages(thread, userEmail);
   if (messages.length === 0) return { saved: false };
 
   const summary = summarizeThread(messages);

@@ -6,6 +6,7 @@ import {
   scheduleHistorySync,
   syncCron,
   lifecycleCron,
+  summaryCron,
   scheduleUserJobs,
   unscheduleUserJobs,
   type ScheduleDeps,
@@ -19,6 +20,7 @@ function fakeDeps(
     settings?: {
       syncFrequency: "EVERY_15_MIN" | "HOURLY" | "TWICE_DAILY";
       timeZone: string;
+      dailySummaryTime?: string;
     } | null;
     accounts?: string[];
     existing?: string[];
@@ -46,6 +48,20 @@ function fakeDeps(
   } as unknown as ScheduleDeps;
   return { deps, schedule, unschedule };
 }
+
+describe("summaryCron (PRD req. 23)", () => {
+  it.each([
+    ["07:00", "0 7 * * *"],
+    ["08:00", "0 8 * * *"],
+    ["09:30", "30 9 * * *"],
+    ["18:00", "0 18 * * *"],
+    [null, "0 8 * * *"],
+    ["25:00", "0 8 * * *"],
+    ["8h", "0 8 * * *"],
+  ])("%s → %s", (time, cron) => {
+    expect(summaryCron(time)).toBe(cron);
+  });
+});
 
 describe("syncCron", () => {
   it("spreads users over the hour with a stable minute", () => {
@@ -142,13 +158,27 @@ describe("scheduleHistorySync", () => {
     await unscheduleUserJobs(A, deps);
     expect(unschedule).toHaveBeenCalledWith("gmail-history-sync", A);
     expect(unschedule).toHaveBeenCalledWith("note-lifecycle", A);
+    expect(unschedule).toHaveBeenCalledWith("daily-summary", A);
+  });
+
+  it("schedules the daily summary at the Settings time, in the user's time zone", async () => {
+    const { deps, schedule } = fakeDeps({
+      settings: { syncFrequency: "HOURLY", timeZone: "Europe/Lisbon", dailySummaryTime: "18:00" },
+    });
+    await scheduleUserJobs(A, deps);
+    expect(schedule).toHaveBeenCalledWith(
+      "daily-summary",
+      "0 18 * * *",
+      { userId: A },
+      expect.objectContaining({ key: A, tz: "Europe/Lisbon", missed: "once" }),
+    );
   });
 });
 
 describe("reconcileSyncSchedules", () => {
   it("schedules every synced active account and removes schedules nobody should have", async () => {
     const { deps, schedule, unschedule } = fakeDeps({ accounts: [A], existing: [A, B] });
-    await expect(reconcileSyncSchedules(deps)).resolves.toEqual({ scheduled: 1, removed: 2 });
+    await expect(reconcileSyncSchedules(deps)).resolves.toEqual({ scheduled: 1, removed: 3 });
     expect(schedule).toHaveBeenCalledWith(
       "gmail-history-sync",
       expect.any(String),
@@ -157,6 +187,7 @@ describe("reconcileSyncSchedules", () => {
     );
     expect(unschedule).toHaveBeenCalledWith("gmail-history-sync", B);
     expect(unschedule).toHaveBeenCalledWith("note-lifecycle", B);
+    expect(unschedule).toHaveBeenCalledWith("daily-summary", B);
     expect(unschedule).not.toHaveBeenCalledWith("gmail-history-sync", A);
   });
 

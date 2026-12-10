@@ -1,6 +1,7 @@
 // Recurring jobs, per user (pg-boss schedule key = userId), in the user's time zone:
 //   - the ongoing Gmail sync (PRD req. 10) at the frequency chosen in Settings;
-//   - the note lifecycle (PRD req. 29) once a day, just after midnight.
+//   - the note lifecycle (PRD req. 29) once a day, just after midnight;
+//   - the daily summary (PRD req. 23) at the time chosen in Settings.
 // Started when the first sync finishes, changed when Settings change (10.1), and checked
 // against the database whenever the worker starts.
 
@@ -53,9 +54,19 @@ export function lifecycleCron(userId: string): string {
   return `${minuteFor(userId) % 30} 0 * * *`;
 }
 
-type UserJob = typeof jobs.historySync | typeof jobs.noteLifecycle;
+/**
+ * Daily summary (5.5) at the time chosen in Settings, "HH:MM" (PRD req. 23). An invalid
+ * value falls back to the default, 08:00.
+ */
+export function summaryCron(dailySummaryTime: string | null | undefined): string {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(dailySummaryTime ?? "");
+  const [hour, minute] = match ? [Number(match[1]), Number(match[2])] : [8, 0];
+  return `${minute} ${hour} * * *`;
+}
+
+type UserJob = typeof jobs.historySync | typeof jobs.noteLifecycle | typeof jobs.dailySummary;
 /** Every per-user schedule, so reconcile can find the ones to remove. */
-const SCHEDULED_JOBS: UserJob[] = [jobs.historySync, jobs.noteLifecycle];
+const SCHEDULED_JOBS: UserJob[] = [jobs.historySync, jobs.noteLifecycle, jobs.dailySummary];
 
 async function scheduleForUser(
   boss: ScheduleDeps["boss"],
@@ -93,20 +104,27 @@ export async function scheduleHistorySync(userId: string, deps?: ScheduleDeps): 
 }
 
 /**
- * Every recurring job for a user whose first sync is done: the sync, and the daily note
- * lifecycle. Call again when the frequency or time zone changes (10.1).
+ * Every recurring job for a user whose first sync is done: the sync, the daily note
+ * lifecycle and the daily summary. Call again when a schedule setting changes (10.1).
  */
 export async function scheduleUserJobs(userId: string, deps?: ScheduleDeps): Promise<void> {
   const resolved = deps ?? (await defaultDeps());
   await scheduleHistorySync(userId, resolved);
   const settings = await resolved.db.settings.findUnique({
     where: { userId },
-    select: { timeZone: true },
+    select: { timeZone: true, dailySummaryTime: true },
   });
   await scheduleForUser(
     resolved.boss,
     jobs.noteLifecycle,
     lifecycleCron(userId),
+    userId,
+    settings?.timeZone,
+  );
+  await scheduleForUser(
+    resolved.boss,
+    jobs.dailySummary,
+    summaryCron(settings?.dailySummaryTime),
     userId,
     settings?.timeZone,
   );

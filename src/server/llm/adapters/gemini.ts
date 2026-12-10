@@ -8,6 +8,7 @@
 //   values can make them loop.
 
 import { kindFromStatus, LlmError } from "../errors";
+import { relaxJsonSchema } from "../json-schema";
 import type { AdapterRequest, AdapterResult, LlmAdapter, LlmConnectionConfig } from "../types";
 
 export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -71,7 +72,7 @@ export function createGeminiAdapter(options: { fetch?: typeof fetch } = {}): Llm
         contents: [{ role: "user", parts: [{ text: request.prompt }] }],
         generationConfig: {
           responseMimeType: "application/json",
-          responseJsonSchema: request.jsonSchema,
+          responseJsonSchema: relaxJsonSchema(request.jsonSchema),
           maxOutputTokens: request.maxOutputTokens + GEMINI_THINKING_HEADROOM_TOKENS,
         },
       };

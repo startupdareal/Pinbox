@@ -11,7 +11,7 @@
 // - The update only applies to the connection the call used: if the user saved a new
 //   one while the call was running, the new one is left alone.
 
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { LlmProvider, PrismaClient } from "@/generated/prisma/client";
 import { DecryptionError, secrets, type SecretBox } from "../crypto/encryption";
 import { getDb } from "../db";
 import { log as rootLog, type Logger } from "../log";
@@ -70,7 +70,7 @@ export async function generateForUser<T>(
   userId: string,
   input: Omit<GenerateJsonInput<T>, "connection">,
   deps: UserLlmDeps = defaultDeps(),
-): Promise<GenerateJsonResult<T>> {
+): Promise<GenerateJsonResult<T> & { provider: LlmProvider }> {
   const row = await deps.db.llmConnection.findUnique({ where: { userId } });
   if (!row || row.status !== "CONNECTED") throw new LlmNotConnectedError();
 
@@ -95,7 +95,7 @@ export async function generateForUser<T>(
   };
 
   try {
-    return await deps.generate({ ...input, connection });
+    return { ...(await deps.generate({ ...input, connection })), provider: row.provider };
   } catch (error) {
     if (error instanceof LlmError && error.breaksConnection) {
       await markError(deps, userId, row.updatedAt, error.kind);

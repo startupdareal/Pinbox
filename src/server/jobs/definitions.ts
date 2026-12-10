@@ -19,6 +19,8 @@ export type JobDefinition<S extends z.ZodType> = {
   defaults: SendOptions;
   /** Key for deduplication, from the payload. */
   singletonKey: (payload: z.infer<S>) => string;
+  /** Jobs of this queue the worker runs at once. Default 1. */
+  localConcurrency?: number;
 };
 
 function define<S extends z.ZodType>(definition: JobDefinition<S>): JobDefinition<S> {
@@ -71,6 +73,31 @@ export const jobs = {
     policy: "stately",
     defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
     singletonKey: ({ threadId }) => threadId,
+    // LLM calls take seconds; Gmail's per-user pacer (quota.ts) still bounds the fetches.
+    localConcurrency: 4,
+  }),
+  /**
+   * The daily summary card (PRD req. 22–23; task 5.5), sent by each user's schedule at the
+   * time chosen in Settings. Writes at most one per user per local day.
+   */
+  dailySummary: define({
+    name: "daily-summary",
+    payload: userPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 120, retryBackoff: true, expireInSeconds: 5 * 60 },
+    singletonKey: ({ userId }) => userId,
+  }),
+  /**
+   * Queue process-thread for every thread still waiting for analysis (task 5.4): after an
+   * AI connection is saved, and after each sync (which also picks up threads whose jobs
+   * ran out of retries). Does nothing without a working connection.
+   */
+  analyzePending: define({
+    name: "analyze-pending",
+    payload: userPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
+    singletonKey: ({ userId }) => userId,
   }),
 } as const;
 

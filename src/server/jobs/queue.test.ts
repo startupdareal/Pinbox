@@ -60,11 +60,19 @@ describe("enqueue", () => {
 describe("registerHandlers", () => {
   function fakeBoss() {
     const workers = new Map<string, (batch: Job<object>[]) => Promise<void>>();
-    const work = vi.fn(async (name: string, handler: (batch: Job<object>[]) => Promise<void>) => {
-      workers.set(name, handler);
-      return `worker-${name}`;
-    });
-    return { boss: { work } as never, workers };
+    const options = new Map<string, { localConcurrency: number }>();
+    const work = vi.fn(
+      async (
+        name: string,
+        opts: { localConcurrency: number },
+        handler: (batch: Job<object>[]) => Promise<void>,
+      ) => {
+        workers.set(name, handler);
+        options.set(name, opts);
+        return `worker-${name}`;
+      },
+    );
+    return { boss: { work } as never, workers, options };
   }
 
   const job = (data: object, id = "j1") => ({ id, name: "gmail-first-sync", data }) as Job<object>;
@@ -76,10 +84,27 @@ describe("registerHandlers", () => {
       processThread: vi.fn(async () => {}),
       historySync: vi.fn(async () => {}),
       noteLifecycle: vi.fn(async () => {}),
+      analyzePending: vi.fn(async () => {}),
+      dailySummary: vi.fn(async () => {}),
     };
     const ids = await registerHandlers(boss, handlers);
     expect([...workers.keys()]).toEqual(Object.values(jobs).map((j) => j.name));
     expect(ids).toHaveLength(Object.keys(jobs).length);
+  });
+
+  it("runs analyses a few at a time and every other queue one at a time", async () => {
+    const { boss, options } = fakeBoss();
+    await registerHandlers(boss, {
+      firstSync: vi.fn(),
+      processThread: vi.fn(),
+      historySync: vi.fn(),
+      noteLifecycle: vi.fn(),
+      analyzePending: vi.fn(),
+      dailySummary: vi.fn(),
+    });
+    expect(options.get("process-thread")).toEqual({ localConcurrency: 4 });
+    expect(options.get("gmail-first-sync")).toEqual({ localConcurrency: 1 });
+    expect(options.get("gmail-history-sync")).toEqual({ localConcurrency: 1 });
   });
 
   it("passes each job's validated payload to its handler", async () => {
@@ -90,6 +115,8 @@ describe("registerHandlers", () => {
       processThread: vi.fn(),
       historySync: vi.fn(),
       noteLifecycle: vi.fn(),
+      analyzePending: vi.fn(),
+      dailySummary: vi.fn(),
     });
 
     await workers.get("gmail-first-sync")!([
@@ -109,6 +136,8 @@ describe("registerHandlers", () => {
       processThread: vi.fn(),
       historySync: vi.fn(),
       noteLifecycle: vi.fn(),
+      analyzePending: vi.fn(),
+      dailySummary: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
       "Gmail is down",
@@ -123,6 +152,8 @@ describe("registerHandlers", () => {
       processThread: vi.fn(),
       historySync: vi.fn(),
       noteLifecycle: vi.fn(),
+      analyzePending: vi.fn(),
+      dailySummary: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: "nope" })])).rejects.toThrow();
     expect(firstSync).not.toHaveBeenCalled();

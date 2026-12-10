@@ -22,7 +22,8 @@
     "test:db": "vitest run --project db",
     "db:seed": "prisma db seed",
     "worker": "tsx worker/index.ts",
-    "worker:dev": "tsx watch worker/index.ts"
+    "worker:dev": "tsx watch worker/index.ts",
+    "eval": "tsx evals/classify-thread/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

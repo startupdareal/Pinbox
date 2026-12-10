@@ -9,6 +9,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { kindFromStatus, LlmError } from "../errors";
+import { relaxJsonSchema } from "../json-schema";
 import type { AdapterRequest, AdapterResult, LlmAdapter, LlmConnectionConfig } from "../types";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
@@ -69,7 +70,9 @@ export function createAnthropicAdapter(options: AnthropicAdapterOptions = {}): L
             max_tokens: request.maxOutputTokens + THINKING_HEADROOM_TOKENS,
             ...(request.system ? { system: request.system } : {}),
             messages: [{ role: "user", content: request.prompt }],
-            output_config: { format: { type: "json_schema", schema: request.jsonSchema } },
+            output_config: {
+              format: { type: "json_schema", schema: relaxJsonSchema(request.jsonSchema) },
+            },
           },
           { signal: request.signal },
         );
