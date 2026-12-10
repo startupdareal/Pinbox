@@ -45,14 +45,27 @@ function deps() {
       queued.push(threadId);
     },
     log: createLogger({ level: "error", sink: () => {} }),
+    now: () => new Date("2026-12-10T12:00:00Z"),
   };
   return { deps: d, queued };
 }
 
 describe("queuePendingThreads (task 5.4)", () => {
+  it("queues only threads whose last message is from the last 7 days (D25)", async () => {
+    await connect();
+    const inside = await thread("PENDING", "2026-12-03T12:00:00Z"); // exactly 7 days
+    await thread("PENDING", "2026-12-03T11:59:00Z");
+    await thread("PENDING", "2026-11-20T10:00:00Z");
+    const { deps: d, queued } = deps();
+    await expect(queuePendingThreads(userId, d)).resolves.toEqual({ status: "queued", pending: 1 });
+    expect(queued).toEqual([inside]);
+    // The older ones wait, still pending, for a new message.
+    expect(await db.thread.count({ where: { analysisState: "PENDING" } })).toBe(3);
+  });
+
   it("queues every pending thread of the user, newest first", async () => {
     await connect();
-    const older = await thread("PENDING", "2026-12-01T10:00:00Z");
+    const older = await thread("PENDING", "2026-12-04T10:00:00Z");
     const newer = await thread("PENDING", "2026-12-09T10:00:00Z");
     await thread("DONE", "2026-12-08T10:00:00Z");
     await thread("FAILED", "2026-12-08T10:00:00Z");

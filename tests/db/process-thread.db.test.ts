@@ -339,6 +339,23 @@ describe("process-thread (PRD req. 15–21)", () => {
     expect((await threadOf(threadId)).analysisState).toBe("PENDING");
   });
 
+  it("leaves a thread older than 7 days pending, without Gmail or the LLM (D25)", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await db.thread.update({
+      where: { id: threadId },
+      data: { lastMessageAt: new Date(NOW.getTime() - 8 * 24 * 60 * 60 * 1000) },
+    });
+    const { deps: d, adapter, getThread } = deps({});
+    await expect(runProcessThread(userId, threadId, d)).resolves.toEqual({
+      status: "skipped",
+      reason: "too_old",
+    });
+    expect(adapter.calls).toHaveLength(0);
+    expect(getThread).not.toHaveBeenCalled();
+    expect((await threadOf(threadId)).analysisState).toBe("PENDING");
+  });
+
   it("waits when the key is rejected, and marks the connection Erro (3.8)", async () => {
     await connectLlm();
     const threadId = await syncedThread();

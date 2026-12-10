@@ -226,15 +226,22 @@ describe("loadBoard (task 6.3)", () => {
     await db.llmConnection.create({
       data: { userId, provider: "OLLAMA", model: "llama3.1", status: "ERROR", lastError: "AUTH" },
     });
-    for (const state of ["PENDING", "PENDING", "DONE"] as const) {
+    const old = new Date(NOW.getTime() - 8 * 24 * 60 * 60 * 1000);
+    for (const [state, at] of [
+      ["PENDING", NOW],
+      ["PENDING", NOW],
+      ["DONE", NOW],
+      // Older than 7 days: not analysed, so not counted as waiting (D25).
+      ["PENDING", old],
+    ] as const) {
       await db.thread.create({
         data: {
           userId,
           gmailThreadId: `w${++seq}`,
           subject: "Assunto",
           messageCount: 1,
-          firstMessageAt: NOW,
-          lastMessageAt: NOW,
+          firstMessageAt: at,
+          lastMessageAt: at,
           analysisState: state,
         },
       });

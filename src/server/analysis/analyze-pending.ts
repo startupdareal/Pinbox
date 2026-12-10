@@ -2,6 +2,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "../db";
 import { enqueue } from "../jobs/queue";
 import { log as rootLog, type Logger } from "../log";
+import { analysisCutoff } from "./window";
 
 // Task 5.4: threads wait as PENDING while there is no working AI connection (none saved,
 // or one marked "Erro" by 3.8). Nothing is lost meanwhile: sync keeps saving threads and
@@ -16,6 +17,7 @@ export type AnalyzePendingDeps = {
   db: Pick<PrismaClient, "llmConnection" | "thread">;
   queueThread: (payload: { userId: string; threadId: string }) => Promise<unknown>;
   log: Logger;
+  now: () => Date;
 };
 
 function defaultDeps(): AnalyzePendingDeps {
@@ -23,6 +25,7 @@ function defaultDeps(): AnalyzePendingDeps {
     db: getDb(),
     queueThread: (payload) => enqueue("processThread", payload),
     log: rootLog.child({ job: "analyze-pending" }),
+    now: () => new Date(),
   };
 }
 
@@ -40,7 +43,12 @@ export async function queuePendingThreads(
   if (connection?.status !== "CONNECTED") return { status: "skipped", reason: "no_llm" };
 
   const pending = await deps.db.thread.findMany({
-    where: { userId, analysisState: "PENDING" },
+    // D25: only the last 7 days; older threads wait for a new message.
+    where: {
+      userId,
+      analysisState: "PENDING",
+      lastMessageAt: { gte: analysisCutoff(deps.now()) },
+    },
     // Newest first, so the board fills from the top.
     orderBy: { lastMessageAt: "desc" },
     select: { id: true },

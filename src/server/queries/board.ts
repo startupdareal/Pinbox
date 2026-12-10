@@ -9,6 +9,7 @@ import type { BoardNote } from "@/lib/board";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
+import { analysisCutoff } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
 
 // The board's notes (task 6.1): every open note that isn't skipped, newest first, with
@@ -144,7 +145,10 @@ export async function loadBoard(
     }),
     countSkipped(db, userId),
     db.llmConnection.findUnique({ where: { userId }, select: { status: true, lastError: true } }),
-    db.thread.count({ where: { userId, analysisState: "PENDING" } }),
+    // Only threads that will be analysed (D25), so the notice clears when they're done.
+    db.thread.count({
+      where: { userId, analysisState: "PENDING", lastMessageAt: { gte: analysisCutoff(now) } },
+    }),
   ]);
   return {
     notes,

@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { analysisCutoff } from "./window";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
 import { getDb } from "../db";
 import { cleanMessage } from "../gmail/clean";
@@ -69,7 +70,8 @@ export type ProcessThreadResult =
         | "removed"
         | "not_needed"
         | "no_llm"
-        | "needs_reconnect";
+        | "needs_reconnect"
+        | "too_old";
     };
 
 /** The fields every note stores, from an analysis or the fallback. */
@@ -101,11 +103,16 @@ export async function runProcessThread(
       subject: true,
       analysisState: true,
       analyzedHistoryId: true,
+      lastMessageAt: true,
       note: { select: { status: true, statusChangedAt: true, override: true } },
     },
   });
   if (!thread) return { status: "skipped", reason: "not_found" };
   if (thread.analysisState !== "PENDING") return { status: "skipped", reason: "not_pending" };
+  // D25: older conversations wait, without a Gmail fetch or an AI call.
+  if (thread.lastMessageAt < analysisCutoff(deps.now())) {
+    return { status: "skipped", reason: "too_old" };
+  }
 
   const [account, settings, connection] = await Promise.all([
     deps.db.googleAccount.findUnique({ where: { userId }, select: { email: true, status: true } }),
