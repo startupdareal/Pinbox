@@ -161,7 +161,8 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
           <LockIcon size={14} />
           {nav.readOnly}
         </Tag>
-        {sync && <SyncStatus initial={sync} />}
+        {/* The board shows it in its header, as in the design (6.3). */}
+        {sync && pathname !== routes.board && <SyncStatus initial={sync} />}
       </div>
     </nav>
   );

@@ -11,6 +11,7 @@ import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { Tag, type TagTone } from "../ui/Tag";
 import { TextField } from "../ui/TextField";
+import { LLM_SECTION_ID } from "@/lib/routes";
 
 /** The saved connection, as the server sends it. Never the key. */
 export type SavedConnection = {
@@ -148,7 +149,11 @@ export function LlmConnectionSection({
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section
+      id={LLM_SECTION_ID}
+      aria-labelledby={headingId}
+      className="flex scroll-mt-10 flex-col gap-4"
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
           <h2 id={headingId} className="text-content-l">

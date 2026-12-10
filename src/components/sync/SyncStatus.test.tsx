@@ -103,3 +103,23 @@ describe("SyncStatus (task 4.7)", () => {
     expect(fetchStatus).not.toHaveBeenCalled();
   });
 });
+
+describe("SyncStatus chip (the board header, 6.3)", () => {
+  it("shows the same text in a gray chip", () => {
+    render(<SyncStatus initial={synced} now={() => NOW} variant="chip" />);
+    expect(status()).toHaveTextContent("Sincronizado há 2 min");
+    expect(status()).toHaveClass("bg-gray-400");
+  });
+
+  it("offers to reconnect next to it when needed", () => {
+    render(
+      <SyncStatus
+        initial={{ ...synced, account: "NEEDS_RECONNECT" }}
+        now={() => NOW}
+        variant="chip"
+      />,
+    );
+    expect(status()).toHaveClass("bg-tertiary");
+    expect(screen.getByRole("button", { name: "Reconectar Gmail" })).toBeInTheDocument();
+  });
+});

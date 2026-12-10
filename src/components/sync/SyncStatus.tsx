@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { signInWithGoogle } from "@/app/entrar/actions";
 import { cx } from "@/lib/cx";
 import { syncCopy, syncView, type SyncStatusData, type SyncTone } from "@/lib/sync-status";
+import { RefreshIcon } from "../icons";
 import { Button } from "../ui/Button";
 
 const dots: Record<SyncTone, string> = {
@@ -32,6 +33,8 @@ export async function fetchSyncStatus(): Promise<SyncStatusData | null> {
 export type SyncStatusProps = {
   /** From the page's loader. */
   initial: SyncStatusData;
+  /** "line": the sidebar's small line with a dot. "chip": the board header's gray chip. */
+  variant?: "line" | "chip";
   /** For tests. */
   fetchStatus?: () => Promise<SyncStatusData | null>;
   now?: () => Date;
@@ -44,6 +47,7 @@ export type SyncStatusProps = {
  */
 export function SyncStatus({
   initial,
+  variant = "line",
   fetchStatus = fetchSyncStatus,
   now = () => new Date(),
 }: SyncStatusProps) {
@@ -72,6 +76,39 @@ export function SyncStatus({
     if (wasBusy.current && !busy) router.refresh();
     wasBusy.current = busy;
   }, [view.tone, router]);
+
+  if (variant === "chip") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          role="status"
+          aria-label={syncCopy.label}
+          className={cx(
+            "inline-flex min-h-12 items-center gap-2 rounded-m px-4 py-2 text-body-s font-medium",
+            view.tone === "warning" ? "bg-tertiary" : "bg-gray-400",
+          )}
+        >
+          {view.tone === "warning" ? (
+            <span
+              aria-hidden="true"
+              className={cx("size-2 flex-none rounded-full", dots.warning)}
+            />
+          ) : (
+            <RefreshIcon
+              size={18}
+              className={cx("flex-none", view.tone === "busy" && "motion-safe:animate-spin")}
+            />
+          )}
+          <span suppressHydrationWarning>{view.text}</span>
+        </p>
+        {view.reconnect && (
+          <form action={signInWithGoogle}>
+            <ReconnectButton />
+          </form>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
