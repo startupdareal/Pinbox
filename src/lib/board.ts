@@ -49,6 +49,19 @@ export function filterParam(filter: BoardFilter): string | null {
   return filter === "ALL" ? null : FILTER_PARAMS[filter];
 }
 
+/**
+ * The board's URL for a filter and a reading window (D37, D52): `/quadro?filtro=prazos&dias=3`.
+ * `days` null (the saved window) leaves `dias` out.
+ */
+export function boardUrl(filter: BoardFilter, days: number | null): string {
+  const params = new URLSearchParams();
+  const filtro = filterParam(filter);
+  if (filtro) params.set("filtro", filtro);
+  if (days !== null) params.set("dias", String(days));
+  const query = params.toString();
+  return query ? `/quadro?${query}` : "/quadro";
+}
+
 // ─── Counts, filter and search ──────────────────────────────────────────────
 
 /** Notes per filter button. Search doesn't change them: they count the whole board (D23). */

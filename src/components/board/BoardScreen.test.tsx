@@ -6,7 +6,8 @@ import type { SyncStatusData } from "@/lib/sync-status";
 import { expectNoAxeViolations } from "../../../tests/axe";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
 
 const { BoardScreen } = await import("./BoardScreen");
@@ -351,5 +352,45 @@ describe("the note's ⋯ menu (task 6.6, D3)", () => {
   it("has no menu without feedback actions", () => {
     show();
     expect(screen.queryByRole("button", { name: /^Mais ações/ })).toBeNull();
+  });
+});
+
+describe("BoardScreen: reading window (PRD 0002 req. 7; task 3.4)", () => {
+  it("shows the compact control with the active window and a link to the setting", async () => {
+    const view = show({ readWindow: { active: 7, saved: 7 } });
+    const group = screen.getByRole("radiogroup", { name: "Ler e-mails dos últimos" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["30 dias", "15 dias", "7 dias", "3 dias", "1 dia"]);
+    expect(within(group).getByRole("radio", { checked: true })).toHaveTextContent("7 dias");
+    expect(screen.getByRole("link", { name: "Mudar o padrão" })).toHaveAttribute(
+      "href",
+      "/configuracoes#periodo-de-leitura",
+    );
+    expect(screen.queryByText(/A IA só lê/)).not.toBeInTheDocument();
+    await expectNoAxeViolations(view.container);
+  });
+
+  it("loads another window through ?dias=, keeping the filter; the saved one drops it", async () => {
+    push.mockClear();
+    show({ readWindow: { active: 7, saved: 7 }, initialFilter: "DEADLINE" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "30 dias" }));
+    expect(push).toHaveBeenLastCalledWith("/quadro?filtro=prazos&dias=30", { scroll: false });
+  });
+
+  it("keeps ?dias= when the filter changes, and says when it shows more than the AI reads", async () => {
+    push.mockClear();
+    show({ readWindow: { active: 30, saved: 7 } });
+    expect(
+      screen.getByText("A IA só lê os últimos 7 dias. Para ver mais, mude o padrão."),
+    ).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^Prazos/ }));
+    expect(window.location.pathname + window.location.search).toBe("/quadro?filtro=prazos&dias=30");
+    await user.click(screen.getByRole("radio", { name: "7 dias" }));
+    expect(push).toHaveBeenLastCalledWith("/quadro?filtro=prazos", { scroll: false });
   });
 });

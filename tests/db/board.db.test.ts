@@ -178,6 +178,41 @@ describe("loadBoard (task 6.3)", () => {
     expect(data.sync).toMatchObject({ account: "NONE", timeZone: "Europe/Lisbon" });
   });
 
+  it("shows only threads inside the reading window: saved, or ?dias= (PRD 0002 req. 7–8)", async () => {
+    const recent = await boardNote({ at: "2026-12-09T10:00:00Z" }); // 1 day ago
+    const lastWeek = await boardNote({ at: "2026-12-05T10:00:00Z" }); // 5 days
+    const older = await boardNote({ at: "2026-11-25T10:00:00Z" }); // 15 days
+    await boardNote({ category: "SKIPPED", at: "2026-12-09T09:00:00Z" });
+    await boardNote({ category: "SKIPPED", at: "2026-11-20T09:00:00Z" });
+    const ids = (data: Awaited<ReturnType<typeof loadBoard>>) => data.notes.map((n) => n.id);
+    const skipped = (data: Awaited<ReturnType<typeof loadBoard>>) =>
+      Object.values(data.skippedByReason).reduce((sum, n) => sum + n, 0);
+
+    // Saved default: 7 days.
+    const byDefault = await loadBoard(db, userId, NOW);
+    expect(ids(byDefault)).toEqual([recent.id, lastWeek.id]);
+    expect(skipped(byDefault)).toBe(1);
+    expect(byDefault.readWindow).toEqual({ active: 7, saved: 7 });
+
+    // ?dias=30 for this page only: the saved value stays 7.
+    const wide = await loadBoard(db, userId, NOW, 30);
+    expect(ids(wide)).toEqual([recent.id, lastWeek.id, older.id]);
+    expect(skipped(wide)).toBe(2);
+    expect(wide.readWindow).toEqual({ active: 30, saved: 7 });
+
+    await db.settings.create({ data: { userId, readWindowDays: 3 } });
+    const saved3 = await loadBoard(db, userId, NOW);
+    expect(ids(saved3)).toEqual([recent.id]);
+    expect(saved3.readWindow).toEqual({ active: 3, saved: 3 });
+  });
+
+  it("counts waiting threads in the saved window, whatever ?dias= shows", async () => {
+    await db.settings.create({ data: { userId, readWindowDays: 3 } });
+    await boardNote({ state: "PENDING", at: "2026-12-09T10:00:00Z" });
+    await boardNote({ state: "PENDING", at: "2026-12-01T10:00:00Z" });
+    expect((await loadBoard(db, userId, NOW, 30)).waiting).toBe(1);
+  });
+
   it("defaults to São Paulo and tilted notes without settings", async () => {
     expect(await loadBoard(db, userId, NOW)).toMatchObject({
       notes: [],
@@ -287,5 +322,8 @@ describe("loadBoardNotes for a custom board (task 9.3)", () => {
     expect(notes.map((n) => n.id)).toEqual([newer.id, older.id]);
     // The main board still has every open note, pinned or not (PRD req. 47).
     expect(await loadBoardNotes(db, userId)).toHaveLength(4);
+    // The page shows only pins inside the saved reading window (PRD 0002 req. 8).
+    const fromDec9 = await loadBoardNotes(db, userId, board.id, new Date("2026-12-09T00:00:00Z"));
+    expect(fromDec9.map((n) => n.id)).toEqual([newer.id]);
   });
 });

@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { applyLlmCompanies } from "../contacts/extract";
-import { analysisCutoff } from "./window";
+import { analysisCutoff, savedReadWindowDays } from "./window";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
 import { getDb } from "../db";
 import { cleanMessage } from "../gmail/clean";
@@ -110,8 +110,10 @@ export async function runProcessThread(
   });
   if (!thread) return { status: "skipped", reason: "not_found" };
   if (thread.analysisState !== "PENDING") return { status: "skipped", reason: "not_pending" };
-  // D25: older conversations wait, without a Gmail fetch or an AI call.
-  if (thread.lastMessageAt < analysisCutoff(deps.now())) {
+  // Outside the saved reading window (PRD 0002 req. 9): wait, without a Gmail fetch or an
+  // AI call. Checked here, not only when queued, so narrowing the window stops queued work.
+  const days = await savedReadWindowDays(deps.db, userId);
+  if (thread.lastMessageAt < analysisCutoff(deps.now(), days)) {
     return { status: "skipped", reason: "too_old" };
   }
 

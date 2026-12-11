@@ -358,6 +358,26 @@ describe("process-thread (PRD req. 15–21)", () => {
     expect((await threadOf(threadId)).analysisState).toBe("PENDING");
   });
 
+  it("checks the saved window when it runs: narrowed to 3 days, a 5-day-old thread waits (D39)", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await db.thread.update({
+      where: { id: threadId },
+      data: { lastMessageAt: new Date(NOW.getTime() - 5 * 24 * 60 * 60 * 1000) },
+    });
+    await db.settings.upsert({
+      where: { userId },
+      update: { readWindowDays: 3 },
+      create: { userId, readWindowDays: 3 },
+    });
+    const { deps: d, adapter } = deps({});
+    await expect(runProcessThread(userId, threadId, d)).resolves.toEqual({
+      status: "skipped",
+      reason: "too_old",
+    });
+    expect(adapter.calls).toHaveLength(0);
+  });
+
   it("waits when the key is rejected, and marks the connection Erro (3.8)", async () => {
     await connectLlm();
     const threadId = await syncedThread();

@@ -6,29 +6,36 @@ import type {
   SkipReason,
 } from "@/generated/prisma/client";
 import type { BoardNote } from "@/lib/board";
+import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
-import { analysisCutoff } from "../analysis/window";
+import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
 
 // The board's notes (task 6.1): every open note that isn't skipped, newest first, with
 // what a note shows (PRD req. 25) and the people search looks at (req. 27). Filters and
 // search run on this list in the page (lib/board.ts). The list is bounded by the 30-day
-// import window (D4) and the lifecycle (req. 29), so it is loaded whole.
+// import window (D4) and the lifecycle (req. 29), so it is loaded whole. v2: only threads
+// whose last message is inside the reading window (PRD 0002 req. 8), when one is given.
 
 export async function loadBoardNotes(
   db: Pick<PrismaClient, "note">,
   userId: string,
   /** Only the notes pinned to this custom board (9.3). */
   customBoardId?: string,
+  /** Only threads whose last message is at or after this (the reading window). */
+  windowStart?: Date,
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
     where: {
       userId,
       status: "OPEN",
       category: { not: "SKIPPED" },
-      ...(customBoardId ? { thread: { pins: { some: { boardId: customBoardId } } } } : {}),
+      thread: {
+        ...(customBoardId ? { pins: { some: { boardId: customBoardId } } } : {}),
+        ...(windowStart ? { lastMessageAt: { gte: windowStart } } : {}),
+      },
     },
     orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     select: {
@@ -91,10 +98,16 @@ export async function loadBoardNotes(
 export async function countSkipped(
   db: Pick<PrismaClient, "note">,
   userId: string,
+  windowStart?: Date,
 ): Promise<Record<SkipReason, number>> {
   const groups = await db.note.groupBy({
     by: ["skipReason"],
-    where: { userId, status: "OPEN", category: "SKIPPED" },
+    where: {
+      userId,
+      status: "OPEN",
+      category: "SKIPPED",
+      ...(windowStart ? { thread: { lastMessageAt: { gte: windowStart } } } : {}),
+    },
     _count: { _all: true },
   });
   const counts: Record<SkipReason, number> = {
@@ -127,6 +140,8 @@ export type BoardData = {
   llm: { status: LlmConnectionStatus; lastError: LlmErrorKind | null };
   /** Threads waiting for analysis (PENDING). */
   waiting: number;
+  /** The window the board shows (`?dias=`, else the saved one) and the saved one (D37). */
+  readWindow: { active: ReadWindowDays; saved: ReadWindowDays };
 };
 
 /** Everything the board page shows (6.3). */
@@ -137,9 +152,14 @@ export async function loadBoard(
   >,
   userId: string,
   now: Date,
+  /** `?dias=` (D37); null shows the saved window. */
+  requestedDays: ReadWindowDays | null = null,
 ): Promise<BoardData> {
+  const saved = await savedReadWindowDays(db, userId);
+  const active = requestedDays ?? saved;
+  const windowStart = readWindowStart(now, active);
   const [notes, sync, settings, summary, skippedByReason, llm, waiting] = await Promise.all([
-    loadBoardNotes(db, userId),
+    loadBoardNotes(db, userId, undefined, windowStart),
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },
@@ -150,11 +170,16 @@ export async function loadBoard(
       orderBy: { periodEnd: "desc" },
       select: { text: true, periodStart: true },
     }),
-    countSkipped(db, userId),
+    countSkipped(db, userId, windowStart),
     db.llmConnection.findUnique({ where: { userId }, select: { status: true, lastError: true } }),
-    // Only threads that will be analysed (D25), so the notice clears when they're done.
+    // Only threads that will be analysed (the saved window, even when the board shows
+    // another), so the notice clears when they're done.
     db.thread.count({
-      where: { userId, analysisState: "PENDING", lastMessageAt: { gte: analysisCutoff(now) } },
+      where: {
+        userId,
+        analysisState: "PENDING",
+        lastMessageAt: { gte: analysisCutoff(now, saved) },
+      },
     }),
   ]);
   return {
@@ -168,11 +193,14 @@ export async function loadBoard(
     skippedByReason,
     llm: llm ?? { status: "NOT_CONFIGURED", lastError: null },
     waiting,
+    readWindow: { active, saved },
   };
 }
 
 /** The signed-in user's board. Redirects to /entrar when there is none. */
-export async function getBoardData(): Promise<BoardData> {
+export async function getBoardData(
+  requestedDays: ReadWindowDays | null = null,
+): Promise<BoardData> {
   const user = await requireUser();
-  return loadBoard(getDb(), user.id, new Date());
+  return loadBoard(getDb(), user.id, new Date(), requestedDays);
 }

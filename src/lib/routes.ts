@@ -11,10 +11,13 @@ export const routes = {
   settings: "/configuracoes",
   /** Settings → "Conexão com IA", from the board's no-AI and error states (D2, D8). */
   settingsLlm: "/configuracoes#conexao-ia",
+  /** Settings › "Ler e-mails dos últimos" (PRD 0002 req. 7: "Mudar o padrão"). */
+  settingsReadWindow: "/configuracoes#periodo-de-leitura",
 } as const;
 
 /** The anchor of the "Conexão com IA" section on the Settings page. */
 export const LLM_SECTION_ID = "conexao-ia";
+export const READ_WINDOW_ANCHOR = "periodo-de-leitura";
 
 /** Which sidebar item a page belongs to, so it can be marked as current (PRD req. 66). */
 export type SidebarSection =

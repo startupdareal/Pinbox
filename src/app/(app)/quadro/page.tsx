@@ -5,6 +5,7 @@ import { BoardScreen } from "@/components/board/BoardScreen";
 import { DailySummaryCard } from "@/components/board/DailySummaryCard";
 import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam } from "@/lib/board";
+import { parseReadWindowParam } from "@/lib/read-window";
 import { getBoardData } from "@/server/queries/board";
 import { markNoteDone, markNoteNotImportant, undoNoteFeedback } from "./actions";
 
@@ -12,7 +13,8 @@ export const metadata: Metadata = { title: pageTitle.board };
 
 /** Loads the board (request-time data, behind Suspense). */
 async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["searchParams"] }) {
-  const [data, params] = await Promise.all([getBoardData(), searchParams]);
+  const params = await searchParams;
+  const data = await getBoardData(parseReadWindowParam(params.dias));
   const { summary, summaryTime, skippedByReason, ...board } = data;
   const skippedCount = Object.values(skippedByReason).reduce((sum, n) => sum + n, 0);
   return (

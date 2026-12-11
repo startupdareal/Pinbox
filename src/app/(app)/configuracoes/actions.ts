@@ -74,6 +74,16 @@ export async function saveSettings(patch: unknown): Promise<{ ok: boolean }> {
       log.error("could not update schedules", { userId: user.id, err: error });
     }
   }
+  if (result.widenedWindow) {
+    try {
+      // PRD 0002 req. 9: threads the wider window brings in are analysed now; the board
+      // shows "Lendo N conversas…" meanwhile.
+      await enqueue("analyzePending", { userId: user.id });
+    } catch (error) {
+      // Saved anyway: the next sync queues them.
+      log.error("could not queue pending threads", { userId: user.id, err: error });
+    }
+  }
   refresh();
   return { ok: true };
 }

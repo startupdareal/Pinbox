@@ -101,7 +101,13 @@ describe("REJECTED notes stay out of every list (task 1.2)", () => {
     expect(Object.values(await countSkipped(db, userId))).toEqual([0, 0, 0, 0, 0]);
 
     // Only the open Needs action note counts for the contact, not the rejected Needs reply.
-    const [contact] = await loadContacts(db, userId, now, "America/Sao_Paulo");
+    const [contact] = await loadContacts(
+      db,
+      userId,
+      now,
+      "America/Sao_Paulo",
+      new Date("2026-11-11T15:00:00Z"),
+    );
     expect(contact.status.kind).toBe("NEEDS_ACTION");
     expect(contact.openTopic?.threadId).toBe(open);
 

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { LlmConnectionStatus, LlmErrorKind } from "@/generated/prisma/enums";
-import { boardView, filterParam, type BoardNote } from "@/lib/board";
+import { boardUrl, boardView, type BoardNote } from "@/lib/board";
+import type { ReadWindowDays } from "@/lib/read-window";
 import { boardState } from "@/lib/board-state";
 import {
   actions as actionCopy,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatLongDate } from "@/lib/format";
-import { routes } from "@/lib/routes";
 import { BUSY_POLL_MS, type SyncStatusData } from "@/lib/sync-status";
 import { SearchIcon } from "../icons";
 import { SyncStatus } from "../sync/SyncStatus";
@@ -23,6 +23,7 @@ import { Menu } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 import { BoardNotice, EmptyBoard } from "./BoardNotice";
 import { Note } from "./Note";
+import { ReadWindowSwitch } from "./ReadWindowSwitch";
 
 export const boardCopy = {
   title: pageTitle.board,
@@ -60,6 +61,8 @@ export type BoardScreenProps = {
   waiting: number;
   /** Whether a daily summary exists yet. */
   hasSummary: boolean;
+  /** The window shown (`?dias=` or the saved one) and the saved one (PRD 0002 req. 7). */
+  readWindow?: { active: ReadWindowDays; saved: ReadWindowDays };
   /** The "⋯" menu on each note (6.6). Without it, notes have no menu. */
   feedback?: NoteFeedbackActions;
   /** Slots for 6.4–6.7: the daily summary card and the skipped strip. */
@@ -83,6 +86,7 @@ export function BoardScreen({
   llm,
   waiting,
   hasSummary,
+  readWindow,
   feedback,
   summary,
   skipped,
@@ -169,12 +173,19 @@ export function BoardScreen({
     return () => clearInterval(timer);
   }, [state.live, router]);
 
+  // `?dias=` only when the board shows another window than the saved one (D37).
+  const daysParam = readWindow && readWindow.active !== readWindow.saved ? readWindow.active : null;
+
   function pick(next: BoardFilter) {
     setFilter(next);
-    const param = filterParam(next);
-    const url = param ? `${routes.board}?filtro=${param}` : routes.board;
     // Next.js keeps useSearchParams in step with the native History API.
-    window.history.replaceState(null, "", url);
+    window.history.replaceState(null, "", boardUrl(next, daysParam));
+  }
+
+  function pickWindow(days: ReadWindowDays) {
+    if (!readWindow) return;
+    // Another window means other notes: the server loads them.
+    router.push(boardUrl(filter, days === readWindow.saved ? null : days), { scroll: false });
   }
 
   return (
@@ -203,6 +214,14 @@ export function BoardScreen({
           </div>
         </div>
       </header>
+
+      {readWindow && (
+        <ReadWindowSwitch
+          active={readWindow.active}
+          saved={readWindow.saved}
+          onChange={pickWindow}
+        />
+      )}
 
       {state.showSummary && summary}
 

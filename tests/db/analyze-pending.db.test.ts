@@ -63,6 +63,27 @@ describe("queuePendingThreads (task 5.4)", () => {
     expect(await db.thread.count({ where: { analysisState: "PENDING" } })).toBe(3);
   });
 
+  it("uses the saved reading window: 30 days queues the older one too (PRD 0002 req. 9)", async () => {
+    await connect();
+    await db.settings.create({ data: { userId, readWindowDays: 30 } });
+    const recent = await thread("PENDING", "2026-12-09T12:00:00Z");
+    const older = await thread("PENDING", "2026-11-20T10:00:00Z");
+    await thread("PENDING", "2026-11-01T10:00:00Z"); // 39 days: still outside
+    const { deps: d, queued } = deps();
+    await expect(queuePendingThreads(userId, d)).resolves.toEqual({ status: "queued", pending: 2 });
+    expect(queued).toEqual([recent, older]);
+  });
+
+  it("uses the saved reading window: 1 day queues only yesterday's and today's", async () => {
+    await connect();
+    await db.settings.create({ data: { userId, readWindowDays: 1 } });
+    const today = await thread("PENDING", "2026-12-10T08:00:00Z");
+    await thread("PENDING", "2026-12-08T12:00:00Z");
+    const { deps: d, queued } = deps();
+    await queuePendingThreads(userId, d);
+    expect(queued).toEqual([today]);
+  });
+
   it("queues every pending thread of the user, newest first", async () => {
     await connect();
     const older = await thread("PENDING", "2026-12-04T10:00:00Z");
