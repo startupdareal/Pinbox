@@ -24,10 +24,65 @@ const days = [
   "2026-12-11",
 ];
 
+const zero = () => ({ WRONG_CATEGORY: 0, BAD_SUMMARY: 0, OUT_OF_PERIOD: 0 });
+
+function rejections(): StatsData["rejections"] {
+  return {
+    total: 5,
+    legacy: 1,
+    postIts: 52,
+    reasonCounts: { WRONG_CATEGORY: 2, BAD_SUMMARY: 2, OUT_OF_PERIOD: 1 },
+    marks: 5,
+    matrix: {
+      NEEDS_REPLY: { WRONG_CATEGORY: 1, BAD_SUMMARY: 2, OUT_OF_PERIOD: 1 },
+      NEEDS_ACTION: zero(),
+      DEADLINE: { WRONG_CATEGORY: 1, BAD_SUMMARY: 0, OUT_OF_PERIOD: 0 },
+      GOOD_TO_KNOW: zero(),
+    },
+    byCategory: {
+      NEEDS_REPLY: { rejected: 4, postIts: 42 },
+      NEEDS_ACTION: { rejected: 0, postIts: 0 },
+      DEADLINE: { rejected: 1, postIts: 10 },
+      GOOD_TO_KNOW: { rejected: 0, postIts: 0 },
+    },
+    recent: [
+      {
+        id: "e1",
+        at: "2026-12-11T17:30:00.000Z",
+        category: "NEEDS_REPLY",
+        reasons: ["WRONG_CATEGORY", "BAD_SUMMARY"],
+        legacy: false,
+        threadId: "t1",
+        title: "Reunião com a Priya",
+      },
+      {
+        id: "e2",
+        at: "2026-12-07T12:00:00.000Z",
+        category: "DEADLINE",
+        reasons: ["OUT_OF_PERIOD"],
+        legacy: false,
+        threadId: null,
+        title: null,
+      },
+      {
+        id: "e3",
+        at: "2026-12-10T12:00:00.000Z",
+        category: "NEEDS_REPLY",
+        reasons: [],
+        legacy: true,
+        threadId: "t3",
+        title: "Boleto de dezembro",
+      },
+    ],
+  };
+}
+
 function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
   return {
     timeZone: "America/Sao_Paulo",
     today: "2026-12-11",
+    now: "2026-12-11T18:00:00.000Z",
+    rejections: rejections(),
     overview: {
       range: { from: days[0], to: days[6], bucket: "day", days: 7 },
       timeSaved: {
@@ -234,5 +289,99 @@ describe("Visão geral (req. 23–27)", () => {
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
     expect(hood).toHaveTextContent("ModeloNenhum conectado");
     expect(hood).toHaveTextContent("Tempo médio por conversa—");
+  });
+});
+
+describe("Rejeitados (req. 36–39)", () => {
+  function renderRejected(d = data()) {
+    return render(<StatsScreen period="7" initialTab="rejeitados" data={d} />);
+  }
+
+  it("shows the intro and the four tiles", () => {
+    renderRejected();
+    expect(
+      screen.getByText(/Post-its que você marcou com o polegar para baixo/),
+    ).toBeInTheDocument();
+    const tiles = screen.getByRole("region", { name: "Motivos" });
+    expect(tiles).toHaveTextContent("Rejeitados59,6% dos post-its do período");
+    expect(tiles).toHaveTextContent("Categorizado errado240% das rejeições");
+    expect(tiles).toHaveTextContent("Resumo não estava bom240% das rejeições");
+    expect(tiles).toHaveTextContent("Fora do período selecionado120% das rejeições");
+  });
+
+  it("draws the matrix as a table with shaded counts and rates", () => {
+    renderRejected();
+    const table = screen.getByRole("table", { name: "Onde a IA erra" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual([
+      "Categoria",
+      "Categorizado errado",
+      "Resumo não estava bom",
+      "Fora do período",
+      "Taxa de rejeição",
+    ]);
+    const reply = within(table).getByRole("row", { name: /Precisa responder/ });
+    const cells = reply.querySelectorAll("[data-cell]");
+    expect([...cells].map((c) => c.textContent)).toEqual(["1", "2", "1"]);
+    // The biggest cell is black at 0.9 with white text; an empty one is a dot on #F9F9F9.
+    expect(cells[1]).toHaveStyle({ backgroundColor: "#191919" });
+    expect(cells[1]).toHaveClass("text-white");
+    expect(cells[0]).toHaveClass("text-black");
+    expect(reply).toHaveTextContent("9,5% · 4 de 42");
+    const action = within(table).getByRole("row", { name: /Precisa de ação/ });
+    expect(action.querySelector("[data-cell]")).toHaveTextContent("·");
+    expect(action.querySelector("[data-cell]")).toHaveClass("bg-gray-300");
+    expect(action).toHaveTextContent("0,0% · 0 de 0");
+  });
+
+  it("warns with fewer than 10 rejections and counts the old ones in a footnote", () => {
+    renderRejected();
+    expect(
+      screen.getByText(
+        "5 rejeições no período. Os números podem variar bastante até juntar mais respostas.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 rejeição antiga sem motivo")).toBeInTheDocument();
+  });
+
+  it("hides the warning from 10 rejections on", () => {
+    const d = data();
+    d.rejections.total = 10;
+    d.rejections.legacy = 0;
+    renderRejected(d);
+    expect(screen.queryByText(/Poucos dados ainda/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sem motivo/)).not.toBeInTheDocument();
+  });
+
+  it("lists the most recent with the title as row header linking to the conversation", () => {
+    renderRejected();
+    const table = screen.getByRole("table", { name: "Mais recentes" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Agora há poucoReunião com a PriyaPrecisa responderCategorizado erradoResumo não estava bom",
+      "Seg 07/12Conversa removidaPrazosFora do período selecionado",
+      "OntemBoleto de dezembroPrecisa responderSem motivo",
+    ]);
+    const header = within(rows[0]).getByRole("rowheader");
+    expect(within(header).getByRole("link", { name: "Reunião com a Priya" })).toHaveAttribute(
+      "href",
+      "/conversa/t1",
+    );
+    expect(within(rows[1]).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("says so when nothing was rejected", () => {
+    const d = data();
+    d.rejections.recent = [];
+    renderRejected(d);
+    expect(screen.getByText("Nenhum post-it rejeitado neste período.")).toBeInTheDocument();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = renderRejected();
+    await expectNoAxeViolations(container);
   });
 });

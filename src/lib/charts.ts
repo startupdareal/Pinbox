@@ -2,6 +2,8 @@
 // and label placement, and the matrix shading. Pure functions, unit-tested; the components
 // only draw what these return.
 
+import { contrastRatio } from "./contrast";
+
 // ─── Bar chart (req. 24) ────────────────────────────────────────────────────
 
 /** Days use steps of 30 minutes, weeks steps of 100. */
@@ -145,13 +147,24 @@ export type MatrixShade = {
   text: string;
   /** Black at this opacity; 0 for an empty cell, which is #F9F9F9 instead. */
   alpha: number;
-  /** White text above 0.45 opacity. */
+  /** The cell's color on white, as hex: for the contrast check. */
+  background: string;
+  /**
+   * White or black text, whichever contrasts more with the cell (D53). The PRD's "white
+   * above 0.45" would put white on gray at 3.4:1; this switches at about 0.54, where both
+   * pass 4.5:1.
+   */
   whiteText: boolean;
 };
 
 /** A cell of "Onde a IA erra": opacity 0.12 + 0.78 × count ÷ max cell. */
 export function matrixShade(count: number, max: number): MatrixShade {
-  if (count <= 0) return { text: "·", alpha: 0, whiteText: false };
+  if (count <= 0) return { text: "·", alpha: 0, background: "#f9f9f9", whiteText: false };
   const alpha = Math.round((0.12 + (0.78 * count) / Math.max(1, max)) * 100) / 100;
-  return { text: String(count), alpha, whiteText: alpha > 0.45 };
+  const channel = Math.round(255 * (1 - alpha))
+    .toString(16)
+    .padStart(2, "0");
+  const background = `#${channel}${channel}${channel}`;
+  const whiteText = contrastRatio("#ffffff", background) > contrastRatio("#000000", background);
+  return { text: String(count), alpha, background, whiteText };
 }

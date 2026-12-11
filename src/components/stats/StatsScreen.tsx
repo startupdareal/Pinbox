@@ -5,7 +5,7 @@
 // in the URL too (D52) but both tabs' data are already here, so switching is instant.
 
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { pageTitle } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import {
@@ -20,6 +20,7 @@ import {
 import type { StatsData } from "@/server/queries/stats";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Overview } from "./Overview";
+import { Rejections } from "./Rejections";
 
 export const statsCopy = {
   title: pageTitle.stats,
@@ -32,13 +33,10 @@ export function StatsScreen({
   period,
   initialTab,
   data,
-  rejected,
 }: {
   period: StatsPeriod;
   initialTab: StatsTab;
   data: StatsData;
-  /** The Rejeitados panel (task 7.2). */
-  rejected?: ReactNode;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState(initialTab);
@@ -128,7 +126,11 @@ export function StatsScreen({
           className="flex flex-col gap-8"
         >
           {value === tab &&
-            (value === "visao-geral" ? <Overview data={data} period={period} /> : rejected)}
+            (value === "visao-geral" ? (
+              <Overview data={data} period={period} />
+            ) : (
+              <Rejections data={data} />
+            ))}
         </div>
       ))}
     </div>

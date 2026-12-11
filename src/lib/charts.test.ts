@@ -9,6 +9,7 @@ import {
   showsBarLabel,
   slicePath,
 } from "./charts";
+import { contrastRatio } from "./contrast";
 
 describe("bar chart axis and labels (PRD 0002 req. 24)", () => {
   it("rounds the maximum up to the next 30 (days) or 100 (weeks)", () => {
@@ -94,21 +95,30 @@ describe("pie label placement: labels never overlap (req. 25)", () => {
   });
 });
 
-describe("matrix shading (req. 38)", () => {
+describe("matrix shading (req. 38, D53)", () => {
   it("is 0.12 + 0.78 × count ÷ max", () => {
     expect(matrixShade(4, 4).alpha).toBe(0.9);
     expect(matrixShade(1, 4).alpha).toBe(0.32);
     expect(matrixShade(2, 4).alpha).toBe(0.51);
+    expect(matrixShade(4, 4).background).toBe("#191919");
   });
 
-  it("turns the text white above 0.45 only", () => {
+  it("uses white text only where it reads better than black (about 0.54 and up)", () => {
     expect(matrixShade(1, 4).whiteText).toBe(false);
-    expect(matrixShade(2, 4).whiteText).toBe(true);
-    // 0.12 + 0.78 × 3 ÷ 7 = 0.454… rounds to 0.45: still black.
-    expect(matrixShade(3, 7)).toMatchObject({ alpha: 0.45, whiteText: false });
+    expect(matrixShade(2, 4).whiteText).toBe(false); // 0.51: white would be 3.9:1
+    expect(matrixShade(5, 8).whiteText).toBe(true); // 0.61
+    expect(matrixShade(4, 4).whiteText).toBe(true);
+  });
+
+  it("keeps every cell's text at 4.5:1 or more", () => {
+    for (let count = 1; count <= 40; count++) {
+      const shade = matrixShade(count, 40);
+      const text = shade.whiteText ? "#ffffff" : "#000000";
+      expect(contrastRatio(text, shade.background)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("shows · for zero", () => {
-    expect(matrixShade(0, 5)).toEqual({ text: "·", alpha: 0, whiteText: false });
+    expect(matrixShade(0, 5)).toMatchObject({ text: "·", alpha: 0, whiteText: false });
   });
 });

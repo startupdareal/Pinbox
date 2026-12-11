@@ -1,10 +1,17 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import type { NoteCategory } from "@/generated/prisma/enums";
+import type { FeedbackKind, NoteCategory, RejectReason } from "@/generated/prisma/enums";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { llmProviderLabel } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
-import { statsRange, type StatsPeriod, type StatsRange } from "@/lib/stats";
+import {
+  summarizeRejections,
+  statsRange,
+  type RejectionEvent,
+  type StatsPeriod,
+  type StatsRange,
+  type StatsRejections,
+} from "@/lib/stats";
 import { summarizeTimeSaved, type TimeSavedGroup, type TimeSavedSummary } from "@/lib/time-saved";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
@@ -29,7 +36,14 @@ export type StatsOverview = {
   shouldBeOnBoard: number;
 };
 
-export type StatsData = { overview: StatsOverview; timeZone: string; today: string };
+export type StatsData = {
+  overview: StatsOverview;
+  rejections: StatsRejections;
+  timeZone: string;
+  today: string;
+  /** When the numbers were computed (ISO), for "Quando" (they're cached for a minute). */
+  now: string;
+};
 
 type Db = Pick<PrismaClient, "$queryRaw" | "googleAccount" | "llmConnection" | "note">;
 
@@ -101,6 +115,45 @@ async function feedbackTotals(db: Db, userId: string, timeZone: string, range: S
   return { rejected: row.rejected, shouldBeOnBoard: row.should_be_on_board };
 }
 
+/** Every rejection in the period, by the click's local day (D43), with its note's title. */
+async function rejectionEvents(
+  db: Db,
+  userId: string,
+  timeZone: string,
+  range: StatsRange,
+): Promise<RejectionEvent[]> {
+  const rows = await db.$queryRaw<
+    {
+      id: string;
+      kind: FeedbackKind;
+      category: NoteCategory;
+      reasons: RejectReason[];
+      created_at: Date;
+      thread_id: string | null;
+      title: string | null;
+    }[]
+  >`
+    SELECT f.id, f.kind::text AS kind, f.category::text AS category,
+           f.reasons::text[] AS reasons, f.created_at, f.thread_id,
+           coalesce(n.title, t.subject) AS title
+    FROM feedback_events f
+    LEFT JOIN threads t ON t.id = f.thread_id
+    LEFT JOIN notes n ON n.thread_id = f.thread_id
+    WHERE f.user_id = ${userId}::uuid
+      AND f.kind IN ('REJECTED', 'NOT_IMPORTANT')
+      AND (f.created_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date
+    ORDER BY f.created_at DESC, f.id DESC`;
+  return rows.map((r) => ({
+    id: r.id,
+    at: r.created_at.toISOString(),
+    category: r.category,
+    reasons: r.reasons,
+    legacy: r.kind === "NOT_IMPORTANT",
+    threadId: r.thread_id,
+    title: r.title,
+  }));
+}
+
 async function modelName(db: Db, userId: string): Promise<string | null> {
   const connection = await db.llmConnection.findUnique({
     where: { userId },
@@ -110,24 +163,28 @@ async function modelName(db: Db, userId: string): Promise<string | null> {
   return connection.model || connection.deployment || llmProviderLabel[connection.provider];
 }
 
-/** Everything on the Stats page for one user, period and local day. */
+/** Everything on the Stats page for one user and period, as of `now`. */
 export async function loadStats(
   db: Db,
   userId: string,
   period: StatsPeriod,
   timeZone: string,
-  today: string,
+  now: Date,
 ): Promise<StatsData> {
+  const today = localDay(now, timeZone);
   const range = statsRange(period, today, await startDay(db, userId, timeZone));
-  const [groups, llm, feedback, model] = await Promise.all([
+  const [groups, llm, feedback, model, rejections] = await Promise.all([
     noteGroups(db, userId, timeZone, range),
     llmTotals(db, userId, timeZone, range),
     feedbackTotals(db, userId, timeZone, range),
     modelName(db, userId),
+    rejectionEvents(db, userId, timeZone, range),
   ]);
   return {
     timeZone,
     today,
+    now: now.toISOString(),
+    rejections: summarizeRejections(rejections, groups),
     overview: {
       range,
       timeSaved: summarizeTimeSaved(groups, range),
@@ -147,7 +204,9 @@ async function cachedStats(
 ): Promise<StatsData> {
   "use cache";
   cacheLife({ stale: 30, revalidate: 60, expire: 120 });
-  return loadStats(getDb(), userId, period, timeZone, today);
+  // `today` keys the cache, so a new day never reuses yesterday's numbers.
+  void today;
+  return loadStats(getDb(), userId, period, timeZone, new Date());
 }
 
 export async function getStatsData(period: StatsPeriod): Promise<StatsData> {

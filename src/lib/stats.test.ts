@@ -5,7 +5,10 @@ import {
   formatSeconds,
   parseStatsPeriod,
   parseStatsTab,
+  rejectionWhen,
   statsRange,
+  summarizeRejections,
+  type RejectionEvent,
   statsUrl,
   weekdayDayMonth,
 } from "./stats";
@@ -56,5 +59,71 @@ describe("formatting", () => {
     expect(formatPercent(1, 0)).toBe("0,0%");
     expect(countWithShare(3, 52)).toBe("3 (5,8%)");
     expect(formatSeconds(2400)).toBe("2,4 s");
+  });
+});
+
+describe("summarizeRejections (req. 37–39, D43)", () => {
+  const event = (
+    category: RejectionEvent["category"],
+    reasons: RejectionEvent["reasons"],
+    i: number,
+  ): RejectionEvent => ({
+    id: `e${i}`,
+    at: `2026-12-${String(10 - (i % 9)).padStart(2, "0")}T12:00:00Z`,
+    category,
+    reasons,
+    legacy: reasons.length === 0,
+    threadId: `t${i}`,
+    title: `Post-it ${i}`,
+  });
+  const groups = [
+    { day: "2026-12-09", category: "NEEDS_REPLY" as const, count: 40, charsNotRead: 0 },
+    { day: "2026-12-10", category: "NEEDS_REPLY" as const, count: 2, charsNotRead: 0 },
+    { day: "2026-12-10", category: "DEADLINE" as const, count: 10, charsNotRead: 0 },
+    { day: "2026-12-10", category: "SKIPPED" as const, count: 900, charsNotRead: 0 },
+  ];
+
+  it("counts reasons, the matrix, the rates and the old rejections", () => {
+    const events = [
+      event("NEEDS_REPLY", ["WRONG_CATEGORY", "BAD_SUMMARY"], 1),
+      event("NEEDS_REPLY", ["BAD_SUMMARY"], 2),
+      event("NEEDS_REPLY", [], 3), // NOT_IMPORTANT, from before v2
+      event("NEEDS_REPLY", ["OUT_OF_PERIOD"], 4),
+      event("DEADLINE", ["WRONG_CATEGORY"], 5),
+    ];
+    const result = summarizeRejections(events, groups);
+    expect(result.total).toBe(5);
+    expect(result.legacy).toBe(1);
+    expect(result.postIts).toBe(52);
+    expect(result.reasonCounts).toEqual({ WRONG_CATEGORY: 2, BAD_SUMMARY: 2, OUT_OF_PERIOD: 1 });
+    expect(result.marks).toBe(5);
+    expect(result.matrix.NEEDS_REPLY).toEqual({
+      WRONG_CATEGORY: 1,
+      BAD_SUMMARY: 2,
+      OUT_OF_PERIOD: 1,
+    });
+    // The old one counts in the rate, but in no reason column.
+    expect(result.byCategory.NEEDS_REPLY).toEqual({ rejected: 4, postIts: 42 });
+    expect(result.byCategory.DEADLINE).toEqual({ rejected: 1, postIts: 10 });
+    expect(result.byCategory.GOOD_TO_KNOW).toEqual({ rejected: 0, postIts: 0 });
+  });
+
+  it("keeps the 20 newest", () => {
+    const events = Array.from({ length: 25 }, (_, i) => event("DEADLINE", ["BAD_SUMMARY"], i));
+    const result = summarizeRejections(events, groups);
+    expect(result.recent).toHaveLength(20);
+    expect(result.recent[0].id).toBe("e0");
+  });
+});
+
+describe("rejectionWhen (req. 39)", () => {
+  const now = new Date("2026-12-11T18:00:00Z"); // Friday 15:00 in São Paulo
+  const tz = "America/Sao_Paulo";
+  it("says how long ago in the user's time zone", () => {
+    expect(rejectionWhen(new Date("2026-12-11T17:20:00Z"), now, tz)).toBe("Agora há pouco");
+    expect(rejectionWhen(new Date("2026-12-11T12:00:00Z"), now, tz)).toBe("Hoje");
+    // 01:00 UTC on Dec 11 is still Dec 10 in São Paulo.
+    expect(rejectionWhen(new Date("2026-12-11T01:00:00Z"), now, tz)).toBe("Ontem");
+    expect(rejectionWhen(new Date("2026-12-07T12:00:00Z"), now, tz)).toBe("Seg 07/12");
   });
 });

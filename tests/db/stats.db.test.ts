@@ -8,6 +8,7 @@ import { createTestDb, resetTestDb } from "./test-db";
 const db = createTestDb();
 const TZ = "America/Sao_Paulo"; // UTC−3
 const TODAY = "2026-12-11";
+const NOW = new Date("2026-12-11T18:00:00Z"); // 15:00 in São Paulo
 let userId: string;
 let seq = 0;
 
@@ -106,7 +107,7 @@ describe("loadStats: Visão geral", () => {
     const other = (await db.user.create({ data: { email: "outra@exemplo.com" } })).id;
     await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 99999, 0, { owner: other });
 
-    const { overview } = await loadStats(db, userId, "7", TZ, TODAY);
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.range).toEqual({ from: "2026-12-05", to: TODAY, bucket: "day", days: 7 });
     expect(overview.timeSaved.postIts).toBe(2);
     expect(overview.timeSaved.skipped).toBe(2);
@@ -130,10 +131,10 @@ describe("loadStats: Visão geral", () => {
     await note("GOOD_TO_KNOW", "2026-11-04T12:00:00Z", 1166 + 10, 10);
     await note("GOOD_TO_KNOW", "2026-12-10T12:00:00Z", 1166 + 10, 10);
 
-    const thirty = await loadStats(db, userId, "30", TZ, TODAY);
+    const thirty = await loadStats(db, userId, "30", TZ, NOW);
     expect(thirty.overview.timeSaved.postIts).toBe(1);
 
-    const all = await loadStats(db, userId, "tudo", TZ, TODAY);
+    const all = await loadStats(db, userId, "tudo", TZ, NOW);
     expect(all.overview.range.from).toBe("2026-11-03");
     expect(all.overview.range.bucket).toBe("week");
     expect(all.overview.timeSaved.buckets[0]).toEqual({ start: "2026-11-02", minutes: 1 });
@@ -150,14 +151,14 @@ describe("loadStats: Visão geral", () => {
     await call("DAILY_SUMMARY", "2026-12-11T11:00:00Z", [300, 80], 9000, null);
     await call("CLASSIFY", "2026-11-01T12:00:00Z", [7777, 7777], 7777, b.id); // too old
 
-    const { overview } = await loadStats(db, userId, "7", TZ, TODAY);
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.tokensIn).toBe(2800);
     expect(overview.tokensOut).toBe(200);
     expect(overview.meanLatencyMs).toBe(2400); // (2000 + 1000 + 1800) ÷ 2 threads
   });
 
   it("has no mean time without calls, and no model without a connection", async () => {
-    const { overview } = await loadStats(db, userId, "7", TZ, TODAY);
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.meanLatencyMs).toBeNull();
     expect(overview.model).toBeNull();
     expect(overview.timeSaved.totalMinutes).toBe(0);
@@ -167,7 +168,7 @@ describe("loadStats: Visão geral", () => {
     await db.llmConnection.create({
       data: { userId, provider: "ANTHROPIC", model: "claude-sonnet-5-5", status: "CONNECTED" },
     });
-    expect((await loadStats(db, userId, "7", TZ, TODAY)).overview.model).toBe("claude-sonnet-5-5");
+    expect((await loadStats(db, userId, "7", TZ, NOW)).overview.model).toBe("claude-sonnet-5-5");
   });
 
   it("counts rejections (old ones too) and 'Deveria estar no quadro' by the click's day (D43)", async () => {
@@ -176,8 +177,78 @@ describe("loadStats: Visão geral", () => {
     await feedback("SHOULD_BE_ON_BOARD", "2026-12-11T12:00:00Z");
     await feedback("DONE", "2026-12-11T12:00:00Z");
     await feedback("REJECTED", "2026-11-01T12:00:00Z"); // outside
-    const { overview } = await loadStats(db, userId, "7", TZ, TODAY);
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.rejected).toBe(2);
     expect(overview.shouldBeOnBoard).toBe(1);
+  });
+});
+
+describe("loadStats: Rejeitados (task 7.1)", () => {
+  it("lists the period's rejections newest first, with titles, reasons and old ones", async () => {
+    const replied = await note("NEEDS_REPLY", "2026-12-08T12:00:00Z", 2000, 100);
+    await db.note.update({ where: { id: replied.id }, data: { title: "Reunião com a Priya" } });
+    await note("NEEDS_REPLY", "2026-12-08T13:00:00Z", 2000, 100);
+    await note("DEADLINE", "2026-12-09T12:00:00Z", 2000, 100);
+    await db.feedbackEvent.createMany({
+      data: [
+        {
+          userId,
+          threadId: replied.threadId,
+          kind: "REJECTED",
+          category: "NEEDS_REPLY",
+          reasons: ["WRONG_CATEGORY", "BAD_SUMMARY"],
+          createdAt: new Date("2026-12-11T17:30:00Z"),
+        },
+        // Its thread was deleted: no title, no link.
+        {
+          userId,
+          threadId: null,
+          kind: "REJECTED",
+          category: "DEADLINE",
+          reasons: ["OUT_OF_PERIOD"],
+          createdAt: new Date("2026-12-10T12:00:00Z"),
+        },
+        {
+          userId,
+          kind: "NOT_IMPORTANT",
+          category: "NEEDS_REPLY",
+          createdAt: new Date("2026-12-09T12:00:00Z"),
+        },
+        {
+          userId,
+          kind: "DONE",
+          category: "NEEDS_REPLY",
+          createdAt: new Date("2026-12-10T12:00:00Z"),
+        },
+        {
+          userId,
+          kind: "REJECTED",
+          category: "NEEDS_REPLY",
+          reasons: ["BAD_SUMMARY"],
+          createdAt: new Date("2026-11-01T12:00:00Z"), // before the period
+        },
+      ],
+    });
+
+    const { rejections, now } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(now).toBe(NOW.toISOString());
+    expect(rejections.total).toBe(3);
+    expect(rejections.legacy).toBe(1);
+    expect(rejections.postIts).toBe(3);
+    expect(rejections.reasonCounts).toEqual({
+      WRONG_CATEGORY: 1,
+      BAD_SUMMARY: 1,
+      OUT_OF_PERIOD: 1,
+    });
+    expect(rejections.byCategory.NEEDS_REPLY).toEqual({ rejected: 2, postIts: 2 });
+    expect(rejections.byCategory.DEADLINE).toEqual({ rejected: 1, postIts: 1 });
+    expect(
+      rejections.recent.map((r) => [r.title, r.reasons, r.legacy, r.threadId !== null]),
+    ).toEqual([
+      ["Reunião com a Priya", ["WRONG_CATEGORY", "BAD_SUMMARY"], false, true],
+      [null, ["OUT_OF_PERIOD"], false, false],
+      [null, [], true, false],
+    ]);
+    expect(rejections.recent[0].at).toBe("2026-12-11T17:30:00.000Z");
   });
 });

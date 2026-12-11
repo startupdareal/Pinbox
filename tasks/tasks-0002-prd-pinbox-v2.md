@@ -83,6 +83,7 @@ Each one is the simplest reasonable option. Change any of them before we reach t
 | D50 | `.ics` time zone (req. 50) | `DTSTART;TZID=<Settings.timeZone>` with a minimal `VTIMEZONE` holding one `STANDARD` block with the zone's UTC offset at the event's time (from `Intl`). Correct for Brazil's zones (no DST since 2019). The route is `GET /agenda/<eventId>/ics`, only for the event's owner. |
 | D51 | Stats cache (Tech. §7) | Per user and period for 60 seconds, with the Next.js cache API this version provides (read its guide in 6.2). The page isn't static: it reads the session. |
 | D52 | URL state | Board: `/quadro?filtro=resolvidos&dias=3`. Stats: `/stats?periodo=30&aba=rejeitados` (`periodo` = `7`, `30` or `tudo`; 7 and `visao-geral` are the plain URL). Agenda: `/agenda?semana=2026-12-07&vista=lista&evento=<id>`. |
+| D53 | Matrix text color (req. 38) | The PRD's "white text above 0.45" puts white on gray at about 3.4:1 for cells from 0.46 to 0.53, below the 4.5:1 in §6. Each cell takes white or black, whichever contrasts more with it; that switches at about 0.54, where both pass. The opacity formula is unchanged. |
 
 ### Changes to D1–D27
 
@@ -233,10 +234,20 @@ Order differs from the kickoff's suggestion in one place: the time-saved calcula
     - Checked in the browser with the demo account: 7 dias, 30 dias (30 bars) and Desde o início (weeks).
     - Relevant files: `src/components/stats/Overview.tsx`.
 
-- [ ] 7.0 Stats for nerds: "Rejeitados"
-  - [ ] 7.1 Query: rejection events in the period (D43), reason counts, the category × reason matrix, rates per category, legacy `NOT_IMPORTANT` events counted without a reason. DB tests.
-  - [ ] 7.2 Intro, the four tiles, the "Onde a IA erra" `<table>` with the shading function (tested: opacity formula, white text above 0.45, "·" for zero), the rate bars, the low-data note and the legacy footnote.
-  - [ ] 7.3 "Mais recentes": last 20, relative "Quando" in the user's time zone, title as `<th scope="row">` linking to the conversation, reason chips.
+- [x] 7.0 Stats for nerds: "Rejeitados"
+  - [x] 7.1 Query: rejection events in the period (D43), reason counts, the category × reason matrix, rates per category, legacy `NOT_IMPORTANT` events counted without a reason. DB tests.
+    - Done: the Stats query also loads every REJECTED and old NOT_IMPORTANT event in the period, by the click's local day (D43), newest first, with its note's title (else the thread subject; none when the thread was deleted). `summarizeRejections` (pure, in `src/lib/stats.ts`) counts them: the total and the old ones, the reason marks (one rejection can have several), the category × reason matrix by the category saved on the event, and per category the rejections and the post-its created in the period (rate = one ÷ the other). Old events count in the total and the rate but no reason column. The 20 newest go to "Mais recentes". `StatsData.now` is when the cached numbers were computed, so "Quando" matches them.
+    - Tests: `tests/db/stats.db.test.ts` (titles, a deleted thread, the old kind, other kinds and older events left out), `src/lib/stats.test.ts`.
+    - Relevant files: `src/server/queries/stats.ts`, `src/lib/stats.ts`.
+  - [x] 7.2 Intro, the four tiles, the "Onde a IA erra" `<table>` with the shading function (tested: opacity formula, white text above 0.45, "·" for zero), the rate bars, the low-data note and the legacy footnote.
+    - Done: `Rejections`: the intro, the black "Rejeitados" tile ("X,X% dos post-its do período") and one tile per reason ("P% das rejeições", of all reason marks). "Onde a IA erra" is a plain `<table>` named by its heading: categories as row headers, the three reasons, then "Taxa de rejeição" as "9,5% · 4 de 42" with a thin black bar on 0–100%. Cells use `matrixShade`: opacity 0.12 + 0.78 × count ÷ max, "·" on #F9F9F9 for zero, and white or black text by contrast (D53). The cream "Poucos dados ainda" note shows under 10 rejections; old ones get the footnote "N rejeições antigas sem motivo". The table scrolls sideways when narrow.
+    - Tests: `src/lib/charts.test.ts` (formula, every count keeps 4.5:1, "·"), `StatsScreen.test.tsx`.
+    - Relevant files: `src/components/stats/Rejections.tsx`, `src/lib/charts.ts`.
+  - [x] 7.3 "Mais recentes": last 20, relative "Quando" in the user's time zone, title as `<th scope="row">` linking to the conversation, reason chips.
+    - Done: "Mais recentes": Quando ("Agora há pouco" within the hour, "Hoje", "Ontem", else "Seg 07/12", in the user's time zone, `rejectionWhen`), the title as `<th scope="row">` linking to `/conversa/<id>` ("Conversa removida" without a link when the thread is gone), the category, and one chip per reason ("Sem motivo" for old ones). An empty period says "Nenhum post-it rejeitado neste período."
+    - Checked in the browser with the demo account (30 dias: 5 rejections, 1 old).
+    - Tests: `StatsScreen.test.tsx` (rows, row header link, empty state, axe), `src/lib/stats.test.ts`.
+    - Relevant files: `src/components/stats/Rejections.tsx`, `src/lib/stats.ts`.
 
 - [ ] 8.0 Agenda: extraction, storage and `.ics`
   - [ ] 8.1 `prompts/classify-thread.v2.md` and the `events` schema (max 5, lengths, statuses); the prompt gets message dates in the user's time zone (D47). New analyses use v2; v1 stays loadable. Check the Anthropic and Gemini schema relaxing still accepts it. Eval set: add a few made-up event cases.
