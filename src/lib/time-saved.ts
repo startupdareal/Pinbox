@@ -60,12 +60,43 @@ export type TimeSavedSummary = {
 };
 
 /**
+ * Notes already added up by local day and category, as the Stats query returns them
+ * (Tech. §7: SQL aggregates, not every note). `charsNotRead` is Σ max(0, threadChars −
+ * cardChars) over the group, so its minutes are exactly the sum of each note's.
+ */
+export type TimeSavedGroup = {
+  /** The local day the notes were created, "YYYY-MM-DD". */
+  day: string;
+  category: NoteCategory;
+  count: number;
+  charsNotRead: number;
+};
+
+export type TimeSavedPeriod = { from: string; to: string; bucket: "day" | "week" };
+
+/**
  * Everything Stats needs about time saved, for the notes created from `from` to `to`
  * (local days, both included) in `timeZone`.
  */
 export function computeTimeSaved(
   notes: readonly TimeSavedNote[],
-  period: { from: string; to: string; timeZone: string; bucket: "day" | "week" },
+  period: TimeSavedPeriod & { timeZone: string },
+): TimeSavedSummary {
+  return summarizeTimeSaved(
+    notes.map((note) => ({
+      day: localDay(note.createdAt, period.timeZone),
+      category: note.category,
+      count: 1,
+      charsNotRead: Math.max(0, note.threadChars - note.cardChars),
+    })),
+    period,
+  );
+}
+
+/** The one calculation (req. 32–33), over notes grouped by day and category. */
+export function summarizeTimeSaved(
+  groups: readonly TimeSavedGroup[],
+  period: TimeSavedPeriod,
 ): TimeSavedSummary {
   const bySource = Object.fromEntries(TIME_SAVED_SOURCES.map((s) => [s, 0])) as Record<
     TimeSavedSource,
@@ -83,21 +114,20 @@ export function computeTimeSaved(
   let postIts = 0;
   let skipped = 0;
   let charsNotRead = 0;
-  for (const note of notes) {
-    const day = localDay(note.createdAt, period.timeZone);
-    if (day < period.from || day > period.to) continue;
+  for (const group of groups) {
+    if (group.day < period.from || group.day > period.to) continue;
     let minutes: number;
-    if (note.category === "SKIPPED") {
-      skipped += 1;
-      minutes = TRIAGE_SECONDS / 60;
+    if (group.category === "SKIPPED") {
+      skipped += group.count;
+      minutes = (group.count * TRIAGE_SECONDS) / 60;
       bySource.TRIAGE += minutes;
     } else {
-      postIts += 1;
-      minutes = savedMinutes(note);
-      charsNotRead += Math.max(0, note.threadChars - note.cardChars);
-      bySource[note.category] += minutes;
+      postIts += group.count;
+      minutes = savedMinutes({ threadChars: group.charsNotRead, cardChars: 0 });
+      charsNotRead += group.charsNotRead;
+      bySource[group.category] += minutes;
     }
-    const key = keyOf(day);
+    const key = keyOf(group.day);
     buckets.set(key, (buckets.get(key) ?? 0) + minutes);
   }
 

@@ -285,4 +285,6 @@ export const pageTitle = {
   skipped: "Ignorados",
   contacts: "Contatos",
   newBoard: "Novo quadro",
+  stats: "Stats for nerds",
+  agenda: "Agenda",
 } as const;

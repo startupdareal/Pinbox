@@ -8,6 +8,7 @@ import {
   READING_CPM,
   resolvedSnackbar,
   savedMinutes,
+  summarizeTimeSaved,
   TIME_SAVED_SOURCES,
   TRIAGE_SECONDS,
   type TimeSavedNote,
@@ -103,6 +104,27 @@ describe("computeTimeSaved (req. 32–35)", () => {
     const result = computeTimeSaved([], period);
     expect(result).toMatchObject({ totalMinutes: 0, postIts: 0, skipped: 0, charsNotRead: 0 });
     expect(result.buckets).toHaveLength(7);
+  });
+});
+
+describe("summarizeTimeSaved: grouped rows, as the Stats query gives them", () => {
+  it("gives the same answer as the notes one by one", () => {
+    const notes = [
+      note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 3000, 200),
+      note("NEEDS_REPLY", "2026-12-10T16:00:00Z", 100, 300), // negative counts 0
+      note("GOOD_TO_KNOW", "2026-12-11T12:00:00Z", 5000, 100),
+      note("SKIPPED", "2026-12-09T12:00:00Z", 0),
+      note("SKIPPED", "2026-12-09T13:00:00Z", 0),
+    ];
+    const period = { from: "2026-12-05", to: "2026-12-11", bucket: "day" as const };
+    const groups = [
+      { day: "2026-12-10", category: "NEEDS_REPLY" as const, count: 2, charsNotRead: 2800 },
+      { day: "2026-12-11", category: "GOOD_TO_KNOW" as const, count: 1, charsNotRead: 4900 },
+      { day: "2026-12-09", category: "SKIPPED" as const, count: 2, charsNotRead: 0 },
+    ];
+    expect(summarizeTimeSaved(groups, period)).toEqual(
+      computeTimeSaved(notes, { ...period, timeZone: TZ }),
+    );
   });
 });
 
