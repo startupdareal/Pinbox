@@ -16,7 +16,10 @@ describe("seed data", () => {
   });
 
   it("has skipped threads for every reason in the design's strip", () => {
-    const reasons = notes.filter((n) => n.category === "SKIPPED").map((n) => n.skipReason);
+    // The legacy "Não é importante" note says OTHER: the user's choice, not the AI's.
+    const reasons = notes
+      .filter((n) => n.category === "SKIPPED" && n.override === "NONE")
+      .map((n) => n.skipReason);
     expect(new Set(reasons)).toEqual(
       new Set(["NEWSLETTER", "NOTIFICATION", "RECEIPT", "PROMOTION"]),
     );
@@ -98,5 +101,49 @@ describe("seed data", () => {
   it("pins the lease thread to the custom board", () => {
     expect(seed.customBoard.pins).toHaveLength(1);
     expect(seed.customBoard.pins[0].score).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it("has v2 rejections: reasons on every one, plus a legacy reasonless one (PRD 0002 §4.7)", () => {
+    const rejected = notes.filter((n) => n.status === "REJECTED");
+    expect(rejected.length).toBeGreaterThanOrEqual(3);
+    for (const n of rejected) expect(n.rejectReasons.length).toBeGreaterThan(0);
+    expect(new Set(rejected.flatMap((n) => n.rejectReasons))).toEqual(
+      new Set(["WRONG_CATEGORY", "BAD_SUMMARY", "OUT_OF_PERIOD"]),
+    );
+    expect(notes.filter((n) => n.status !== "REJECTED" && n.rejectReasons.length)).toEqual([]);
+    expect(notes.filter((n) => n.override === "NOT_IMPORTANT")).toHaveLength(1);
+  });
+
+  it("measures every analyzed conversation, except the failed one (PRD 0002 req. 28, 34)", () => {
+    for (const thread of seed.threads.filter((t) => t.note)) {
+      if (thread.analysisState === "FAILED") expect(thread.note!.threadChars).toBe(0);
+      else expect(thread.note!.threadChars).toBeGreaterThan(0);
+    }
+  });
+
+  it("spreads resolved notes over the last month, for Stats' charts", () => {
+    const days = new Set(
+      seed.threads
+        .filter((t) => t.note && t.note.status !== "OPEN")
+        .map((t) => Math.floor((now.getTime() - t.messages.at(-1)!.sentAt.getTime()) / 86_400_000)),
+    );
+    expect(days.size).toBeGreaterThanOrEqual(15);
+    expect(Math.max(...days)).toBeLessThan(30);
+  });
+
+  it("has Agenda events: an overlap, an all-day one and one on a resolved note", () => {
+    const events = notes.flatMap((n) => n.events.map((e) => ({ ...e, status: n.status })));
+    for (const e of events) {
+      expect(e.end.getTime()).toBeGreaterThanOrEqual(e.start.getTime());
+      expect(e.title.length).toBeLessThanOrEqual(60);
+      expect(e.reason.length).toBeLessThanOrEqual(120);
+    }
+    const timed = events.filter((e) => !e.allDay);
+    const overlaps = timed.some((a) =>
+      timed.some((b) => a !== b && a.start < b.end && b.start < a.end),
+    );
+    expect(overlaps).toBe(true);
+    expect(events.some((e) => e.allDay)).toBe(true);
+    expect(events.some((e) => e.status === "DONE")).toBe(true);
   });
 });

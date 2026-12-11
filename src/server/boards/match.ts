@@ -74,7 +74,8 @@ export async function loadMatchThreads(
       userId,
       ...(threadIds ? { id: { in: threadIds } } : {}),
       lastMessageAt: { gte: new Date(now.getTime() - MATCH_WINDOW_DAYS * DAY_MS) },
-      note: { category: { not: "SKIPPED" } },
+      // A rejected note isn't pinned: the user said the AI got it wrong (D41).
+      note: { category: { not: "SKIPPED" }, status: { not: "REJECTED" } },
     },
     orderBy: { lastMessageAt: "desc" },
     select: {

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { NoteCategory, NoteOverride, SkipReason } from "@/generated/prisma/client";
+import type { NoteCategory, NoteOverride, NoteStatus, SkipReason } from "@/generated/prisma/client";
 import { applyCategorySwitches } from "@/server/notes/apply-switches";
 import { updateSettings } from "@/server/settings/update";
 import { createTestDb, resetTestDb } from "./test-db";
@@ -28,6 +28,7 @@ async function note(
     override?: NoteOverride;
     owner?: string;
     category?: NoteCategory;
+    status?: NoteStatus;
   } = {},
 ) {
   seq += 1;
@@ -53,6 +54,7 @@ async function note(
       category,
       skipReason: category === "SKIPPED" ? (opts.reason ?? "OTHER") : null,
       override: opts.override ?? "NONE",
+      status: opts.status ?? "OPEN",
       title: `Nota ${seq}`,
       summary: "…",
       sortAt: at,
@@ -113,6 +115,13 @@ describe("applyCategorySwitches (D13; task 10.3)", () => {
     expect(await place(kept)).toEqual({ category: "NEEDS_REPLY", skipReason: null });
     expect(await place(dismissed)).toEqual({ category: "SKIPPED", skipReason: "OTHER" });
     expect(await place(others)).toEqual({ category: "NEEDS_REPLY", skipReason: null });
+  });
+
+  it("leaves rejected notes alone (D41)", async () => {
+    const rejected = await note("NEEDS_REPLY", { status: "REJECTED" });
+    await db.settings.update({ where: { userId }, data: { showNeedsReply: false } });
+    await expect(applyCategorySwitches(db, userId)).resolves.toBe(0);
+    expect(await place(rejected)).toEqual({ category: "NEEDS_REPLY", skipReason: null });
   });
 });
 

@@ -1,6 +1,7 @@
 // D1: after "Desconectar Gmail", delete everything made from the user's email right away.
 // Kept: the user row, Settings, the LLM connection (the user's own setup, not email data)
 // and the Google account row (status DISCONNECTED, no tokens), so signing in again works.
+// v2 adds the Agenda's events and the LLM call log (PRD 0002 req. 43, 55; D1).
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { log as rootLog, type Logger } from "../log";
@@ -10,6 +11,8 @@ type Db = Pick<
   | "$transaction"
   | "googleAccount"
   | "feedbackEvent"
+  | "calendarEvent"
+  | "llmCall"
   | "dailySummary"
   | "customBoard"
   | "contact"
@@ -22,13 +25,25 @@ export type DeletedCounts = {
   customBoards: number;
   dailySummaries: number;
   feedbackEvents: number;
+  calendarEvents: number;
+  llmCalls: number;
 };
 
 /** Deletes the user's email-derived data. Threads take their messages, notes and pins along. */
 export async function deleteEmailData(db: Db, userId: string): Promise<DeletedCounts> {
   const where = { where: { userId } };
-  const [feedbackEvents, dailySummaries, customBoards, contacts, threads] = await db.$transaction([
+  const [
+    feedbackEvents,
+    calendarEvents,
+    llmCalls,
+    dailySummaries,
+    customBoards,
+    contacts,
+    threads,
+  ] = await db.$transaction([
     db.feedbackEvent.deleteMany(where),
+    db.calendarEvent.deleteMany(where),
+    db.llmCall.deleteMany(where),
     db.dailySummary.deleteMany(where),
     db.customBoard.deleteMany(where),
     db.contact.deleteMany(where),
@@ -40,6 +55,8 @@ export async function deleteEmailData(db: Db, userId: string): Promise<DeletedCo
     customBoards: customBoards.count,
     dailySummaries: dailySummaries.count,
     feedbackEvents: feedbackEvents.count,
+    calendarEvents: calendarEvents.count,
+    llmCalls: llmCalls.count,
   };
 }
 

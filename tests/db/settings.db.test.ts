@@ -53,4 +53,14 @@ describe("updateSettings (task 10.1)", () => {
     await updateSettings(db, bare, { aiLanguage: "EN" });
     expect((await getSettingsView(bare, db)).aiLanguage).toBe("EN");
   });
+
+  it("saves the reading window, 7 days by default (task 1.5 of tasks-0002, D28)", async () => {
+    expect((await getSettingsView(userId, db)).readWindowDays).toBe(7);
+    await updateSettings(db, userId, { readWindowDays: 30 });
+    expect((await getSettingsView(userId, db)).readWindowDays).toBe(30);
+    // The database refuses any other value, even past the app's own check.
+    await expect(
+      db.settings.update({ where: { userId }, data: { readWindowDays: 14 } }),
+    ).rejects.toThrow(/settings_read_window_days_check/);
+  });
 });

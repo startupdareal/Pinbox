@@ -2,6 +2,7 @@
 // the Settings screen, so both check the same rules.
 
 import { z } from "zod";
+import { READ_WINDOW_DAYS } from "./read-window";
 
 /** "Resumo do dia pronto às" options. */
 export const SUMMARY_TIMES = ["07:00", "08:00", "09:00", "18:00"] as const;
@@ -30,6 +31,7 @@ export const settingsPatchSchema = z
     aiLanguage: z.enum(["PT_BR", "EN", "ES"]),
     timeZone: z.string().refine(isTimeZone),
     tiltNotes: z.boolean(),
+    readWindowDays: z.union(READ_WINDOW_DAYS.map((days) => z.literal(days))),
   })
   .partial()
   .refine((patch) => Object.keys(patch).length > 0);

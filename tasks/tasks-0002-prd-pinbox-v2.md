@@ -1,0 +1,197 @@
+# Tasks: Pinbox v2
+
+Source: [`0002-prd-pinbox-v2.md`](0002-prd-pinbox-v2.md) · Builds on [`tasks-0001-prd-pinbox-mvp.md`](tasks-0001-prd-pinbox-mvp.md) (D1–D27 still apply unless changed below) · Same stack as the MVP.
+
+How we work: one sub-task at a time. After each one: run the tests and `pnpm build`, check it off here with a "Done:" note, stop and report. Commit when a parent task is complete. Before using a Next.js API, read its guide in `node_modules/next/dist/docs/` (AGENTS.md).
+
+Hard rules: only Gmail **read** endpoints (the existing guard test keeps passing); **no Google Calendar API calls** and no new OAuth scopes (a new guard test, 1.1); never log or store email bodies, prompts, AI responses, tokens or API keys (`LlmCall` holds counts and timings only); no secrets in commits.
+
+## Relevant Files
+
+### Database
+
+- `prisma/schema.prisma`: `Note.threadChars`, `Note.cardChars`, `NoteStatus.REJECTED`; `FeedbackKind` `REJECTED`/`REOPENED`/`NOT_AN_EVENT`, `FeedbackEvent.reasons`, `FeedbackEvent.calendarEventId`; new `CalendarEvent`, `LlmCall`; `Settings.readWindowDays`.
+- `prisma/migrations/2026121…_v2_*`: hand-written migrations, as in 0001.
+- `prisma/seed-data.ts`, `prisma/seed.ts`: made-up v2 data (characters, resolved and rejected notes, events, LLM calls).
+- `scripts/backfill-note-chars.ts` (+ test): the one-time backfill (`pnpm notes:backfill-chars`).
+- `src/server/account/delete-data.ts`: also deletes calendar events and LLM calls (D1).
+- `tests/guards/calendar-api.test.ts`: fails on any Google Calendar API call or scope.
+- `tests/guards/schema.test.ts`: allows the new short LLM-output columns, still no body or prompt columns.
+
+### LLM and analysis
+
+- `src/server/llm/gateway.ts` (+ test): records one `LlmCall` per provider request.
+- `src/server/llm/call-log.ts` (+ test): writes `LlmCall` rows; estimates tokens as characters ÷ 3 when the provider gives none.
+- `src/server/analysis/window.ts`: the analysis cutoff from `Settings.readWindowDays` (replaces the D25 constant).
+- `src/server/analysis/process-thread.ts`: stores `threadChars`/`cardChars`, keeps REJECTED notes rejected, writes calendar events.
+- `src/server/analysis/thread-analysis.ts`, `prompts/classify-thread.v2.md`: the `events` output (v1 stays).
+- `src/server/calendar/events.ts` (+ test): normalizes extracted events and deadline events; upsert and cleanup.
+- `src/server/calendar/ics.ts` (+ test): RFC 5545 output with folding, escaping and `VTIMEZONE`.
+
+### Shared logic
+
+- `src/lib/time-saved.ts` (+ test): `READING_CPM`, `TRIAGE_SECONDS`, the one pure calculation, and its formatting.
+- `src/lib/read-window.ts` (+ test): the allowed values, `?dias=` parsing, labels.
+- `src/lib/charts.ts` (+ test): bar-axis maximum, pie label placement, matrix shading.
+- `src/lib/agenda.ts` (+ test): week ranges in the user's time zone, hour range, overlap columns, list groups, relative dates.
+
+### Screens and components
+
+- `src/components/ui/Tooltip.tsx`, `SegmentedControl.tsx`, `Toast.tsx` (top position, 6 s, hourglass variant), `Dialog.tsx` (+ tests).
+- `src/components/board/Note.tsx`, `BoardScreen.tsx`, `RejectDialog.tsx`, `ReadWindowSwitch.tsx` (+ tests).
+- `src/components/settings/ScheduleSection.tsx`: the "Ler e-mails dos últimos" control.
+- `src/app/(app)/stats/page.tsx`, `src/components/stats/*` (+ tests), `src/server/queries/stats.ts`.
+- `src/app/(app)/agenda/page.tsx`, `src/app/(app)/agenda/[id]/ics/route.ts`, `src/components/agenda/*` (+ tests), `src/server/queries/agenda.ts`.
+- `src/components/sidebar/SidebarView.tsx`: 280 px, Stats button with tooltip, Agenda link.
+- `src/lib/copy.ts`: page titles and shared copy.
+
+## Decisions (Open Questions, design gaps and changes to D1–D27)
+
+Each one is the simplest reasonable option. Change any of them before we reach the task that uses it.
+
+### Open Questions in the PRD
+
+| #   | Question | Decision |
+| --- | --- | --- |
+| D28 | Default reading window (OQ 1) | **7 days**, as the PRD says (keeps the current cost on slow local models). New and existing users get 7; the design's "Últimos 30 dias" is only the example state. |
+| D29 | Where rejected notes go (OQ 2) | Only in Stats › Rejeitados, as the PRD says. Not in Ignorados, so "Deveria estar no quadro" isn't offered for them. The 10-minute "DESFAZER" is the way back. |
+| D30 | Reading speed (OQ 3) | Keep `READING_CPM = 1166`, one constant, not a user setting. The "Como a gente calcula" card already says where it comes from. |
+| D31 | How long Resolvidos lasts (OQ 4) | While the note's last message is inside the active reading window; no extra limit. The lifecycle (D21) only touches OPEN notes, as today. |
+| D32 | Agenda hours (OQ 5) | 08:00–18:00, widened to the full hours that fit that week's events, as the PRD says. No scrolling over the whole day. |
+| D33 | Past events in Lista (OQ 6) | From the start of today (so today's earlier events stay) to 60 days ahead. Nothing from before today. |
+| D34 | Rejections as prompt examples (OQ 7) | Out of scope (PRD §5). Nothing in v2 reads rejections back into prompts. |
+
+### Gaps the PRD leaves open
+
+| #   | Question | Decision |
+| --- | --- | --- |
+| D35 | Backfill of `threadChars` (req. 57) | Email text is never stored (0001 req. 4, and `tests/guards/schema.test.ts` forbids body columns), so there is nothing to backfill from. The script leaves `threadChars = 0` for existing notes (they count 0 minutes) and recomputes `cardChars` for all. No Gmail re-fetch. With a 7-day window, measured data replaces them within a week. |
+| D36 | Snackbar for a note with `threadChars = 0` (old or fallback notes) | Line 1 is "Resolvido! Movido para Resolvidos." with no time and no second line. Never "Você economizou 0 s". |
+| D37 | Which window applies where (req. 7–8) | The board's `?dias=` only changes the board and its daily-summary counts, for that URL. Contacts, custom boards and Ignorados use the saved `readWindowDays`. No cookie or session storage: leaving the board drops `?dias=`. |
+| D38 | Board window wider than the analysis window | When `?dias=` is above the saved value, a one-line note under the switch: "A IA só lê os últimos N dias. Mude o padrão para ver mais." with a link to the setting. Threads outside the saved window stay PENDING (they are not analyzed just because of the quick switch). |
+| D39 | Narrowing the window | Nothing is deleted. Queued analyses check the window when they run and skip threads that left it (they stay PENDING), so narrowing also saves cost. |
+| D40 | Contacts and the window (req. 8) | A contact appears if at least one of their threads has its last message inside the window. "Último e-mail", "Conversas" and the status are computed from those threads only. |
+| D41 | Keeping a note rejected (req. 16) | Re-analysis never changes the status of a REJECTED note (same idea as the `NOT_IMPORTANT` override). The note's text and category still update, so the Agenda and Stats stay current. D13 switches don't touch REJECTED notes either. |
+| D42 | Which category Stats uses | Time saved, "Viraram post-it" and the pie use `llmCategory` (what the AI decided), not the display category that D13 switches can change. The matrix uses the category saved on the rejection event, as the PRD says. |
+| D43 | Period for the Rejeitados tab (req. 21) | Rejections are counted by **when the user rejected** (the event's date), in the user's time zone. A rejection event can outlive its note (a deleted thread sets `threadId` to null), so the note's creation date isn't always known. Rates still divide by post-its created in the period. |
+| D44 | What one `LlmCall` row is (req. 55) | One row per provider request, so the retry after an invalid answer is its own row (`ok = false` for failures, tokens 0 when unknown). "Tempo médio por conversa" = total latency of `classify` calls ÷ distinct threads in the period. `pnpm eval` records nothing (no user). |
+| D45 | Top snackbar scope (req. 14) | The shared `Toast` moves to the top center for every screen (board, Settings "Salvo", Agenda), so there is one style. Only the resolve snackbar has the hourglass and two lines. All auto-close after 6 s, paused on hover or focus. |
+| D46 | Removing "Não é importante" (req. 17) | The "⋯" menu goes from notes everywhere, custom boards included. Resolve and reject buttons appear wherever a note card appears with feedback today. |
+| D47 | Event times and time zones (req. 41) | The prompt gets each message's date-time in the user's time zone. The AI returns local date-times without offset; Pinbox converts them with `Settings.timeZone` and stores UTC. All-day events store the date at 00:00 UTC with `allDay = true`. A start the model can't place (unparseable) drops that event, not the whole answer. |
+| D48 | Events of skipped threads (req. 44) | Never created. If a re-analysis makes a thread skipped, its non-hidden events are deleted. A D13 switch that moves a note to Skipped doesn't delete events; the event keeps the colour of `llmCategory`. |
+| D49 | Agenda and the reading window | The Agenda isn't filtered by the reading window: it shows dates from the emails, which are mostly in the future. |
+| D50 | `.ics` time zone (req. 50) | `DTSTART;TZID=<Settings.timeZone>` with a minimal `VTIMEZONE` holding one `STANDARD` block with the zone's UTC offset at the event's time (from `Intl`). Correct for Brazil's zones (no DST since 2019). The route is `GET /agenda/<eventId>/ics`, only for the event's owner. |
+| D51 | Stats cache (Tech. §7) | Per user and period for 60 seconds, with the Next.js cache API this version provides (read its guide in 6.2). The page isn't static: it reads the session. |
+| D52 | URL state | Board: `/quadro?filtro=resolvidos&dias=3`. Stats: `/stats?periodo=30&aba=rejeitados` (`periodo` = `7`, `30` or `tudo`; 7 and `visao-geral` are the plain URL). Agenda: `/agenda?semana=2026-12-07&vista=lista&evento=<id>`. |
+
+### Changes to D1–D27
+
+| #   | What v2 changes |
+| --- | --- |
+| D1  | **Extended:** "Desconectar Gmail" also deletes `CalendarEvent` and `LlmCall` rows. |
+| D3  | **Replaced** (PRD 4.3): no "⋯" menu. The card itself opens the summary; check and thumbs-down buttons sit in the footer. |
+| D7  | **Changed:** Ignorados shows only threads inside the saved reading window (D37). |
+| D13 | **Narrowed:** switches don't move REJECTED notes (D41). |
+| D21 | **Wording:** "they leave with Concluído" becomes "with Resolvido"; resolved notes now show in Resolvidos (D31). |
+| D23 | **Extended:** a sixth filter `resolvidos`; "Todas" still counts open notes only; search also works in Resolvidos; `?dias=` combines with `?filtro=`. |
+| D24 | **Changed:** the two live counts only count notes inside the active window. |
+| D25 | **Replaced** (PRD req. 9): the analysis window is `Settings.readWindowDays` (default 7, D28), not a constant. Widening it queues the now-eligible PENDING threads. |
+| D26 | **Changed:** contacts are computed over threads inside the saved window (D40). |
+| D27 | **Unchanged for matching** (still notes from the last 30 days); the custom board **page** shows only pins inside the saved window. |
+
+## Tasks
+
+Order differs from the kickoff's suggestion in one place: the time-saved calculation (4.0) comes before the board cards (5.0), because the resolve snackbar needs it.
+
+- [x] 1.0 Schema, migrations, backfill and the Calendar guard
+  - [x] 1.1 `tests/guards/calendar-api.test.ts`: fails if any source file calls a Google Calendar host or path (`calendar.googleapis.com`, `googleapis.com/calendar`, `calendar/v3`), imports a Calendar client, or asks for a `calendar` scope. Prove it catches each with fixtures, like the Gmail guard.
+    - Done: `tests/guards/calendar-api.test.ts` parses every file in `src/` and `worker/` (TypeScript AST, like the Gmail guard) and fails on a Calendar API host or path, a `googleapis.com/auth/calendar*` scope, a `calendar.events.*`-style or `google.calendar()` client call, or an import or `package.json` dependency on `googleapis`, `@googleapis/calendar` or similar. It also checks that sign-in still asks for exactly the four 0001 scopes. Self-test: 13 forms it must flag and 6 it must allow (the `/agenda` routes, the `text/calendar` content type, iCalendar text, local names like `calendarEvent`, copy that mentions Google Calendar). Tests may name Calendar addresses as fixtures but not import a client. The file walker both guards use moved to `tests/guards/source-files.ts`.
+    - Relevant files: `tests/guards/calendar-api.test.ts`, `tests/guards/source-files.ts`, `tests/guards/gmail-readonly.test.ts`.
+  - [x] 1.2 Note changes: `threadChars Int @default(0)`, `cardChars Int @default(0)`, `NoteStatus.REJECTED`. Migration. Update every `switch`/`Record` over `NoteStatus` and the queries that list notes so REJECTED never shows (board, Ignorados, custom boards, contacts, daily summary).
+    - Done: migration `20261211120000_v2_note_chars_rejected` adds `notes.thread_chars` and `notes.card_chars` (integers, default 0, counts only) and `REJECTED` to `NoteStatus`; applied with no drift. Every list already showed OPEN notes only (board, Ignorados and its counts, contacts, daily summary, custom board pages, lifecycle), so REJECTED stays out of them with no change. Three places did need one: re-analysis keeps a REJECTED note rejected even after a new message (`statusAfterAnalysis`, D41), Settings switches skip REJECTED notes (D13), and custom-board matching doesn't pin them. The conversation page still opens a rejected note, for the links in Stats › Rejeitados (7.3).
+    - Tests: `tests/db/rejected-notes.db.test.ts` (defaults, and the board, Ignorados, contacts and matching leave REJECTED out), plus cases in `board-category.test.ts` and `apply-switches.db.test.ts`.
+    - Relevant files: `prisma/schema.prisma`, `prisma/migrations/20261211120000_v2_note_chars_rejected/migration.sql`, `src/server/analysis/board-category.ts`, `src/server/notes/apply-switches.ts`, `src/server/boards/match.ts`.
+  - [x] 1.3 FeedbackEvent changes: kinds `REJECTED`, `REOPENED`, `NOT_AN_EVENT`; `reasons RejectReason[]` (new enum); `calendarEventId` (FK, `SetNull`). Migration.
+    - Done: migration `20261211130000_v2_feedback_kinds_reasons` adds the kinds `REJECTED`, `REOPENED` and `NOT_AN_EVENT`, the enum `RejectReason` (`WRONG_CATEGORY`, `BAD_SUMMARY`, `OUT_OF_PERIOD`) and `feedback_events.reasons` (array, default empty). A database check makes a `REJECTED` event need at least one reason and every other kind have none, so Stats never meets a reasonless new rejection (only the legacy `NOT_IMPORTANT` events have none, req. 17). Applied with no drift. No code listed the kinds exhaustively, so nothing else changed.
+    - Changed from the plan: `calendarEventId` moves to 1.4, since its foreign key needs the `calendar_events` table.
+    - Tests: `tests/db/feedback-events.db.test.ts` (each kind stores, the check refuses a rejection without a reason and reasons on other kinds).
+    - Relevant files: `prisma/schema.prisma`, `prisma/migrations/20261211130000_v2_feedback_kinds_reasons/migration.sql`, `tests/db/feedback-events.db.test.ts`.
+  - [x] 1.4 `CalendarEvent` (req. 43) with `CalendarEventStatus` (`CONFIRMED`, `PROPOSED`, `AWAITING_REPLY`, `DEADLINE`), unique (`threadId`, `start`, `title`), index (`userId`, `start`), cascade from user and thread. `FeedbackEvent.calendarEventId` (FK, `SetNull`), moved here from 1.3. `LlmCall` (req. 55) with `LlmCallPurpose`, index (`userId`, `createdAt`). Migration. Update the schema guard test.
+    - Done: migration `20261211140000_v2_calendar_events_llm_calls` (generated with `prisma migrate diff` against the database, plus two checks): `calendar_events` with `CalendarEventStatus`, unique (`thread_id`, `start`, `title`), index (`user_id`, `start`), cascading from user, thread and note, and `end >= start`; `feedback_events.calendar_event_id` (`SET NULL`); `llm_calls` with `LlmCallPurpose` (`CLASSIFY`, `DAILY_SUMMARY`, `BOARD_NAME`, `BOARD_RELEVANCE`, `TEST`), index (`user_id`, `created_at`), thread `SET NULL` (totals survive a deleted thread), counts never negative. Applied with no drift.
+    - Schema guard: token counts are allowed by name; a new check forbids any column that could hold a prompt or an AI response, and `LlmCall`'s field list is pinned, so adding a text column to it fails a test.
+    - Tests: `tests/db/v2-tables.db.test.ts` (defaults, unique key, end check, cascade and `SET NULL`, negative counts), `tests/guards/schema.test.ts`.
+    - Relevant files: `prisma/schema.prisma`, `prisma/migrations/20261211140000_v2_calendar_events_llm_calls/migration.sql`, `tests/db/v2-tables.db.test.ts`, `tests/guards/schema.test.ts`.
+  - [x] 1.5 `Settings.readWindowDays Int @default(7)` with a database check (30, 15, 7, 3, 1). Add it to `settingsPatchSchema`, `SettingsView` and `DEFAULT_SETTINGS`.
+    - Done: migration `20261211150000_v2_settings_read_window` adds `settings.read_window_days` (default 7, D28) with a database check for 30, 15, 7, 3 or 1. `src/lib/read-window.ts` holds the allowed values and the default (3.1 adds the labels and `?dias=` parsing); `settingsPatchSchema`, `SettingsView` and `DEFAULT_SETTINGS` include it, so autosave already accepts it.
+    - Tests: `src/lib/settings.test.ts` (allowed and refused values), `tests/db/settings.db.test.ts` (default, save, database check).
+    - Relevant files: `prisma/schema.prisma`, `prisma/migrations/20261211150000_v2_settings_read_window/migration.sql`, `src/lib/read-window.ts`, `src/lib/settings.ts`, `src/server/queries/settings.ts`.
+  - [x] 1.6 Disconnect deletes calendar events and LLM calls (D1); extend `disconnect.db.test.ts`.
+    - Done: `deleteEmailData` also deletes the user's calendar events and LLM calls, in the same transaction, and reports both counts. LLM calls need their own delete: a deleted thread only clears their `threadId`, and daily-summary calls have none.
+    - Tests: `tests/db/disconnect.db.test.ts` now seeds an event and two LLM calls (one with a thread, one without) and checks all are gone, other users' are kept, and the counts.
+    - Relevant files: `src/server/account/delete-data.ts`, `tests/db/disconnect.db.test.ts`.
+  - [x] 1.7 `scripts/backfill-note-chars.ts` and `pnpm notes:backfill-chars`: recompute `cardChars` for every note, leave `threadChars` at 0 (D35). Idempotent; prints counts only. Test against `pinbox_test`.
+    - Done: `pnpm notes:backfill-chars` (`scripts/backfill-note-chars.ts` → `src/server/notes/backfill-chars.ts`) recomputes `cardChars` for every note in one SQL statement and leaves `threadChars` at 0 where unknown (D35). Idempotent: it only touches rows whose count differs. Prints two counts. `src/server/notes/chars.ts` has the shared count (`charCount`, `cardChars`): Unicode code points, the same as Postgres `char_length`, so the script and process-thread (4.2) agree.
+    - Ran on the local database: 129 notes updated, then 0 on a second run; 129 notes have no conversation length.
+    - Tests: `src/server/notes/chars.test.ts`, `tests/db/backfill-chars.db.test.ts`.
+    - Relevant files: `scripts/backfill-note-chars.ts`, `src/server/notes/backfill-chars.ts`, `src/server/notes/chars.ts`, `package.json`.
+  - [x] 1.8 Seed: made-up `threadChars`/`cardChars`, resolved and rejected notes with reasons, a legacy `NOT_IMPORTANT` event, calendar events across this week and next, and `LlmCall` rows, so every new screen has data.
+    - Done: the demo account now has data for every v2 screen. Each note has `threadChars` (1,650 characters per message; 0 for the failed note) and `cardChars`, and is created two minutes after its last message so Stats can group by day. Added: four REJECTED notes whose reasons cover all three options, a legacy `NOT_IMPORTANT` note and event, 14 resolved or expired notes and 10 newsletters spread over 8–27 days ago (bars on most days of "Últimos 30 dias"), calendar events (an interview and a call that overlap on Thursday, an all-day launch, an event on a resolved note, and a deadline event for every due date), and one `LlmCall` per analysis (two failed for the gray note) plus daily-summary and board calls. The custom board's "Sem contato" person (Carlos) still has no threads.
+    - Re-seeded locally with `pnpm db:seed` (made-up data only).
+    - Tests: `prisma/seed-data.test.ts` (reasons, measured conversations, spread over the month, Agenda cases) and `tests/db/seed.db.test.ts` (counts in the database, `cardChars` matches the card, a deadline event per due date).
+    - Relevant files: `prisma/seed-data.ts`, `prisma/seed.ts`, `prisma/seed-data.test.ts`, `tests/db/seed.db.test.ts`.
+
+- [ ] 2.0 LLM gateway: an `LlmCall` row for every call
+  - [ ] 2.1 `src/server/llm/call-log.ts`: `recordLlmCall(db, row)`; token estimate (characters ÷ 3) when the provider returns none; never takes a prompt or response. The gateway gets an optional `record` context `{ userId, threadId?, purpose }` and writes one row per provider request, with latency and `ok` (D44). A failing write is logged and never fails the call.
+  - [ ] 2.2 Pass the context from every caller: `process-thread` (`classify`), daily summary (`daily_summary`), board naming (`board_name`), build and match scoring (`board_relevance`) and the connection test (`test`). Tests: one row per attempt, retries counted, estimates used, nothing but counts stored.
+
+- [ ] 3.0 Reading window
+  - [ ] 3.1 `src/lib/read-window.ts` (values, labels, `?dias=` parsing). `window.ts` takes the user's `readWindowDays` (D25 replaced); `analyze-pending` and the process-thread job check it when they run (D39).
+  - [ ] 3.2 Widening the window queues the now-eligible PENDING threads (from `updateSettings`, like `rescheduleUser`). DB test: 7 → 30 queues the 8–30-day threads; 30 → 7 queues nothing.
+  - [ ] 3.3 `SegmentedControl` UI primitive (`role="radiogroup"`, arrow keys, 44 px). Settings › Atualização e resumo: "Ler e-mails dos últimos" at the top, with the help text and autosave.
+  - [ ] 3.4 Board: the compact switch below the header with `?dias=` and "Mudar o padrão"; the board query and the daily-summary counts use the active window (D24); the note from D38.
+  - [ ] 3.5 Contacts (D40), custom board pages (D27) and Ignorados (D7) use the saved window.
+
+- [ ] 4.0 Time saved: the calculation and the character counts
+  - [ ] 4.1 `src/lib/time-saved.ts`: `READING_CPM = 1166`, `TRIAGE_SECONDS = 6`; `savedMinutes(note)`; one `computeTimeSaved` over a period (total, per source, per day or week starting Monday, in the user's time zone); fallback notes count 0. Formatting: "45 s", "6 min 1 s", "4h 52min", "231 mil", "1,2 mi", pt-BR numbers. Unit tests for every rule in req. 31–35.
+  - [ ] 4.2 `process-thread` stores `threadChars` (cleaned text, before the D19 budget cut) and `cardChars` (title + summary + task) on every write of the note's text; the fallback note gets `cardChars` but 0 minutes. DB test.
+
+- [ ] 5.0 Board cards
+  - [ ] 5.1 `Tooltip` UI primitive (hover and keyboard focus, black box, white 12 px text). Note card: the title is a stretched link to the conversation, hover shadow, 3 px focus outline; "Ler resumo" and the "⋯" menu removed (D3, D46); footer check and thumbs-down buttons (44 px, labels, tooltips, white or `#F3F3F3` background).
+  - [ ] 5.2 `Toast` moves to the top center: black, 12 px radius, "DESFAZER" in lime, 6 s auto-close paused on hover and focus, and the two-line hourglass variant (D45).
+  - [ ] 5.3 Resolve: the check button calls `markDone`, updates the counts optimistically and shows the time-saved snackbar from `time-saved.ts` (D36); "DESFAZER" follows the 6.6 rules.
+  - [ ] 5.4 "Resolvidos · N" filter: resolved notes untilted at 85% opacity with "Reabrir" (status OPEN + `REOPENED` event), the empty state, optimistic counts.
+  - [ ] 5.5 `RejectDialog` "Onde erramos?": the three checkbox rows (lime when checked), "Enviar" disabled until one is checked, focus to the first checkbox and back to the thumbs-down button, Esc through the dialog component.
+  - [ ] 5.6 Reject: status REJECTED, `FeedbackEvent` `REJECTED` with the category and `reasons`, re-analysis keeps it (D41), the snackbar with "DESFAZER" (10-minute undo deletes the event and restores the note). Remove `markNotImportant` from the UI (req. 17).
+
+- [ ] 6.0 Stats for nerds: page and "Visão geral"
+  - [ ] 6.1 `/stats` page: title, subtitle, period control and tabs in the URL (D52), loading state, `pageTitle` entry (guard test from 10.6 of 0001).
+  - [ ] 6.2 `src/server/queries/stats.ts`: SQL aggregates grouped by local day/week and `llmCategory` (D42), `LlmCall` sums, feedback counts; cached 60 s per user and period (D51). DB tests with seeded rows.
+  - [ ] 6.3 The four KPI tiles.
+  - [ ] 6.4 Bar chart "Minutos economizados por dia/semana": axis maximum rule, gridlines, x-label rules, bars as buttons with `aria-label` and the orange hover/focus tooltip. Pure axis and label helpers in `src/lib/charts.ts` with tests.
+  - [ ] 6.5 Pie "De onde vem a economia": fixed colors and order, 2 px gaps, direct labels with leader lines, the placement function (tested: labels never overlap), hover fade, `role="img"` with every slice in the `aria-label`.
+  - [ ] 6.6 "Como a gente calcula" and "Por baixo do capô" (model, tokens, mean time per conversation, rejection and "Deveria estar no quadro" shares).
+
+- [ ] 7.0 Stats for nerds: "Rejeitados"
+  - [ ] 7.1 Query: rejection events in the period (D43), reason counts, the category × reason matrix, rates per category, legacy `NOT_IMPORTANT` events counted without a reason. DB tests.
+  - [ ] 7.2 Intro, the four tiles, the "Onde a IA erra" `<table>` with the shading function (tested: opacity formula, white text above 0.45, "·" for zero), the rate bars, the low-data note and the legacy footnote.
+  - [ ] 7.3 "Mais recentes": last 20, relative "Quando" in the user's time zone, title as `<th scope="row">` linking to the conversation, reason chips.
+
+- [ ] 8.0 Agenda: extraction, storage and `.ics`
+  - [ ] 8.1 `prompts/classify-thread.v2.md` and the `events` schema (max 5, lengths, statuses); the prompt gets message dates in the user's time zone (D47). New analyses use v2; v1 stays loadable. Check the Anthropic and Gemini schema relaxing still accepts it. Eval set: add a few made-up event cases.
+  - [ ] 8.2 `src/server/calendar/events.ts`: normalize start/end (default +1 h), all-day dates, time-zone conversion, drop unplaceable events; a deadline event for every `due_date` (req. 42). Unit tests.
+  - [ ] 8.3 Upsert by (`threadId`, `start`, `title`), delete the thread's missing non-hidden events, none for skipped threads (D48). Wired into `process-thread`. DB tests.
+  - [ ] 8.4 `src/server/queries/agenda.ts`: one week (Monday start, user's time zone) or 60 days for the list, the next upcoming event, the colour from the note's category, hidden events left out.
+  - [ ] 8.5 `src/server/calendar/ics.ts` and `GET /agenda/[id]/ics` (owner only, read the route-handler guide first): one VEVENT, `UID`, `DTSTART`/`DTEND` with `VTIMEZONE` or `VALUE=DATE` (D50), `SUMMARY`, `LOCATION`, `DESCRIPTION`, line folding at 75 octets, escaping, CRLF, `pinbox-<slug>.ics`. Unit tests against RFC 5545.
+
+- [ ] 9.0 Agenda: screen
+  - [ ] 9.1 `/agenda` page: title, subtitle, toolbar (week arrows, range heading, "Hoje", Semana/Lista), legend, URL state (D52).
+  - [ ] 9.2 Week view: hour range (D32), day headers with today's circle and tint, "Dia todo" row, timed blocks, overlap columns (pure function, tested), event buttons with `aria-label`, selected border.
+  - [ ] 9.3 List view (D33): the three groups and the row buttons.
+  - [ ] 9.4 Detail panel: status chip, details, "Veio do e-mail" box, "Baixar .ics", default selection, the empty text and the footer line.
+  - [ ] 9.5 "Não é um compromisso": `hidden = true`, `NOT_AN_EVENT` event, the snackbar with "DESFAZER" (`hidden = false`).
+
+- [ ] 10.0 Sidebar, accessibility and polish
+  - [ ] 10.1 Sidebar: 280 px, Stats button with tooltip and lime active state, Agenda nav item, `sidebarSection` for `/stats` and `/agenda`. Tests.
+  - [ ] 10.2 Accessibility pass on every new and changed screen: axe in the browser (contrast included), keyboard walkthrough, focus trap in the dialog, tooltips on focus, 44 px targets, charts' labels.
+  - [ ] 10.3 Mobile pass below 800 px: Stats tiles and charts, the matrix (scrolls sideways), the Agenda week (scrolls sideways) and detail panel (stacks below).
+  - [ ] 10.4 README: the new screens, `pnpm notes:backfill-chars`, and what Pinbox never does with Google Calendar. Final run of every check.

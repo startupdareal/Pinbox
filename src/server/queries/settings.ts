@@ -1,5 +1,6 @@
 // The values the Settings screen starts from (task 10.1).
 
+import { DEFAULT_READ_WINDOW_DAYS, isReadWindowDays, type ReadWindowDays } from "@/lib/read-window";
 import { getDb } from "@/server/db";
 
 export type SettingsView = {
@@ -13,6 +14,7 @@ export type SettingsView = {
   aiLanguage: "PT_BR" | "EN" | "ES";
   timeZone: string;
   tiltNotes: boolean;
+  readWindowDays: ReadWindowDays;
 };
 
 /** Same defaults as the schema, for an account whose row is missing. */
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: SettingsView = {
   aiLanguage: "PT_BR",
   timeZone: "America/Sao_Paulo",
   tiltNotes: true,
+  readWindowDays: DEFAULT_READ_WINDOW_DAYS,
 };
 
 export async function getSettingsView(userId: string, db = getDb()): Promise<SettingsView> {
@@ -43,7 +46,13 @@ export async function getSettingsView(userId: string, db = getDb()): Promise<Set
       aiLanguage: true,
       timeZone: true,
       tiltNotes: true,
+      readWindowDays: true,
     },
   });
-  return row ?? DEFAULT_SETTINGS;
+  if (!row) return DEFAULT_SETTINGS;
+  // The database check allows only these values; anything else would be a bug, so fall back.
+  const readWindowDays = isReadWindowDays(row.readWindowDays)
+    ? row.readWindowDays
+    : DEFAULT_READ_WINDOW_DAYS;
+  return { ...row, readWindowDays };
 }

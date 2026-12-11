@@ -97,6 +97,12 @@ describe("statusAfterAnalysis", () => {
       reopened: false,
     });
   });
+
+  it("a rejected note stays rejected, even after a new message (D41)", () => {
+    expect(
+      statusAfterAnalysis({ ...done, status: "REJECTED" }, new Date("2026-12-06T09:00:00Z")),
+    ).toEqual({ status: "REJECTED", reopened: false });
+  });
 });
 
 describe("switchesFrom", () => {

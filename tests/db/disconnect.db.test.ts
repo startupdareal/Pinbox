@@ -60,7 +60,7 @@ async function makeUser(email: string) {
       lastMessageAt: at,
     },
   });
-  await db.note.create({
+  const note = await db.note.create({
     data: {
       userId: id,
       threadId: thread.id,
@@ -91,6 +91,37 @@ async function makeUser(email: string) {
   await db.feedbackEvent.create({
     data: { userId: id, threadId: thread.id, kind: "DONE", category: "NEEDS_REPLY" },
   });
+  await db.calendarEvent.create({
+    data: {
+      userId: id,
+      threadId: thread.id,
+      noteId: note.id,
+      title: "Reunião",
+      start: at,
+      end: at,
+      status: "CONFIRMED",
+      reason: "…",
+    },
+  });
+  // One tied to the thread, one that isn't (a daily summary): both go (D1).
+  for (const [purpose, threadId] of [
+    ["CLASSIFY", thread.id],
+    ["DAILY_SUMMARY", null],
+  ] as const) {
+    await db.llmCall.create({
+      data: {
+        userId: id,
+        threadId,
+        purpose,
+        provider: "OLLAMA",
+        model: "llama3.1",
+        tokensIn: 100,
+        tokensOut: 20,
+        latencyMs: 900,
+        ok: true,
+      },
+    });
+  }
   await db.dailySummary.create({
     data: {
       userId: id,
@@ -117,6 +148,8 @@ async function emailData(id: string) {
     pins: await db.customBoardPin.count({ where: { board: { userId: id } } }),
     feedbackEvents: await db.feedbackEvent.count(where),
     dailySummaries: await db.dailySummary.count(where),
+    calendarEvents: await db.calendarEvent.count(where),
+    llmCalls: await db.llmCall.count(where),
   };
 }
 
@@ -130,6 +163,8 @@ const nothing = {
   pins: 0,
   feedbackEvents: 0,
   dailySummaries: 0,
+  calendarEvents: 0,
+  llmCalls: 0,
 };
 
 function fakeBoss(queued: Record<string, string[]> = {}) {
@@ -282,6 +317,8 @@ describe("delete-user-data (D1)", () => {
       customBoards: 1,
       dailySummaries: 1,
       feedbackEvents: 1,
+      calendarEvents: 1,
+      llmCalls: 2,
     });
   });
 });
