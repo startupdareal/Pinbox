@@ -213,6 +213,13 @@ export const llmErrorMessage: Record<LlmErrorKind, string> = {
   UNKNOWN: "Algo deu errado ao falar com o provedor. Tente de novo.",
 };
 
+/** The call ran out of time: the server may be up but slow, e.g. a local model loading. */
+export const llmTimeoutMessage =
+  "O servidor demorou demais para responder. Um modelo local grande pode levar mais de um minuto para carregar: tente de novo em instantes.";
+
+/** Under "Testando a conexão…" for local providers, whose first answer can be slow. */
+export const llmLocalWaitHint = "Modelos locais podem levar mais de um minuto na primeira vez.";
+
 /** Why a server address was refused before any request (URL guard, task 3.5). */
 export const llmAddressMessage = {
   INVALID_URL: "Esse endereço não é válido. Use um endereço que comece com http:// ou https://.",

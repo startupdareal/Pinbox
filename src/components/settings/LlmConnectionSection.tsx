@@ -3,9 +3,22 @@
 // "Conexão com IA (LLM)" section of Settings (PRD §4.9, req. 56–61; task 3.7).
 // Copy and layout follow the design's Settings screen.
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type FormEvent,
+} from "react";
 import type { LlmConnectionStatus, LlmProvider } from "@/generated/prisma/enums";
-import { llmFeatures, llmFeatureState, llmProviderLabel, llmStatusLabel } from "@/lib/copy";
+import {
+  llmFeatures,
+  llmFeatureState,
+  llmLocalWaitHint,
+  llmProviderLabel,
+  llmStatusLabel,
+} from "@/lib/copy";
 import type { ConnectionField, ConnectionResult } from "@/server/llm/connection";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
@@ -77,7 +90,17 @@ const statusTone: Record<LlmConnectionStatus | "testing", TagTone> = {
 
 type Message = { tone: "ok" | "error"; text: string };
 
-function messageFor(result: ConnectionResult, action: "test" | "save"): Message {
+/** "Local (Ollama) · qwen3.8": the connection that stays in use after a failed save. */
+export function savedConnectionLabel(saved: SavedConnection): string {
+  const name = saved.provider === "AZURE_OPENAI" ? saved.deployment : saved.model;
+  return name ? `${llmProviderLabel[saved.provider]} · ${name}` : llmProviderLabel[saved.provider];
+}
+
+function messageFor(
+  result: ConnectionResult,
+  action: "test" | "save",
+  saved: SavedConnection | null,
+): Message {
   if (result.ok) {
     return {
       tone: "ok",
@@ -90,8 +113,25 @@ function messageFor(result: ConnectionResult, action: "test" | "save"): Message 
   if ("fieldErrors" in result) return { tone: "error", text: "Confira os campos destacados." };
   return {
     tone: "error",
-    text: action === "save" ? `${result.message} A conexão não foi salva.` : result.message,
+    text:
+      action !== "save"
+        ? result.message
+        : saved
+          ? // Without this the "Conectado" tag and the edited fields read as if it saved.
+            `${result.message} A conexão não foi salva: continua valendo a anterior (${savedConnectionLabel(saved)}).`
+          : `${result.message} A conexão não foi salva.`,
   };
+}
+
+const noSubscribe = () => () => {};
+
+/** False in the server HTML and until hydration, true once React handles events. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
 }
 
 export function LlmConnectionSection({
@@ -105,6 +145,8 @@ export function LlmConnectionSection({
 }) {
   const headingId = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  // Before hydration a click would submit the form natively, so the buttons wait for it.
+  const hydrated = useHydrated();
   const [provider, setProvider] = useState<LlmProvider>(saved?.provider ?? "ANTHROPIC");
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<Message | null>(
@@ -116,6 +158,8 @@ export function LlmConnectionSection({
 
   const form = providerForms[provider];
   const sameProvider = saved?.provider === provider;
+  // Same set as LOCAL_PROVIDERS on the server: slow first answers, longer time limits.
+  const localModel = provider === "OLLAMA" || provider === "OPENAI_COMPATIBLE";
   const status: LlmConnectionStatus | "testing" = pending
     ? "testing"
     : (saved?.status ?? "NOT_CONFIGURED");
@@ -134,7 +178,7 @@ export function LlmConnectionSection({
     startTransition(async () => {
       const result = await (action === "save" ? saveAction : testAction)(data);
       setErrors(!result.ok && "fieldErrors" in result ? result.fieldErrors : {});
-      setMessage(messageFor(result, action));
+      setMessage(messageFor(result, action, saved));
       // A saved key never comes back to the browser: clear the field after saving.
       if (result.ok && action === "save") {
         const key = element.elements.namedItem("apiKey");
@@ -171,7 +215,14 @@ export function LlmConnectionSection({
       </div>
 
       <div className="flex flex-col gap-6 rounded-m bg-gray-300 p-6">
-        <form ref={formRef} onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
+        <form
+          ref={formRef}
+          onSubmit={onSubmit}
+          // Never GET: a native submit would put the API key in the URL and the history.
+          method="post"
+          noValidate
+          className="flex flex-col gap-6"
+        >
           <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-6">
             <Select
               label="Provedor"
@@ -238,14 +289,16 @@ export function LlmConnectionSection({
           />
 
           <div className="flex flex-wrap items-center gap-4">
-            <Button variant="secondary" disabled={pending} onClick={() => run("test")}>
+            <Button variant="secondary" disabled={pending || !hydrated} onClick={() => run("test")}>
               Testar conexão
             </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
+            <Button type="submit" variant="primary" disabled={pending || !hydrated}>
               Salvar conexão
             </Button>
             <p aria-live="polite" className="text-body-s font-medium">
-              {pending ? "Testando a conexão…" : message?.text}
+              {pending
+                ? `Testando a conexão…${localModel ? ` ${llmLocalWaitHint}` : ""}`
+                : message?.text}
             </p>
           </div>
         </form>

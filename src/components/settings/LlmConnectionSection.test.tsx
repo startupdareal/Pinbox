@@ -121,6 +121,52 @@ describe("LlmConnectionSection", () => {
     );
   });
 
+  it("after a failed save, names the saved connection that stays in use", async () => {
+    // The "Conectado" tag and the edited fields otherwise read as if it saved.
+    const { section, user } = setup(
+      { ...connected, provider: "OLLAMA", model: "llama3.1", apiKeyLast4: null },
+      { save: { ok: false, kind: "UNREACHABLE", message: "O servidor demorou demais." } },
+    );
+    await user.clear(within(section).getByLabelText("Modelo"));
+    await user.type(within(section).getByLabelText("Modelo"), "qwen3.8");
+    await user.click(within(section).getByRole("button", { name: "Salvar conexão" }));
+    await waitFor(() =>
+      expect(
+        within(section).getByText(
+          "O servidor demorou demais. A conexão não foi salva: continua valendo a anterior (Local (Ollama) · llama3.1).",
+        ),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it.each([
+    ["OLLAMA", true],
+    ["OPENAI_COMPATIBLE", true],
+    ["ANTHROPIC", false],
+  ] as const)(
+    "while testing %s, warns that a local model can be slow: %s",
+    async (provider, warns) => {
+      let finish!: (r: ConnectionResult) => void;
+      const testAction = vi.fn<ConnectionAction>(
+        () => new Promise<ConnectionResult>((resolve) => (finish = resolve)),
+      );
+      render(<LlmConnectionSection saved={null} testAction={testAction} saveAction={vi.fn()} />);
+      const user = userEvent.setup();
+      await user.selectOptions(screen.getByRole("combobox", { name: "Provedor" }), provider);
+      await user.click(screen.getByRole("button", { name: "Testar conexão" }));
+      const hint = screen.queryByText(/Modelos locais podem levar mais de um minuto/);
+      expect(hint !== null).toBe(warns);
+      // Settle it: a pending async transition would hold later tests' transitions too.
+      finish({ ok: true, model: "m" });
+      await waitFor(() => expect(screen.queryByText(/Testando a conexão/)).toBeNull());
+    },
+  );
+
+  it("never submits by GET, so a typed key can't reach the URL", () => {
+    const { section } = setup();
+    expect(section.querySelector("form")).toHaveAttribute("method", "post");
+  });
+
   it("puts field errors on their fields", async () => {
     const { section, user } = setup(null, {
       test: { ok: false, fieldErrors: { model: "Informe o nome do modelo." } },

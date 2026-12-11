@@ -207,8 +207,13 @@ export function createOpenAiCompatibleAdapter(
           `The ${provider} address is not allowed (${error.reason}).`,
         );
       }
-      // Network failure, refused redirect, timeout or abort.
-      throw new LlmError("UNREACHABLE", `Could not reach the ${provider} server.`);
+      // Network failure, refused redirect, timeout or abort. The cause's code (e.g.
+      // ECONNREFUSED, UND_ERR_HEADERS_TIMEOUT) goes in the message: it's safe to log.
+      const code = networkErrorCode(error);
+      throw new LlmError(
+        "UNREACHABLE",
+        `Could not reach the ${provider} server${code ? ` (${code})` : ""}.`,
+      );
     }
   }
 
@@ -253,4 +258,14 @@ export function createOpenAiCompatibleAdapter(
       };
     },
   };
+}
+
+/** The low-level code of a fetch failure, from the error or its cause; never a message. */
+export function networkErrorCode(error: unknown): string | undefined {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code)) return code;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
 }

@@ -11,11 +11,23 @@
 
 import { z } from "zod";
 import { log as rootLog, type Logger } from "../log";
+import type { LlmProvider } from "@/generated/prisma/enums";
 import { LlmError } from "./errors";
 import { adapters as defaultAdapters } from "./registry";
 import type { AdapterRequest, LlmAdapters, LlmConnectionConfig } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+/**
+ * Models on the user's own machine or server: a large one can take over a minute just to
+ * load (a 27B Ollama model took 57 s cold), so they get far longer than hosted APIs.
+ */
+export const LOCAL_PROVIDERS: ReadonlySet<LlmProvider> = new Set(["OLLAMA", "OPENAI_COMPATIBLE"]);
+const LOCAL_TIMEOUT_MS = 300_000;
+
+/** How long one call may take when the caller doesn't say. */
+export function defaultTimeoutMs(provider: LlmProvider): number {
+  return LOCAL_PROVIDERS.has(provider) ? LOCAL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+}
 const MAX_ATTEMPTS = 2;
 
 export type GenerateJsonInput<T> = {
@@ -95,9 +107,10 @@ export async function generateJson<T>(
 
   const jsonSchema = z.toJSONSchema(schema) as Record<string, unknown>;
   const signal = AbortSignal.any(
-    [AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS), input.signal].filter(
-      (s): s is AbortSignal => s !== undefined,
-    ),
+    [
+      AbortSignal.timeout(input.timeoutMs ?? defaultTimeoutMs(connection.provider)),
+      input.signal,
+    ].filter((s): s is AbortSignal => s !== undefined),
   );
   const usage = { inputTokens: 0, outputTokens: 0 };
   const context = { provider: connection.provider, schema: schemaName };
@@ -119,16 +132,16 @@ export async function generateJson<T>(
     try {
       result = await adapter.generate(connection, request);
     } catch (error) {
-      const llmError =
-        error instanceof LlmError
+      // Out of time (or cancelled) wins over however the adapter labelled it: adapters
+      // see an abort as a failed fetch and would call it unreachable.
+      const llmError = signal.aborted
+        ? new LlmError("UNREACHABLE", "The LLM call timed out or was cancelled.", {
+            timedOut: true,
+          })
+        : error instanceof LlmError
           ? error
-          : // Adapters should map their errors; anything else is a bug or an abort.
-            new LlmError(
-              signal.aborted ? "UNREACHABLE" : "UNKNOWN",
-              signal.aborted
-                ? "The LLM call timed out or was cancelled."
-                : "Unexpected adapter error.",
-            );
+          : // Adapters should map their errors; anything else is a bug.
+            new LlmError("UNKNOWN", "Unexpected adapter error.");
       deps.log.warn("llm call failed", { ...context, attempt, kind: llmError.kind, err: error });
       throw llmError;
     }

@@ -17,6 +17,8 @@ export class LlmError extends Error {
        * connection test, whose prompt is fixed, writes it out.
        */
       providerReason?: string;
+      /** The call ran out of time (or was cancelled), as opposed to a refused connection. */
+      timedOut?: boolean;
     } = {},
   ) {
     super(message);

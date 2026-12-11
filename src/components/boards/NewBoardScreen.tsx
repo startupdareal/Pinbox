@@ -67,7 +67,7 @@ export function NewBoardScreen({ onBuild }: NewBoardScreenProps) {
           {newBoardCopy.help}
         </p>
       </div>
-      <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
+      <form onSubmit={submit} method="post" className="flex flex-col gap-6" noValidate>
         <div className="flex flex-col gap-2">
           <textarea
             aria-labelledby={ids.heading}

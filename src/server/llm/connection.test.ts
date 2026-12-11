@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { llmAddressMessage, llmErrorMessage, llmFieldMessage } from "@/lib/copy";
+import { llmAddressMessage, llmErrorMessage, llmFieldMessage, llmTimeoutMessage } from "@/lib/copy";
 import { createSecretBox } from "../crypto/encryption";
 import { createStaticKeyProvider } from "../crypto/key-provider";
 import { createLogger } from "../log";
@@ -108,6 +108,15 @@ describe("testConnection", () => {
       ok: false,
       kind,
       message: llmErrorMessage[kind],
+    });
+  });
+
+  it("says a timed-out test was too slow, not unreachable", async () => {
+    const { d } = deps([new LlmError("UNREACHABLE", "timeout", { timedOut: true })]);
+    expect(await testConnection(USER, anthropic, d)).toEqual({
+      ok: false,
+      kind: "UNREACHABLE",
+      message: llmTimeoutMessage,
     });
   });
 

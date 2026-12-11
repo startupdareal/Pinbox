@@ -3,7 +3,13 @@ import { z } from "zod";
 import { createLogger } from "../log";
 import { createFakeAdapter, type FakeReply } from "./adapters/fake";
 import { kindFromStatus, LlmError } from "./errors";
-import { generateJson, stripCodeFence, type GatewayDeps, type GenerateJsonInput } from "./gateway";
+import {
+  defaultTimeoutMs,
+  generateJson,
+  stripCodeFence,
+  type GatewayDeps,
+  type GenerateJsonInput,
+} from "./gateway";
 import type { LlmConnectionConfig } from "./types";
 
 const schema = z
@@ -153,7 +159,37 @@ describe("generateJson", () => {
         { connection, schema, schemaName: "x", prompt: "p", maxOutputTokens: 10, timeoutMs: 20 },
         deps,
       ),
-    ).rejects.toMatchObject({ kind: "UNREACHABLE" });
+    ).rejects.toMatchObject({ kind: "UNREACHABLE", options: { timedOut: true } });
+  });
+
+  it("marks a timeout as timed out even when the adapter calls it unreachable", async () => {
+    // Real adapters turn an aborted fetch into "Could not reach the server".
+    const adapter = {
+      generate: (_: unknown, request: { signal: AbortSignal }) =>
+        new Promise<never>((_, reject) =>
+          request.signal.addEventListener("abort", () =>
+            reject(new LlmError("UNREACHABLE", "Could not reach the server.")),
+          ),
+        ),
+    };
+    const deps: GatewayDeps = {
+      adapters: { ANTHROPIC: adapter as never },
+      log: createLogger({ sink: () => {} }),
+    };
+    await expect(
+      generateJson(
+        { connection, schema, schemaName: "x", prompt: "p", maxOutputTokens: 10, timeoutMs: 20 },
+        deps,
+      ),
+    ).rejects.toMatchObject({ kind: "UNREACHABLE", options: { timedOut: true } });
+  });
+
+  it("gives local models five minutes and hosted APIs one, by default", () => {
+    // A 27B Ollama model took 57 s just to load and answer.
+    expect(defaultTimeoutMs("OLLAMA")).toBe(300_000);
+    expect(defaultTimeoutMs("OPENAI_COMPATIBLE")).toBe(300_000);
+    expect(defaultTimeoutMs("ANTHROPIC")).toBe(60_000);
+    expect(defaultTimeoutMs("AZURE_OPENAI")).toBe(60_000);
   });
 
   it("fails clearly for a provider with no adapter", async () => {

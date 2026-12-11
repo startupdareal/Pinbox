@@ -15,12 +15,12 @@ import { getEnv } from "@/env";
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { LlmConnectionStatus, LlmErrorKind, LlmProvider } from "@/generated/prisma/enums";
 import { LlmProvider as Providers } from "@/generated/prisma/enums";
-import { llmAddressMessage, llmErrorMessage, llmFieldMessage } from "@/lib/copy";
+import { llmAddressMessage, llmErrorMessage, llmFieldMessage, llmTimeoutMessage } from "@/lib/copy";
 import { DecryptionError, secrets, type SecretBox } from "../crypto/encryption";
 import { getDb } from "../db";
 import { log as rootLog, type Logger } from "../log";
 import { LlmError } from "./errors";
-import { generateJson } from "./gateway";
+import { generateJson, LOCAL_PROVIDERS } from "./gateway";
 import type { LlmConnectionConfig } from "./types";
 import { assertAllowedUrl, BlockedAddressError } from "./url-guard";
 
@@ -178,15 +178,22 @@ async function runTest(
       system: "You are a connection test. Follow the instruction exactly.",
       prompt: 'Reply with exactly this JSON object: {"ok": true}',
       maxOutputTokens: 50,
-      timeoutMs: 30_000,
+      // Long enough for a local model to load on first use (see LOCAL_PROVIDERS).
+      timeoutMs: LOCAL_PROVIDERS.has(config.provider) ? 180_000 : 30_000,
     });
     return { ok: true, model: result.model };
   } catch (error) {
     const kind = error instanceof LlmError ? error.kind : "UNKNOWN";
     // The test prompt is fixed, so the provider's reason can't echo anyone's email.
     const reason = error instanceof LlmError ? error.options.providerReason : undefined;
-    deps.log.warn("llm connection test failed", { provider: config.provider, kind, reason });
-    return { ok: false, kind, message: llmErrorMessage[kind] };
+    const timedOut = error instanceof LlmError && error.options.timedOut === true;
+    deps.log.warn("llm connection test failed", {
+      provider: config.provider,
+      kind,
+      reason,
+      timedOut,
+    });
+    return { ok: false, kind, message: timedOut ? llmTimeoutMessage : llmErrorMessage[kind] };
   }
 }
 

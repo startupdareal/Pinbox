@@ -8,6 +8,7 @@ import {
   COMPAT_THINKING_HEADROOM_TOKENS,
   createOpenAiCompatibleAdapter,
   endpointFor,
+  networkErrorCode,
 } from "./openai-compatible";
 
 const jsonSchema = {
@@ -278,6 +279,26 @@ describe("errors", () => {
     await expect(
       createOpenAiCompatibleAdapter("OLLAMA", { fetch: failing }).generate(ollama, request()),
     ).rejects.toMatchObject({ kind: "UNREACHABLE" });
+  });
+
+  it("names the network error's code in the log message, and nothing else", async () => {
+    const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:11434"), {
+      code: "ECONNREFUSED",
+    });
+    const failing = vi.fn<typeof globalThis.fetch>(async () => {
+      throw new TypeError("fetch failed", { cause: refused });
+    });
+    await expect(
+      createOpenAiCompatibleAdapter("OLLAMA", { fetch: failing }).generate(ollama, request()),
+    ).rejects.toMatchObject({ message: "Could not reach the OLLAMA server (ECONNREFUSED)." });
+  });
+
+  it("reads only well-formed codes from an error chain", () => {
+    expect(networkErrorCode({ cause: { cause: { code: "UND_ERR_SOCKET" } } })).toBe(
+      "UND_ERR_SOCKET",
+    );
+    expect(networkErrorCode({ code: "some text that could echo a prompt" })).toBeUndefined();
+    expect(networkErrorCode(new Error("x"))).toBeUndefined();
   });
 
   it.each([
