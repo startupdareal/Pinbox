@@ -197,6 +197,24 @@ describe("process-thread (PRD req. 15–21)", () => {
     });
   });
 
+  it("stores the conversation's length before any cut, and the card's (PRD 0002 req. 28)", async () => {
+    await connectLlm();
+    // A second, very long message: the per-message cap (D19) cuts what the LLM sees.
+    const long = "Uma frase do contrato. ".repeat(1000);
+    const thread = fullThread([
+      gmailMessage("m1", { date: "2026-12-08T13:00:00Z" }),
+      gmailMessage("m2", { date: "2026-12-09T13:00:00Z", text: long }),
+    ]);
+    const threadId = await syncedThread(thread);
+    const { deps: d, adapter } = deps({ thread });
+    await runProcessThread(userId, threadId, d);
+    const note = await noteOf(threadId);
+    expect(note!.threadChars).toBe(BODY.length + long.trim().length);
+    expect(adapter.calls[0].request.prompt.length).toBeLessThan(note!.threadChars);
+    const a = answer();
+    expect(note!.cardChars).toBe(a.title.length + a.summary.length);
+  });
+
   it("never stores or logs a body", async () => {
     await connectLlm();
     const threadId = await syncedThread();
@@ -305,6 +323,9 @@ describe("process-thread (PRD req. 15–21)", () => {
       output: null,
       promptVersion: "classify-thread.v1",
       status: "OPEN",
+      // No reading saved (PRD 0002 req. 34); the card is the subject and the summary.
+      threadChars: 0,
+      cardChars: "Reunião de sexta".length + "Não foi possível resumir".length,
     });
     expect(await threadOf(threadId)).toMatchObject({
       analysisState: "FAILED",

@@ -47,6 +47,7 @@ function msg(
     isFromUser,
     attachmentNames: [],
     text,
+    fullChars: text.length,
     ...extra,
   };
 }

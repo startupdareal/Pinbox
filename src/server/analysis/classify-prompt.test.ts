@@ -24,6 +24,7 @@ const message = (over: Partial<CleanMessage> = {}): CleanMessage => ({
   isFromUser: false,
   attachmentNames: [],
   text: "Oi! Você confirma a reunião de sexta?",
+  fullChars: 100,
   ...over,
 });
 

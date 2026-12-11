@@ -1,3 +1,4 @@
+import { charCount } from "../notes/chars";
 import { compile } from "html-to-text";
 import type { Address, MessageBody, ParsedMessage } from "./parse";
 
@@ -206,9 +207,15 @@ export type CleanMessage = {
   isFromUser: boolean;
   attachmentNames: string[];
   text: string;
+  /**
+   * Characters of the cleaned text before any token cap (D19): what the user would have
+   * read. Feeds Note.threadChars, the time-saved estimate (PRD 0002 req. 28).
+   */
+  fullChars: number;
 };
 
 export function cleanMessage(message: ParsedMessage): CleanMessage {
+  const full = cleanBody(message.body);
   return {
     gmailMessageId: message.gmailMessageId,
     sentAt: message.sentAt,
@@ -217,7 +224,8 @@ export function cleanMessage(message: ParsedMessage): CleanMessage {
     cc: message.cc,
     isFromUser: message.isFromUser,
     attachmentNames: message.attachmentNames,
-    text: truncateToTokens(cleanBody(message.body), MESSAGE_TOKEN_CAP),
+    text: truncateToTokens(full, MESSAGE_TOKEN_CAP),
+    fullChars: charCount(full),
   };
 }
 

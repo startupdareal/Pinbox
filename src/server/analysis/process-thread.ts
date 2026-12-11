@@ -1,3 +1,4 @@
+import { cardChars } from "../notes/chars";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { applyLlmCompanies } from "../contacts/extract";
 import { analysisCutoff, savedReadWindowDays } from "./window";
@@ -163,6 +164,8 @@ export async function runProcessThread(
 
   // 2–3. Ask the LLM.
   const messages = visibleMessages(full, account.email).map(cleanMessage);
+  // The whole cleaned conversation, before the budget cuts it (PRD 0002 req. 28).
+  const threadChars = messages.reduce((sum, message) => sum + message.fullChars, 0);
   const prompt = buildClassifyPrompt({
     subject: meta.subject,
     messages,
@@ -203,6 +206,8 @@ export async function runProcessThread(
       llmModel: result.model,
       sortAt: meta.lastMessageAt,
     });
+    content.threadChars = threadChars;
+    content.cardChars = cardChars(content);
     analysisState = "DONE";
   } catch (error) {
     if (error instanceof LlmNotConnectedError) {
@@ -233,7 +238,10 @@ export async function runProcessThread(
       llmProvider: null,
       llmModel: null,
       sortAt: meta.lastMessageAt,
+      // A failed analysis saved no reading (PRD 0002 req. 34).
+      threadChars: 0,
     };
+    content.cardChars = cardChars(content);
     analysisState = "FAILED";
   }
 

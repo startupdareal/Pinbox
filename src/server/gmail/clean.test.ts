@@ -187,6 +187,7 @@ describe("truncation and budget", () => {
     isFromUser,
     attachmentNames: i === 3 ? ["contrato.pdf"] : [],
     text,
+    fullChars: text.length,
   });
 
   it("cuts long text at a word boundary and marks the cut", () => {
@@ -203,6 +204,8 @@ describe("truncation and budget", () => {
     const huge = cleanMessage({ ...parsed, body: { format: "plain", text: "a ".repeat(50_000) } });
     expect(estimateTokens(huge.text)).toBeLessThanOrEqual(MESSAGE_TOKEN_CAP + 2);
     expect(huge.text.endsWith("[…]")).toBe(true);
+    // The length the user would have read is the cleaned text before the cap.
+    expect(huge.fullChars).toBe("a ".repeat(50_000).trim().length);
   });
 
   it("renders headers, the user marker and attachments", () => {

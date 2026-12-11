@@ -4,6 +4,8 @@
 // function that shows a moment in time takes the user's IANA time zone (Settings.timeZone)
 // and, for relative times, an explicit `now`.
 
+import { localDay } from "./local-day";
+
 const LOCALE = "pt-BR";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -12,16 +14,7 @@ function capitalize(text: string): string {
   return text.charAt(0).toLocaleUpperCase(LOCALE) + text.slice(1);
 }
 
-/** "2026-12-09": the calendar day of `date` in `timeZone`. */
-function calendarDay(date: Date, timeZone: string): string {
-  // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone,
-  }).format(date);
-}
+const calendarDay = localDay;
 
 /** Whole calendar days from `date` to `now` in `timeZone` (0 = same day, 1 = yesterday). */
 export function calendarDaysBetween(date: Date, now: Date, timeZone: string): number {
