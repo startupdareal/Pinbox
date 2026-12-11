@@ -182,6 +182,8 @@ export async function runProcessThread(
     const result = await deps.generate(userId, {
       schema: threadAnalysisSchema,
       schemaName: "thread_analysis",
+      purpose: "CLASSIFY",
+      threadId,
       system: prompt.system,
       prompt: prompt.prompt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,

@@ -126,6 +126,7 @@ async function nameBoard(
     const answer = await deps.generate(userId, {
       schema: boardNameSchema,
       schemaName: "board_name",
+      purpose: "BOARD_NAME",
       system: prompt.system,
       prompt: prompt.prompt,
       maxOutputTokens: MAX_NAME_TOKENS,

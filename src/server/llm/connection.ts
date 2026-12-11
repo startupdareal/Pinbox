@@ -154,6 +154,7 @@ async function storedKey(deps: ConnectionDeps, userId: string, provider: LlmProv
 }
 
 async function runTest(
+  userId: string,
   config: LlmConnectionConfig,
   deps: ConnectionDeps,
 ): Promise<ConnectionResult> {
@@ -180,6 +181,7 @@ async function runTest(
       maxOutputTokens: 50,
       // Long enough for a local model to load on first use (see LOCAL_PROVIDERS).
       timeoutMs: LOCAL_PROVIDERS.has(config.provider) ? 180_000 : 30_000,
+      record: { userId, purpose: "TEST" },
     });
     return { ok: true, model: result.model };
   } catch (error) {
@@ -209,7 +211,7 @@ export async function testConnection(
   const apiKey = input.apiKey ?? (await storedKey(deps, userId, input.provider));
   const errors = fieldErrors(input, apiKey !== undefined);
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
-  return runTest(toConfig(input, apiKey), deps);
+  return runTest(userId, toConfig(input, apiKey), deps);
 }
 
 /** Tests, then saves only if the test passed ("Salvar conexão"). */
@@ -226,7 +228,7 @@ export async function saveConnection(
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
 
   const config = toConfig(input, apiKey);
-  const result = await runTest(config, deps);
+  const result = await runTest(userId, config, deps);
   if (!result.ok) return result; // nothing saved
 
   const keyFields = apiKey

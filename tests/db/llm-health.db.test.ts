@@ -7,6 +7,7 @@ import { createLogger } from "@/server/log";
 import { createFakeAdapter, type FakeReply } from "@/server/llm/adapters/fake";
 import { getConnectionView, saveConnection } from "@/server/llm/connection";
 import { LlmError } from "@/server/llm/errors";
+import { llmCallRecorder } from "@/server/llm/call-log";
 import { generateJson } from "@/server/llm/gateway";
 import { generateForUser, LlmNotConnectedError, type UserLlmDeps } from "@/server/llm/user-llm";
 import { createTestDb, resetTestDb } from "./test-db";
@@ -29,7 +30,11 @@ function gateway(replies: FakeReply[]) {
   return {
     adapter,
     generate: ((input) =>
-      generateJson(input, { adapters: { ANTHROPIC: adapter }, log })) as typeof generateJson,
+      generateJson(input, {
+        adapters: { ANTHROPIC: adapter },
+        log,
+        recordCall: llmCallRecorder(db),
+      })) as typeof generateJson,
     log,
   };
 }
@@ -60,9 +65,58 @@ const call = (userId: string, d: UserLlmDeps) =>
       schemaName: "thread_analysis",
       prompt: "E-mail: Oi Ana",
       maxOutputTokens: 100,
+      purpose: "CLASSIFY",
     },
     d,
   );
+
+describe("LlmCall rows (PRD 0002 req. 55; task 2.2)", () => {
+  const rows = (userId: string) =>
+    db.llmCall.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+      select: { purpose: true, threadId: true, provider: true, model: true, ok: true },
+    });
+
+  it("records the connection test as TEST, and a job's call with its purpose", async () => {
+    const userId = await connectedUser();
+    expect(await rows(userId)).toEqual([
+      { purpose: "TEST", threadId: null, provider: "ANTHROPIC", model: "fake-model", ok: true },
+    ]);
+    await call(userId, deps([JSON.stringify({ title: "Renovação" })]));
+    expect((await rows(userId)).map((row) => row.purpose)).toEqual(["TEST", "CLASSIFY"]);
+  });
+
+  it("ties a call to its thread, and keeps the row if the thread goes", async () => {
+    const userId = await connectedUser();
+    const at = new Date("2026-12-10T08:00:00Z");
+    const thread = await db.thread.create({
+      data: {
+        userId,
+        gmailThreadId: "g1",
+        subject: "S",
+        messageCount: 1,
+        firstMessageAt: at,
+        lastMessageAt: at,
+      },
+    });
+    await generateForUser(
+      userId,
+      {
+        schema: z.object({ title: z.string() }),
+        schemaName: "thread_analysis",
+        prompt: "E-mail: Oi Ana",
+        maxOutputTokens: 100,
+        purpose: "CLASSIFY",
+        threadId: thread.id,
+      },
+      deps([JSON.stringify({ title: "Renovação" })]),
+    );
+    expect((await rows(userId)).at(-1)).toMatchObject({ threadId: thread.id });
+    await db.thread.delete({ where: { id: thread.id } });
+    expect(await db.llmCall.count({ where: { userId } })).toBe(2);
+  });
+});
 
 describe("generateForUser", () => {
   it("calls the LLM with the user's saved, decrypted connection", async () => {

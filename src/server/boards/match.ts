@@ -142,6 +142,7 @@ export async function matchThreads(
       const answer = await deps.generate(userId, {
         schema: relevanceSchema,
         schemaName: "board_relevance",
+        purpose: "BOARD_RELEVANCE",
         system: prompt.system,
         prompt: prompt.prompt,
         maxOutputTokens: MAX_OUTPUT_TOKENS,

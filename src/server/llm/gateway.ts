@@ -8,9 +8,19 @@
 //   with backoff, and the connection-health code decides what the user sees.
 // - Logs name the provider, model, schema, attempts and token counts. Never prompts,
 //   answers or keys.
+// - With a `record` context, each provider request also becomes an LlmCall row: tokens,
+//   latency and whether it worked (PRD 0002 req. 55, D44). A failed write never fails the
+//   call.
 
 import { z } from "zod";
+import { getDb } from "../db";
 import { log as rootLog, type Logger } from "../log";
+import {
+  estimateTokens,
+  llmCallRecorder,
+  type LlmCallContext,
+  type RecordLlmCall,
+} from "./call-log";
 import type { LlmProvider } from "@/generated/prisma/enums";
 import { LlmError } from "./errors";
 import { adapters as defaultAdapters } from "./registry";
@@ -43,6 +53,8 @@ export type GenerateJsonInput<T> = {
   temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Record each provider request as an LlmCall row for this user (PRD 0002 req. 55). */
+  record?: LlmCallContext;
 };
 
 export type GenerateJsonResult<T> = {
@@ -52,11 +64,17 @@ export type GenerateJsonResult<T> = {
   usage: { inputTokens: number; outputTokens: number };
 };
 
-export type GatewayDeps = { adapters: LlmAdapters; log: Logger };
+export type GatewayDeps = {
+  adapters: LlmAdapters;
+  log: Logger;
+  /** Where LlmCall rows go: the app database by default. Without it, nothing is recorded. */
+  recordCall?: RecordLlmCall;
+};
 
 const defaultDeps = (): GatewayDeps => ({
   adapters: defaultAdapters,
   log: rootLog.child({ module: "llm" }),
+  recordCall: (row) => llmCallRecorder(getDb())(row),
 });
 
 /** Removes a ```json … ``` fence, which some models add despite instructions. */
@@ -114,6 +132,21 @@ export async function generateJson<T>(
   );
   const usage = { inputTokens: 0, outputTokens: 0 };
   const context = { provider: connection.provider, schema: schemaName };
+  const record = async (row: {
+    model: string;
+    tokensIn: number;
+    tokensOut: number;
+    latencyMs: number;
+    ok: boolean;
+  }) => {
+    if (!input.record || !deps.recordCall) return;
+    try {
+      await deps.recordCall({ ...input.record, provider: connection.provider, ...row });
+    } catch (error) {
+      deps.log.warn("llm call not recorded", { ...context, err: error });
+    }
+  };
+  const requestedModel = connection.model ?? connection.deployment ?? connection.provider;
   let prompt = input.prompt;
   let problem = "";
 
@@ -132,6 +165,14 @@ export async function generateJson<T>(
     try {
       result = await adapter.generate(connection, request);
     } catch (error) {
+      // Nothing came back, so no tokens are known (D44).
+      await record({
+        model: requestedModel,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: Date.now() - started,
+        ok: false,
+      });
       // Out of time (or cancelled) wins over however the adapter labelled it: adapters
       // see an abort as a failed fetch and would call it unreachable.
       const llmError = signal.aborted
@@ -149,12 +190,22 @@ export async function generateJson<T>(
     usage.inputTokens += result.usage?.inputTokens ?? 0;
     usage.outputTokens += result.usage?.outputTokens ?? 0;
     const parsed = parseAnswer(result.text, schema);
+    const latencyMs = Date.now() - started;
+    await record({
+      model: result.model,
+      // The provider's counts, or characters ÷ 3 (D19) when it gives none.
+      tokensIn:
+        result.usage?.inputTokens ?? estimateTokens((input.system?.length ?? 0) + prompt.length),
+      tokensOut: result.usage?.outputTokens ?? estimateTokens(result.text.length),
+      latencyMs,
+      ok: parsed.ok,
+    });
     deps.log.info("llm call", {
       ...context,
       model: result.model,
       attempt,
       valid: parsed.ok,
-      ms: Date.now() - started,
+      ms: latencyMs,
       inputTokens: result.usage?.inputTokens,
       outputTokens: result.usage?.outputTokens,
     });
