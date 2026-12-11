@@ -81,14 +81,19 @@ describe("renderPrompt", () => {
 describe("loadPrompt", () => {
   it("reads the version in use and names it", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "prompts-"));
-    writeFileSync(path.join(dir, "classify-thread.v1.md"), "## System\nA\n## User\nB");
-    expect(loadPrompt("classify-thread", dir)).toMatchObject({ id: "classify-thread.v1" });
+    writeFileSync(path.join(dir, "classify-thread.v2.md"), "## System\nA\n## User\nB");
+    expect(loadPrompt("classify-thread", dir)).toMatchObject({ id: "classify-thread.v2" });
+  });
+
+  it("still loads an older version on request (PRD 0002 Tech. §7)", () => {
+    expect(loadPrompt("classify-thread", undefined, 1).id).toBe("classify-thread.v1");
+    expect(loadPrompt("classify-thread").id).toBe("classify-thread.v2");
   });
 
   it("says which file is missing", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "prompts-"));
     expect(() => loadPrompt("classify-thread", dir)).toThrow(
-      /classify-thread\.v1: prompt file not found/,
+      /classify-thread\.v2: prompt file not found/,
     );
   });
 });

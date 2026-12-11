@@ -1,5 +1,6 @@
 import { cardChars } from "../notes/chars";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { syncThreadEvents, threadEventDrafts, type EventDraft } from "../calendar/events";
 import { applyLlmCompanies } from "../contacts/extract";
 import { analysisCutoff, savedReadWindowDays } from "./window";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
@@ -31,6 +32,9 @@ import {
 //      invalid answer once; two invalid answers give the gray fallback note (req. 19).
 //   4. Place the note with the Settings switches and the user's feedback (D13), and save
 //      it with the prompt version, provider and model.
+//   5. Save the thread's Agenda events (PRD 0002 req. 41–44): the extracted ones and the
+//      due-date deadline, none for a skipped thread (D48). A failed analysis leaves the
+//      thread's events as they were.
 //
 // Without a working LLM the thread stays PENDING and nothing is retried here: 5.4 queues
 // pending threads when a connection is saved or recovers. Temporary LLM or Gmail failures
@@ -182,6 +186,7 @@ export async function runProcessThread(
   let content: NoteContent;
   let analysisState: "DONE" | "FAILED";
   let companies: { email: string; company: string }[] = [];
+  let events: EventDraft[] | null = null;
   let placement;
   try {
     const result = await deps.generate(userId, {
@@ -208,6 +213,13 @@ export async function runProcessThread(
     });
     content.threadChars = threadChars;
     content.cardChars = cardChars(content);
+    const title = analysis.title;
+    events = threadEventDrafts({
+      skipped: llm.category === "SKIPPED",
+      events: analysis.events,
+      note: { title, dueDate: dateOnly(analysis.due_date) },
+      timeZone: settings?.timeZone ?? "America/Sao_Paulo",
+    });
     analysisState = "DONE";
   } catch (error) {
     if (error instanceof LlmNotConnectedError) {
@@ -253,7 +265,7 @@ export async function runProcessThread(
       status: status.status,
       ...(status.reopened ? { statusChangedAt: now } : {}),
     };
-    await tx.note.upsert({
+    const note = await tx.note.upsert({
       where: { threadId },
       create: {
         userId,
@@ -264,7 +276,9 @@ export async function runProcessThread(
       },
       // The fallback clears an earlier answer: `output: null` marks it (schema).
       update: { ...content, output: content.output ?? Prisma.DbNull, ...statusFields },
+      select: { id: true },
     });
+    if (events) await syncThreadEvents(tx, { userId, threadId, noteId: note.id }, events);
     // Only if sync didn't see a newer version meanwhile: then it stays PENDING, and the
     // job already queued for that version runs next ("stately" queue).
     await tx.thread.updateMany({

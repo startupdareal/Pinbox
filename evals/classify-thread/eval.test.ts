@@ -106,6 +106,41 @@ describe("scoring", () => {
     ).toEqual({ id: "c", category: true, actionKind: false, dueDate: false });
   });
 
+  it("checks the event starts when the case lists them, in any order", () => {
+    const expected = {
+      category: "needs_reply" as const,
+      events: ["2026-12-10T10:00", "2026-12-15"],
+    };
+    const actual = (starts: string[]) => ({
+      category: "needs_reply" as const,
+      skip_reason: null,
+      action_kind: null,
+      due_date: null,
+      events: starts.map((start) => ({
+        title: "x",
+        start,
+        end: null,
+        all_day: start.length === 10,
+        location: null,
+        participants: [],
+        status: "confirmed" as const,
+        reason: "x",
+      })),
+    });
+    expect(
+      scoreCase({ id: "e", expected, actual: actual(["2026-12-15", "2026-12-10T10:00:00"]) })
+        .events,
+    ).toBe(true);
+    expect(scoreCase({ id: "e", expected, actual: actual(["2026-12-15"]) }).events).toBe(false);
+    expect(
+      scoreCase({ id: "e", expected: { category: "needs_reply", events: [] }, actual: actual([]) })
+        .events,
+    ).toBe(true);
+    const report = buildReport([{ id: "e", expected, actual: actual(["2026-12-15"]) }]);
+    expect(report.events).toEqual({ right: 0, total: 1 });
+    expect(report.misses[0].got).toBe("needs_reply (events: 2026-12-15)");
+  });
+
   it("counts a wrong category once, without scoring the details", () => {
     expect(
       scoreCase(

@@ -38,7 +38,7 @@ const MAX_OUTPUT_TOKENS = 4_000;
 
 /** A valid answer carrying the case's own label, for --dry-run. */
 export function labelAnswer(c: EvalCase): ThreadAnalysis {
-  const { category, skip_reason, action_kind, due_date } = c.expected;
+  const { category, skip_reason, action_kind, due_date, events } = c.expected;
   return {
     category,
     skip_reason: skip_reason ?? null,
@@ -51,6 +51,16 @@ export function labelAnswer(c: EvalCase): ThreadAnalysis {
     key_dates: [],
     timeline: [],
     why_flagged: ["teste"],
+    events: (events ?? []).map((start) => ({
+      title: "Compromisso de teste",
+      start,
+      end: null,
+      all_day: start.length === 10,
+      location: null,
+      participants: [],
+      status: "confirmed" as const,
+      reason: "Teste.",
+    })),
   };
 }
 

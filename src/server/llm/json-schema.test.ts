@@ -78,6 +78,12 @@ describe("relaxJsonSchema", () => {
     const objects = JSON.stringify(relaxed).match(/"type":"object"/g)!.length;
     const closed = JSON.stringify(relaxed).match(/"additionalProperties":false/g)!.length;
     expect(closed).toBe(objects);
+    // classify-thread.v2's events keep their limits in words (PRD 0002 req. 41).
+    const events = (relaxed.properties as Record<string, Record<string, unknown>>).events;
+    expect(events.description).toContain("at most 5 items");
+    const item = events.items as { properties: Record<string, { description: string }> };
+    expect(item.properties.title.description).toContain("at most 60 characters");
+    expect(item.properties.reason.description).toContain("at most 120 characters");
   });
 
   it("doesn't change the input", () => {

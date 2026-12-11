@@ -19,6 +19,12 @@ export const SUMMARY_MAX = 220;
 export const TASK_MAX = 60;
 export const SHORT_TEXT_MAX = 160;
 export const WHY_FLAGGED_MAX_ITEMS = 3;
+/** Agenda events (PRD 0002 req. 41). */
+export const EVENTS_MAX = 5;
+export const EVENT_TITLE_MAX = 60;
+export const EVENT_LOCATION_MAX = 80;
+export const EVENT_REASON_MAX = 120;
+export const EVENT_STATUSES = ["confirmed", "proposed", "awaiting_reply"] as const;
 
 export const CATEGORIES = [
   "needs_reply",
@@ -73,6 +79,51 @@ const companyItem = z
   })
   .strict();
 
+/**
+ * An appointment the thread names (PRD 0002 req. 41; classify-thread.v2). Times are the
+ * user's local time without an offset (D47): Pinbox converts them. `start` is a plain
+ * string, not a pattern, so an odd value drops that one event when it's placed
+ * (src/server/calendar/events.ts) instead of failing the whole answer.
+ */
+const eventItem = z
+  .object({
+    title: text(EVENT_TITLE_MAX).describe(
+      `What it is, at most ${EVENT_TITLE_MAX} characters, e.g. "Entrevista: etapa de system design".`,
+    ),
+    start: z
+      .string()
+      .trim()
+      .min(1)
+      .max(25)
+      .describe(
+        'Local date and time without offset, "YYYY-MM-DDTHH:MM", or the date "YYYY-MM-DD" when all_day.',
+      ),
+    end: z
+      .string()
+      .trim()
+      .min(1)
+      .max(25)
+      .nullable()
+      .describe("Same format as start, or null (a timed event then lasts 1 hour)."),
+    all_day: z.boolean().describe("true when the email gives a date but no time."),
+    location: text(EVENT_LOCATION_MAX)
+      .nullable()
+      .describe('Where, e.g. "Zoom (link no e-mail)", or null.'),
+    participants: z
+      .array(text(80))
+      .max(10)
+      .describe("Names of the people involved besides the user. [] if none."),
+    status: z
+      .enum(EVENT_STATUSES)
+      .describe(
+        "confirmed: agreed in the email. proposed: suggested, not yet agreed. awaiting_reply: someone waits for the user to accept or answer.",
+      ),
+    reason: text(EVENT_REASON_MAX).describe(
+      `Why it's an appointment, one sentence, at most ${EVENT_REASON_MAX} characters.`,
+    ),
+  })
+  .strict();
+
 export const threadAnalysisSchema = z
   .object({
     category: z
@@ -111,6 +162,13 @@ export const threadAnalysisSchema = z
       .max(20)
       .optional()
       .describe("Senders whose company is clear from the thread. Leave out or [] if none."),
+    events: z
+      .array(eventItem)
+      .max(EVENTS_MAX)
+      .optional()
+      .describe(
+        "Meetings, interviews, calls and other appointments with a concrete date in the thread. Leave out or [] if none.",
+      ),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -140,9 +198,13 @@ export const threadAnalysisSchema = z
 export type ThreadAnalysis = z.infer<typeof threadAnalysisSchema>;
 
 /** The analysis with the fields that don't belong to its category cleared. */
-export type NormalizedAnalysis = Omit<ThreadAnalysis, "companies"> & {
+export type NormalizedAnalysis = Omit<ThreadAnalysis, "companies" | "events"> & {
   companies: NonNullable<ThreadAnalysis["companies"]>;
+  /** [] for a skipped thread: its events are never created (D48). */
+  events: NonNullable<ThreadAnalysis["events"]>;
 };
+
+export type ExtractedEvent = NonNullable<ThreadAnalysis["events"]>[number];
 
 /**
  * Clears what doesn't belong to the category (a task on a reply note, a skip reason on
@@ -170,6 +232,7 @@ export function normalizeAnalysis(analysis: ThreadAnalysis): NormalizedAnalysis 
     action_kind: isAction ? analysis.action_kind : null,
     due_date: dueDate,
     companies,
+    events: analysis.category === "skipped" ? [] : (analysis.events ?? []),
   };
 }
 

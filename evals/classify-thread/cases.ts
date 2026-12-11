@@ -25,6 +25,11 @@ export type EvalCase = {
     action_kind?: (typeof ACTION_KINDS)[number];
     /** YYYY-MM-DD, when the thread states one date that matters. */
     due_date?: string;
+    /**
+     * The events' local starts (classify-thread.v2): "YYYY-MM-DDTHH:MM", or "YYYY-MM-DD"
+     * for all-day ones. [] when the thread names none concretely. Left out: not scored.
+     */
+    events?: string[];
   };
 };
 
@@ -353,5 +358,64 @@ export const cases: EvalCase[] = [
       ),
     ],
     expected: { category: "skipped", skip_reason: "promotion" },
+  },
+
+  // ─── Events (classify-thread.v2, PRD 0002 req. 41) ─────────────────────────
+  {
+    id: "event-relative-time",
+    note: "A relative weekday and time, resolved against the message date in São Paulo.",
+    subject: "Entrevista: etapa de system design",
+    messages: [
+      msg(
+        carla,
+        "2026-12-08T13:00:00Z",
+        "Oi! Podemos mover a etapa de system design para quinta às 10h, até 11h30, no Zoom (o link segue no convite)? Você ainda conduz essa etapa?",
+      ),
+    ],
+    expected: { category: "needs_reply", events: ["2026-12-10T10:00"] },
+  },
+  {
+    id: "event-all-day",
+    note: "A date without a time is an all-day event.",
+    subject: "Visita técnica confirmada",
+    messages: [
+      msg(
+        diego,
+        "2026-12-09T17:00:00Z",
+        "Tudo certo: a visita técnica ao escritório fica confirmada para o dia 15/12. O horário a equipe passa no dia.",
+      ),
+    ],
+    expected: { category: "good_to_know", events: ["2026-12-15"] },
+  },
+  {
+    id: "event-vague",
+    note: '"Semana que vem" is not a concrete date: no event.',
+    subject: "Café para conversar",
+    messages: [
+      msg(
+        bruno,
+        "2026-12-09T14:00:00Z",
+        "Vamos marcar um café semana que vem para falar do projeto novo? Me diz quais dias você prefere.",
+      ),
+    ],
+    expected: { category: "needs_reply", events: [] },
+  },
+  {
+    id: "event-rescheduled",
+    note: "A time changed in the thread: only the latest one counts.",
+    subject: "Alinhamento do orçamento",
+    messages: [
+      msg(
+        ana,
+        "2026-12-08T12:00:00Z",
+        "Marquei o alinhamento do orçamento para sexta, 11/12, às 14h.",
+      ),
+      msg(
+        ana,
+        "2026-12-09T12:00:00Z",
+        "Correção: o alinhamento de sexta passou para as 16h, mesma sala. Até lá!",
+      ),
+    ],
+    expected: { category: "good_to_know", events: ["2026-12-11T16:00"] },
   },
 ];

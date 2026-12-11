@@ -178,7 +178,7 @@ describe("process-thread (PRD req. 15–21)", () => {
       title: "Ana pede confirmação da reunião de sexta",
       dueDate: new Date("2026-12-11T00:00:00Z"),
       status: "OPEN",
-      promptVersion: "classify-thread.v1",
+      promptVersion: "classify-thread.v2",
       llmProvider: "ANTHROPIC",
       llmModel: "fake-model",
       sortAt: new Date("2026-12-09T13:00:00Z"),
@@ -321,7 +321,7 @@ describe("process-thread (PRD req. 15–21)", () => {
       title: "Reunião de sexta",
       summary: "Não foi possível resumir",
       output: null,
-      promptVersion: "classify-thread.v1",
+      promptVersion: "classify-thread.v2",
       status: "OPEN",
       // No reading saved (PRD 0002 req. 34); the card is the subject and the summary.
       threadChars: 0,
@@ -494,5 +494,167 @@ describe("process-thread (PRD req. 15–21)", () => {
     await runProcessThread(userId, threadId, d);
     expect(await noteOf(threadId)).not.toBeNull();
     expect((await threadOf(threadId)).analysisState).toBe("PENDING");
+  });
+});
+
+// ─── Agenda events (PRD 0002 req. 41–44; task 8.3) ──────────────────────────
+
+describe("process-thread: Agenda events", () => {
+  const interview = {
+    title: "Entrevista: etapa de system design",
+    start: "2026-12-10T10:00",
+    end: "2026-12-10T11:30",
+    all_day: false,
+    location: "Zoom (link no e-mail)",
+    participants: ["Ana Souza"],
+    status: "proposed" as const,
+    reason: "A Ana propôs o horário e perguntou se você confirma.",
+  };
+  const lunch = {
+    ...interview,
+    title: "Almoço com a equipe",
+    start: "2026-12-11T12:00",
+    end: null,
+  };
+  const eventsOf = (threadId: string) =>
+    db.calendarEvent.findMany({ where: { threadId }, orderBy: { start: "asc" } });
+
+  async function analyzeAgain(threadId: string, version: number, reply: ThreadAnalysis) {
+    await db.thread.update({ where: { id: threadId }, data: { analysisState: "PENDING" } });
+    const newer = fullThread([
+      { ...gmailMessage("m1", { date: "2026-12-09T13:00:00Z" }), historyId: String(version) },
+    ]);
+    return runProcessThread(
+      userId,
+      threadId,
+      deps({ thread: { ...newer, historyId: String(version) }, replies: [JSON.stringify(reply)] })
+        .deps,
+    );
+  }
+
+  it("stores the extracted events in UTC and the due date as a deadline", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    const reply = answer({ events: [interview, lunch] });
+    await runProcessThread(userId, threadId, deps({ replies: [JSON.stringify(reply)] }).deps);
+
+    const note = await noteOf(threadId);
+    const events = await eventsOf(threadId);
+    expect(
+      events.map((e) => ({
+        title: e.title,
+        start: e.start.toISOString(),
+        end: e.end.toISOString(),
+        allDay: e.allDay,
+        status: e.status,
+        noteId: e.noteId,
+        userId: e.userId,
+      })),
+    ).toEqual([
+      // 10:00 in São Paulo.
+      {
+        title: "Entrevista: etapa de system design",
+        start: "2026-12-10T13:00:00.000Z",
+        end: "2026-12-10T14:30:00.000Z",
+        allDay: false,
+        status: "PROPOSED",
+        noteId: note!.id,
+        userId,
+      },
+      // due_date 2026-12-11 (req. 42).
+      {
+        title: "Ana pede confirmação da reunião de sexta",
+        start: "2026-12-11T00:00:00.000Z",
+        end: "2026-12-11T00:00:00.000Z",
+        allDay: true,
+        status: "DEADLINE",
+        noteId: note!.id,
+        userId,
+      },
+      {
+        title: "Almoço com a equipe",
+        start: "2026-12-11T15:00:00.000Z",
+        end: "2026-12-11T16:00:00.000Z", // no end: one hour
+        allDay: false,
+        status: "PROPOSED",
+        noteId: note!.id,
+        userId,
+      },
+    ]);
+    expect(events[0]).toMatchObject({
+      location: "Zoom (link no e-mail)",
+      participants: ["Ana Souza"],
+      reason: "A Ana propôs o horário e perguntou se você confirma.",
+      hidden: false,
+    });
+  });
+
+  it("updates by (thread, start, title), removes what's gone, and keeps hidden events", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(
+      userId,
+      threadId,
+      deps({ replies: [JSON.stringify(answer({ due_date: null, events: [interview, lunch] }))] })
+        .deps,
+    );
+    const [first] = await eventsOf(threadId);
+    // "Não é um compromisso" on the lunch.
+    await db.calendarEvent.updateMany({
+      where: { threadId, title: "Almoço com a equipe" },
+      data: { hidden: true },
+    });
+
+    // The new answer confirms the interview and no longer mentions the lunch.
+    await analyzeAgain(
+      threadId,
+      1020,
+      answer({ due_date: null, events: [{ ...interview, status: "confirmed" }] }),
+    );
+    let events = await eventsOf(threadId);
+    expect(events.map((e) => [e.title, e.status, e.hidden])).toEqual([
+      ["Entrevista: etapa de system design", "CONFIRMED", false],
+      ["Almoço com a equipe", "PROPOSED", true],
+    ]);
+    expect(events[0].id).toBe(first.id); // updated in place
+
+    // The hidden lunch comes back in a later answer: it stays hidden (req. 51).
+    await analyzeAgain(threadId, 1030, answer({ due_date: null, events: [interview, lunch] }));
+    events = await eventsOf(threadId);
+    expect(events.find((e) => e.title === "Almoço com a equipe")?.hidden).toBe(true);
+
+    // Now the thread is skipped: its events go, except the hidden one (D48).
+    await analyzeAgain(
+      threadId,
+      1040,
+      answer({ category: "skipped", skip_reason: "newsletter", events: [interview] }),
+    );
+    events = await eventsOf(threadId);
+    expect(events.map((e) => [e.title, e.hidden])).toEqual([["Almoço com a equipe", true]]);
+  });
+
+  it("leaves the events alone when the analysis fails", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(
+      userId,
+      threadId,
+      deps({ replies: [JSON.stringify(answer({ events: [interview] }))] }).deps,
+    );
+    expect(await eventsOf(threadId)).toHaveLength(2);
+
+    await db.thread.update({ where: { id: threadId }, data: { analysisState: "PENDING" } });
+    const newer = fullThread([
+      { ...gmailMessage("m1", { date: "2026-12-09T13:00:00Z" }), historyId: "1020" },
+    ]);
+    await expect(
+      runProcessThread(
+        userId,
+        threadId,
+        deps({ thread: { ...newer, historyId: "1020" }, replies: ["not json", "still not json"] })
+          .deps,
+      ),
+    ).resolves.toEqual({ status: "fallback" });
+    expect(await eventsOf(threadId)).toHaveLength(2);
   });
 });

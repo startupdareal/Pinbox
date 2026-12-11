@@ -236,12 +236,39 @@ function formatAddress({ name, email }: Address): string {
   return name ? `${name} <${email}>` : email;
 }
 
-/** One message as the LLM sees it: a few header lines, then the text. */
-export function renderMessage(message: CleanMessage): string {
+/**
+ * "2026-12-10 14:05 (Thursday)": a message's date and time in the user's time zone, so
+ * the model can resolve "quinta às 10h" against it (PRD 0002 req. 41, D47).
+ */
+export function localDateTime(date: Date, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      weekday: "long",
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} (${parts.weekday})`;
+}
+
+/**
+ * One message as the LLM sees it: a few header lines, then the text. With a time zone,
+ * the date is local time (classify-thread.v2); without, UTC ISO as v1 had it.
+ */
+export function renderMessage(message: CleanMessage, timeZone?: string): string {
   const lines = [`From: ${formatAddress(message.from)}${message.isFromUser ? " (the user)" : ""}`];
   if (message.to.length) lines.push(`To: ${message.to.map(formatAddress).join(", ")}`);
   if (message.cc.length) lines.push(`Cc: ${message.cc.map(formatAddress).join(", ")}`);
-  lines.push(`Date: ${message.sentAt.toISOString()}`);
+  lines.push(
+    `Date: ${timeZone ? localDateTime(message.sentAt, timeZone) : message.sentAt.toISOString()}`,
+  );
   if (message.attachmentNames.length) {
     lines.push(`Attachments: ${message.attachmentNames.join(", ")}`);
   }
@@ -258,14 +285,21 @@ export type FittedThread = {
   tokens: number;
 };
 
-function renderThread(subject: string, messages: CleanMessage[], omitted: number): string {
+function renderThread(
+  subject: string,
+  messages: CleanMessage[],
+  omitted: number,
+  timeZone?: string,
+): string {
   const parts = [`Subject: ${subject || "(no subject)"}`];
   if (omitted > 0) {
     parts.push(`[${omitted} older message${omitted === 1 ? "" : "s"} left out]`);
   }
   const total = messages.length + omitted;
   messages.forEach((message, i) => {
-    parts.push(`--- Message ${omitted + i + 1} of ${total} ---\n${renderMessage(message)}`);
+    parts.push(
+      `--- Message ${omitted + i + 1} of ${total} ---\n${renderMessage(message, timeZone)}`,
+    );
   });
   return parts.join("\n\n");
 }
@@ -278,26 +312,30 @@ export function fitThread(
   subject: string,
   messages: readonly CleanMessage[],
   budget = THREAD_TOKEN_BUDGET,
+  /** Write message dates in this zone (D47). */
+  timeZone?: string,
 ): FittedThread {
   const sorted = [...messages].sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
   let kept: CleanMessage[] = [];
   for (let i = sorted.length - 1; i >= 0; i--) {
     const candidate = [sorted[i], ...kept];
-    const text = renderThread(subject, candidate, i);
+    const text = renderThread(subject, candidate, i, timeZone);
     if (kept.length > 0 && estimateTokens(text) > budget) break;
     kept = candidate;
   }
   let omitted = sorted.length - kept.length;
-  let text = renderThread(subject, kept, omitted);
+  let text = renderThread(subject, kept, omitted, timeZone);
 
   if (estimateTokens(text) > budget && kept.length === 1) {
     // Only the newest message is left and it's still too long: cut its text to fit.
-    const overhead = estimateTokens(renderThread(subject, [{ ...kept[0], text: "" }], omitted));
+    const overhead = estimateTokens(
+      renderThread(subject, [{ ...kept[0], text: "" }], omitted, timeZone),
+    );
     kept = [
       { ...kept[0], text: truncateToTokens(kept[0].text, Math.max(0, budget - overhead - 2)) },
     ];
     omitted = sorted.length - 1;
-    text = renderThread(subject, kept, omitted);
+    text = renderThread(subject, kept, omitted, timeZone);
   }
   return { messages: kept, omitted, text, tokens: estimateTokens(text) };
 }

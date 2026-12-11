@@ -6,6 +6,7 @@ import {
   actionKindToDb,
   CATEGORIES,
   categoryToDb,
+  EVENTS_MAX,
   normalizeAnalysis,
   SKIP_REASONS,
   skipReasonToDb,
@@ -152,6 +153,52 @@ describe("threadAnalysisSchema (PRD req. 18)", () => {
     expect(json.properties.title.maxLength).toBe(TITLE_MAX);
     expect(json.properties.summary.maxLength).toBe(SUMMARY_MAX);
     expect(json.properties.category.description).toContain("needs_reply, needs_action, deadline");
+  });
+});
+
+describe("events (PRD 0002 req. 41, classify-thread.v2)", () => {
+  const event = {
+    title: "Entrevista: etapa de system design",
+    start: "2026-12-10T10:00",
+    end: "2026-12-10T11:30",
+    all_day: false,
+    location: "Zoom (link no e-mail)",
+    participants: ["Priya Natarajan"],
+    status: "proposed",
+    reason: "A Priya propôs o novo horário e perguntou se você ainda conduz a etapa.",
+  };
+
+  it("accepts up to 5 events, and answers without any (v1)", () => {
+    expect(parse({ events: [event] }).success).toBe(true);
+    expect(parse({ events: Array(EVENTS_MAX).fill(event) }).success).toBe(true);
+    expect(parse({ events: Array(EVENTS_MAX + 1).fill(event) }).success).toBe(false);
+    expect(threadAnalysisSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("checks lengths and statuses, and leaves odd dates to the normalizer", () => {
+    expect(parse({ events: [{ ...event, title: "x".repeat(61) }] }).success).toBe(false);
+    expect(parse({ events: [{ ...event, reason: "x".repeat(121) }] }).success).toBe(false);
+    expect(parse({ events: [{ ...event, location: "x".repeat(81) }] }).success).toBe(false);
+    expect(parse({ events: [{ ...event, status: "deadline" }] }).success).toBe(false);
+    expect(parse({ events: [{ ...event, extra: 1 }] }).success).toBe(false);
+    // An all-day date, a null end and an unplaceable start all pass validation.
+    expect(
+      parse({ events: [{ ...event, start: "2026-12-14", end: null, all_day: true }] }).success,
+    ).toBe(true);
+    expect(parse({ events: [{ ...event, start: "quinta de manhã" }] }).success).toBe(true);
+  });
+
+  it("is dropped for skipped threads (D48) and becomes [] when left out", () => {
+    const skipped = threadAnalysisSchema.parse({
+      ...valid,
+      category: "skipped",
+      skip_reason: "newsletter",
+      events: [event],
+    });
+    expect(normalizeAnalysis(skipped).events).toEqual([]);
+    expect(normalizeAnalysis(threadAnalysisSchema.parse(valid)).events).toEqual([]);
+    const reply = threadAnalysisSchema.parse({ ...valid, events: [event] });
+    expect(normalizeAnalysis(reply).events).toHaveLength(1);
   });
 });
 
