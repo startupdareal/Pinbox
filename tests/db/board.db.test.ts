@@ -138,6 +138,9 @@ describe("loadBoardNotes (task 6.1)", () => {
         "carla@example.org",
       ]),
       failed: false,
+      resolved: false,
+      threadChars: 0,
+      cardChars: 0,
     });
   });
 
@@ -294,6 +297,24 @@ describe("loadBoard (task 6.3)", () => {
       llm: { status: "NOT_CONFIGURED", lastError: null },
       waiting: 0,
     });
+  });
+});
+
+describe("loadBoardNotes: Resolvidos (PRD 0002 req. 13)", () => {
+  it("adds resolved notes for the main board only, with their lengths", async () => {
+    const open = await boardNote({ at: "2026-12-09T10:00:00Z" });
+    const done = await boardNote({ status: "DONE", at: "2026-12-08T10:00:00Z" });
+    await db.note.update({ where: { id: done.id }, data: { threadChars: 7200, cardChars: 180 } });
+    await boardNote({ status: "REJECTED" });
+    await boardNote({ status: "EXPIRED" });
+
+    expect((await loadBoardNotes(db, userId)).map((n) => n.id)).toEqual([open.id]);
+    const withResolved = await loadBoardNotes(db, userId, undefined, undefined, true);
+    expect(withResolved.map((n) => [n.id, n.resolved])).toEqual([
+      [open.id, false],
+      [done.id, true],
+    ]);
+    expect(withResolved[1]).toMatchObject({ threadChars: 7200, cardChars: 180 });
   });
 });
 

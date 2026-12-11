@@ -27,6 +27,9 @@ function note(overrides: Partial<BoardNote> = {}): BoardNote {
     sender: { name: "Ana Ribeiro", email: "ana@example.com", company: "Example" },
     people: ["Ana Ribeiro", "ana@example.com"],
     failed: false,
+    resolved: false,
+    threadChars: 0,
+    cardChars: 0,
     ...overrides,
   };
 }
@@ -38,6 +41,7 @@ describe("the filter in the URL (PRD req. 24)", () => {
     }
     expect(filterParam("ALL")).toBeNull();
     expect(filterParam("DEADLINE")).toBe("prazos");
+    expect(filterParam("RESOLVED")).toBe("resolvidos");
   });
 
   it.each([undefined, null, "", "nada", "DEADLINE"])("falls back to All for %s", (value) => {
@@ -56,13 +60,16 @@ describe("filterCounts", () => {
       note(),
       note({ category: "DEADLINE" }),
       note({ category: "GOOD_TO_KNOW" }),
+      note({ category: "DEADLINE", resolved: true }),
     ];
+    // Resolved notes count only under Resolvidos (PRD 0002 req. 13).
     expect(filterCounts(notes)).toEqual({
       ALL: 4,
       NEEDS_REPLY: 2,
       NEEDS_ACTION: 0,
       DEADLINE: 1,
       GOOD_TO_KNOW: 1,
+      RESOLVED: 1,
     });
   });
 });
@@ -135,6 +142,7 @@ describe("boardView", () => {
       NEEDS_ACTION: 0,
       DEADLINE: 1,
       GOOD_TO_KNOW: 0,
+      RESOLVED: 0,
     });
   });
 
@@ -149,5 +157,18 @@ describe("boardView", () => {
     const copy = [...notes];
     boardView(notes, "ALL", "");
     expect(notes).toEqual(copy);
+  });
+});
+
+describe("boardView: Resolvidos (PRD 0002 req. 13)", () => {
+  it("keeps resolved notes out of Todas and the categories, and lists them under Resolvidos", () => {
+    const open = note({ title: "Aberta", category: "DEADLINE" });
+    const done = note({ title: "Feita", category: "DEADLINE", resolved: true });
+    expect(boardView([open, done], "ALL", "").notes.map((n) => n.title)).toEqual(["Aberta"]);
+    expect(boardView([open, done], "DEADLINE", "").notes.map((n) => n.title)).toEqual(["Aberta"]);
+    const resolved = boardView([open, done], "RESOLVED", "");
+    expect(resolved.notes.map((n) => n.title)).toEqual(["Feita"]);
+    expect(resolved.total).toBe(1);
+    expect(boardView([open, done], "RESOLVED", "aberta").shown).toBe(0);
   });
 });

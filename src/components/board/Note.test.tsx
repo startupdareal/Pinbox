@@ -21,6 +21,9 @@ function note(overrides: Partial<BoardNote> = {}): BoardNote {
     sender: { name: "Dana Reyes", email: "dana@northwind.example", company: "Northwind" },
     people: [],
     failed: false,
+    resolved: false,
+    threadChars: 0,
+    cardChars: 0,
     ...overrides,
   };
 }
@@ -47,14 +50,19 @@ describe("Note (PRD req. 25)", () => {
     expect(inNote.queryByText(/A fazer:/)).not.toBeInTheDocument();
   });
 
-  it("links 'Ler resumo' to the conversation, named by its note (10.6)", () => {
+  it("makes the whole card a link to the conversation through its title (PRD 0002 req. 10)", () => {
     show(note());
     const link = screen.getByRole("link", {
-      name: "Ler resumo: A Northwind quer um sim para a renovação",
+      name: "A Northwind quer um sim para a renovação",
     });
     expect(link).toHaveAttribute("href", "/conversa/0193a1b2-0000-7000-8000-000000000001");
-    // The visible words come first, so voice control can say what's on screen.
-    expect(link).toHaveTextContent("Ler resumo");
+    expect(link.closest("h3")).not.toBeNull();
+    // The link's ::after covers the card; hover and focus show on the card.
+    expect(link).toHaveClass("after:absolute", "after:inset-0");
+    const card = screen.getByRole("article");
+    expect(card).toHaveClass("relative", "hover:shadow-note-hover");
+    expect(card.className).toContain("has-[a:focus-visible]:outline-3");
+    expect(screen.queryByText("Ler resumo")).toBeNull();
   });
 
   it.each([
@@ -102,17 +110,21 @@ describe("Note (PRD req. 25)", () => {
     expect(screen.getByText("Não foi possível resumir")).toBeInTheDocument();
   });
 
-  it("puts the menu in the top corner when given", () => {
+  it("puts the buttons in the footer above the link, and shows resolved notes faded and flat", () => {
     render(
       <Note
-        note={note()}
+        note={note({ resolved: true })}
         now={NOW}
         timeZone={TZ}
-        tilt={false}
-        menu={<button>Mais ações</button>}
+        tilt
+        actions={<button>Reabrir</button>}
       />,
     );
-    expect(screen.getByRole("button", { name: "Mais ações" })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Reabrir" });
+    expect(button.parentElement).toHaveClass("relative", "z-10");
+    const card = screen.getByRole("article");
+    expect(card).toHaveClass("opacity-85");
+    expect(card.style.getPropertyValue("--note-tilt")).toBe("0deg");
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import type { LlmConnectionStatus, LlmErrorKind } from "@/generated/prisma/enums";
+import type { LlmConnectionStatus, LlmErrorKind, RejectReason } from "@/generated/prisma/enums";
 import { boardUrl, boardView, type BoardNote } from "@/lib/board";
 import type { ReadWindowDays } from "@/lib/read-window";
 import { boardState } from "@/lib/board-state";
@@ -17,13 +17,15 @@ import {
 import { cx } from "@/lib/cx";
 import { formatLongDate } from "@/lib/format";
 import { BUSY_POLL_MS, type SyncStatusData } from "@/lib/sync-status";
-import { SearchIcon } from "../icons";
+import { resolvedSnackbar } from "@/lib/time-saved";
+import { CheckIcon, SearchIcon, ThumbsDownIcon } from "../icons";
 import { SyncStatus } from "../sync/SyncStatus";
-import { Menu } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
+import { Tooltip } from "../ui/Tooltip";
 import { BoardNotice, EmptyBoard } from "./BoardNotice";
-import { Note } from "./Note";
+import { Note, noteButtonTone } from "./Note";
 import { ReadWindowSwitch } from "./ReadWindowSwitch";
+import { RejectDialog } from "./RejectDialog";
 
 export const boardCopy = {
   title: pageTitle.board,
@@ -31,21 +33,27 @@ export const boardCopy = {
   filters: "Filtrar notas",
   noMatch: (query: string) => `Nenhuma nota encontrada para “${query.trim()}”.`,
   noneInFilter: "Nenhuma nota nesta categoria agora.",
+  noneResolved:
+    "Nada resolvido ainda. Quando terminar um post-it, clique no botão de check para trazê-lo para cá.",
   notesHeading: "Notas",
-  movedToSkipped: "Movido para Ignorados.",
-  markedDone: "Marcado como concluído.",
+  rejected: "Obrigado. O post-it saiu do quadro e foi para Rejeitados.",
+  reopened: "O post-it voltou para o quadro.",
   saveFailed: "Não foi possível salvar. Tente de novo.",
   undoFailed: "Não foi possível desfazer.",
 } as const;
 
 type FeedbackResult = { ok: true; eventId: string } | { ok: false };
 
-/** The "⋯" menu's server actions (6.6), passed in by the page. */
+/** The note card's server actions (6.6; PRD 0002 req. 11–17), passed in by the page. */
 export type NoteFeedbackActions = {
-  notImportant: (noteId: string) => Promise<FeedbackResult>;
   done: (noteId: string) => Promise<FeedbackResult>;
+  reject: (noteId: string, reasons: RejectReason[]) => Promise<FeedbackResult>;
+  reopen: (noteId: string) => Promise<FeedbackResult>;
   undo: (eventId: string) => Promise<{ ok: boolean }>;
 };
+
+/** Where a note is after a click, before the server's answer: "GONE" is rejected. */
+type LocalStatus = "OPEN" | "DONE" | "GONE";
 
 export type BoardScreenProps = {
   notes: BoardNote[];
@@ -63,7 +71,7 @@ export type BoardScreenProps = {
   hasSummary: boolean;
   /** The window shown (`?dias=` or the saved one) and the saved one (PRD 0002 req. 7). */
   readWindow?: { active: ReadWindowDays; saved: ReadWindowDays };
-  /** The "⋯" menu on each note (6.6). Without it, notes have no menu. */
+  /** The card buttons (check, thumbs-down, "Reabrir"). Without them, notes have none. */
   feedback?: NoteFeedbackActions;
   /** Slots for 6.4–6.7: the daily summary card and the skipped strip. */
   summary?: React.ReactNode;
@@ -93,8 +101,10 @@ export function BoardScreen({
 }: BoardScreenProps) {
   const router = useRouter();
   const toast = useToast();
-  // Notes the user just moved off the board, hidden before the server answers.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  // Notes the user just resolved, rejected or reopened, shown so before the server answers
+  // (optimistic, as in 6.6), so every count updates at once.
+  const [local, setLocal] = useState<ReadonlyMap<string, LocalStatus>>(() => new Map());
+  const [rejecting, setRejecting] = useState<BoardNote | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusIndex = useRef<number | null>(null);
@@ -102,55 +112,85 @@ export function BoardScreen({
   const [query, setQuery] = useState("");
   const searchId = useId();
   const at = new Date(now);
-  const visible = hidden.size ? notes.filter((n) => !hidden.has(n.id)) : notes;
+  const visible = applyLocal(notes, local);
   const view = boardView(visible, filter, query);
-  const state = boardState({ sync, llm, waiting, notes: visible.length, hasSummary });
+  const state = boardState({ sync, llm, waiting, notes: view.counts.ALL, hasSummary });
 
-  // After a note leaves, focus the next note's menu (or the search field), so keyboard
-  // users keep their place instead of landing at the top of the page.
+  // After a note leaves the list, focus the next note's first button (or the search
+  // field), so keyboard users keep their place instead of landing at the top of the page.
   useEffect(() => {
     const index = focusIndex.current;
     if (index === null) return;
     focusIndex.current = null;
-    const triggers = listRef.current?.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]');
-    const next = triggers?.length ? triggers[Math.min(index, triggers.length - 1)] : null;
+    const buttons = listRef.current?.querySelectorAll<HTMLElement>("[data-note-action]");
+    const next = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : null;
     (next ?? searchRef.current)?.focus();
-  }, [hidden]);
+  }, [local]);
 
-  const setNoteHidden = (noteId: string, hide: boolean) =>
-    setHidden((current) => {
-      const next = new Set(current);
-      if (hide) next.add(noteId);
+  const setNoteStatus = (noteId: string, status: LocalStatus | null) =>
+    setLocal((current) => {
+      const next = new Map(current);
+      if (status) next.set(noteId, status);
       else next.delete(noteId);
       return next;
     });
 
-  async function act(note: BoardNote, kind: "notImportant" | "done") {
-    if (!feedback) return;
+  /** Runs one card action optimistically; null when it failed (and was put back). */
+  async function run(
+    note: BoardNote,
+    status: LocalStatus,
+    call: () => Promise<FeedbackResult>,
+  ): Promise<string | null> {
     focusIndex.current = view.notes.findIndex((n) => n.id === note.id);
-    setNoteHidden(note.id, true);
+    setNoteStatus(note.id, status);
     let result: FeedbackResult;
     try {
-      result = await feedback[kind](note.id);
+      result = await call();
     } catch {
       result = { ok: false };
     }
     if (!result.ok) {
-      setNoteHidden(note.id, false);
+      setNoteStatus(note.id, null);
       toast.show({ message: boardCopy.saveFailed });
-      return;
+      return null;
     }
-    const { eventId } = result;
     router.refresh(); // the summary card's counts
+    return result.eventId;
+  }
+
+  async function resolve(note: BoardNote) {
+    if (!feedback) return;
+    const eventId = await run(note, "DONE", () => feedback.done(note.id));
+    if (!eventId) return;
+    const snackbar = resolvedSnackbar(note);
     toast.show({
-      message: kind === "done" ? boardCopy.markedDone : boardCopy.movedToSkipped,
-      action: { label: actionCopy.undo, onClick: () => void undo(note.id, eventId) },
+      message: snackbar.title,
+      detail: snackbar.detail ?? undefined,
+      icon: "hourglass",
+      action: { label: actionCopy.undo, onClick: () => void undo(note.id, eventId, "DONE") },
     });
   }
 
-  async function undo(noteId: string, eventId: string) {
+  async function reject(note: BoardNote, reasons: RejectReason[]) {
     if (!feedback) return;
-    setNoteHidden(noteId, false);
+    setRejecting(null);
+    const eventId = await run(note, "GONE", () => feedback.reject(note.id, reasons));
+    if (!eventId) return;
+    toast.show({
+      message: boardCopy.rejected,
+      action: { label: actionCopy.undo, onClick: () => void undo(note.id, eventId, "GONE") },
+    });
+  }
+
+  async function reopen(note: BoardNote) {
+    if (!feedback) return;
+    const eventId = await run(note, "OPEN", () => feedback.reopen(note.id));
+    if (eventId) toast.show({ message: boardCopy.reopened });
+  }
+
+  async function undo(noteId: string, eventId: string, after: LocalStatus) {
+    if (!feedback) return;
+    setNoteStatus(noteId, "OPEN");
     let ok = false;
     try {
       ok = (await feedback.undo(eventId)).ok;
@@ -158,7 +198,7 @@ export function BoardScreen({
       ok = false;
     }
     if (!ok) {
-      setNoteHidden(noteId, true);
+      setNoteStatus(noteId, after);
       toast.show({ message: boardCopy.undoFailed });
       return;
     }
@@ -269,17 +309,13 @@ export function BoardScreen({
                     now={at}
                     timeZone={timeZone}
                     tilt={tilt}
-                    menu={
+                    actions={
                       feedback && (
-                        <Menu
-                          label={`${actionCopy.moreActions}: ${note.title}`}
-                          items={[
-                            {
-                              label: actionCopy.notImportant,
-                              onSelect: () => void act(note, "notImportant"),
-                            },
-                            { label: actionCopy.done, onSelect: () => void act(note, "done") },
-                          ]}
+                        <NoteButtons
+                          note={note}
+                          onResolve={() => void resolve(note)}
+                          onReject={() => setRejecting(note)}
+                          onReopen={() => void reopen(note)}
                         />
                       )
                     }
@@ -290,12 +326,98 @@ export function BoardScreen({
           ) : view.total > 0 ? (
             <p className="text-body-m">{boardCopy.noMatch(query)}</p>
           ) : (
-            <p className="text-body-m">{boardCopy.noneInFilter}</p>
+            <p className="text-body-m">
+              {filter === "RESOLVED" ? boardCopy.noneResolved : boardCopy.noneInFilter}
+            </p>
           )}
         </>
       )}
 
+      {feedback && (
+        <RejectDialog
+          note={rejecting}
+          onClose={() => setRejecting(null)}
+          onSend={(noteId, reasons) => {
+            const note = notes.find((n) => n.id === noteId);
+            if (note) void reject(note, reasons);
+          }}
+        />
+      )}
+
       {skipped}
     </div>
+  );
+}
+
+/** The notes as the user last left them: local clicks win until the server catches up. */
+function applyLocal(
+  notes: readonly BoardNote[],
+  local: ReadonlyMap<string, LocalStatus>,
+): BoardNote[] {
+  if (local.size === 0) return [...notes];
+  return notes.flatMap((note) => {
+    const status = local.get(note.id);
+    if (!status) return [note];
+    if (status === "GONE") return [];
+    return [{ ...note, resolved: status === "DONE" }];
+  });
+}
+
+const cardButton =
+  "inline-flex size-11 items-center justify-center rounded-m text-black transition-colors duration-200 hover:bg-black hover:text-white";
+
+/** Check and thumbs-down on an open note, "Reabrir" on a resolved one (req. 11, 13). */
+function NoteButtons({
+  note,
+  onResolve,
+  onReject,
+  onReopen,
+}: {
+  note: BoardNote;
+  onResolve: () => void;
+  onReject: () => void;
+  onReopen: () => void;
+}) {
+  const tone = noteButtonTone(note.category);
+  if (note.resolved) {
+    return (
+      <button
+        type="button"
+        data-note-action
+        onClick={onReopen}
+        className={cx(
+          "h-11 rounded-m px-4 text-button-s transition-colors duration-200 hover:bg-black hover:text-white",
+          tone,
+        )}
+      >
+        {actionCopy.reopen}
+      </button>
+    );
+  }
+  return (
+    <>
+      <Tooltip label={actionCopy.resolveTooltip}>
+        <button
+          type="button"
+          data-note-action
+          aria-label={actionCopy.resolve}
+          onClick={onResolve}
+          className={cx(cardButton, tone)}
+        >
+          <CheckIcon />
+        </button>
+      </Tooltip>
+      <Tooltip label={actionCopy.reject}>
+        <button
+          type="button"
+          aria-label={actionCopy.reject}
+          aria-haspopup="dialog"
+          onClick={onReject}
+          className={cx(cardButton, tone)}
+        >
+          <ThumbsDownIcon />
+        </button>
+      </Tooltip>
+    </>
   );
 }

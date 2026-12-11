@@ -160,3 +160,33 @@ export function ExternalLinkIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** The note card's "Marcar como resolvido" (PRD 0002 req. 11). */
+export function CheckIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Icon>
+  );
+}
+
+/** The note card's "Onde erramos?" (PRD 0002 req. 11). */
+export function ThumbsDownIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M17 3v11" />
+      <path d="M17 14l-4 7a2.5 2.5 0 0 1-2.5-2.5V15H5.2a2 2 0 0 1-2-2.3l1.3-7.6A2.5 2.5 0 0 1 7 3h13v11z" />
+    </Icon>
+  );
+}
+
+/** The time-saved snackbar (PRD 0002 req. 14). */
+export function HourglassIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 5 10 5 10 9s-10 4-10 9" />
+      <path d="M17 3c0 5-10 5-10 9s10 4 10 9" />
+    </Icon>
+  );
+}

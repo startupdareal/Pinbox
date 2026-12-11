@@ -211,7 +211,7 @@ describe("Toast", () => {
   });
 
   // With fake timers, user-event waits on timers that never fire; fireEvent doesn't wait.
-  it("hides itself after 5 seconds", () => {
+  it("hides itself after 6 seconds (D45)", () => {
     vi.useFakeTimers();
     render(
       <ToastProvider>
@@ -221,7 +221,7 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(screen.getByText("Salvo")).toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(4900));
+    act(() => vi.advanceTimersByTime(5900));
     expect(screen.getByText("Salvo")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(200));
     expect(screen.queryByText("Salvo")).not.toBeInTheDocument();
@@ -249,10 +249,47 @@ describe("Toast", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    fireEvent.mouseEnter(screen.getByText("Salvo").parentElement!);
+    fireEvent.mouseEnter(screen.getByText("Salvo").closest(".surface-dark")!);
 
     act(() => vi.advanceTimersByTime(10_000));
     expect(screen.getByText("Salvo")).toBeInTheDocument();
+  });
+
+  it("sits at the top center, and shows the two-line hourglass variant (PRD 0002 req. 14)", async () => {
+    function Resolve() {
+      const { show } = useToast();
+      return (
+        <Button
+          onClick={() =>
+            show({
+              message: "Resolvido! Você economizou 45 s com este post-it.",
+              detail: "900 caracteres da conversa viraram um card de 120. Movido para Resolvidos.",
+              icon: "hourglass",
+              action: { label: "Desfazer", onClick: () => {} },
+            })
+          }
+        >
+          Resolver
+        </Button>
+      );
+    }
+    const { container } = render(
+      <ToastProvider>
+        <Resolve />
+      </ToastProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveClass("top-6");
+    await userEvent.click(screen.getByRole("button", { name: "Resolver" }));
+    const title = screen.getByText("Resolvido! Você economizou 45 s com este post-it.");
+    expect(title).toHaveClass("font-bold");
+    expect(screen.getByText(/^900 caracteres/)).toHaveClass("text-gray-700");
+    const toast = title.closest(".surface-dark")!;
+    expect(toast.querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Desfazer" })).toHaveClass(
+      "uppercase",
+      "text-primary",
+    );
+    await expectNoAxeViolations(container);
   });
 
   it("explains a missing provider", () => {

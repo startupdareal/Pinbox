@@ -1,4 +1,4 @@
-import type { NoteOverride, PrismaClient } from "@/generated/prisma/client";
+import type { NoteOverride, PrismaClient, RejectReason } from "@/generated/prisma/client";
 
 // The note's "⋯" menu (PRD req. 30, D3; task 6.6). Every click is saved as a
 // FeedbackEvent, which feeds the importance-accuracy metric (PRD §8).
@@ -7,6 +7,11 @@ import type { NoteOverride, PrismaClient } from "@/generated/prisma/client";
 //   NOT_IMPORTANT, so a later analysis of the thread keeps it there (5.3).
 //   "Concluído": the note's status becomes DONE. A new message from someone else
 //   reopens it (statusAfterAnalysis).
+//
+// v2 (PRD 0002 req. 11–17): the card's check button is "Concluído"; its thumbs-down
+// rejects the note with reasons (status REJECTED, kept by re-analysis, D41); "Reabrir"
+// in Resolvidos sets a DONE note back to OPEN. "Não é importante" left the UI (req. 17);
+// markNotImportant stays for its undo and the events already saved.
 //
 // "Desfazer" puts the note back as it was and deletes the event: an undone click isn't
 // feedback. Only the user's own notes and events are touched.
@@ -65,6 +70,57 @@ export async function markDone(
   return { ok: true, eventId: event.id };
 }
 
+/** "Onde erramos?" › "Enviar" (req. 16): the note leaves the board for Stats › Rejeitados. */
+export async function rejectNote(
+  db: FeedbackDb,
+  userId: string,
+  noteId: string,
+  reasons: readonly RejectReason[],
+  now: Date = new Date(),
+): Promise<FeedbackResult> {
+  const unique = [...new Set(reasons)];
+  // The database requires at least one reason for a rejection.
+  if (unique.length === 0) return { ok: false, reason: "not_found" };
+  const note = await boardNote(db, userId, noteId);
+  if (!note) return { ok: false, reason: "not_found" };
+  const [, event] = await db.$transaction([
+    db.note.update({ where: { id: note.id }, data: { status: "REJECTED", statusChangedAt: now } }),
+    db.feedbackEvent.create({
+      data: {
+        userId,
+        threadId: note.threadId,
+        kind: "REJECTED",
+        category: note.category,
+        reasons: unique,
+      },
+      select: { id: true },
+    }),
+  ]);
+  return { ok: true, eventId: event.id };
+}
+
+/** "Reabrir" in Resolvidos (req. 13): a resolved note goes back on the board. */
+export async function reopenNote(
+  db: FeedbackDb,
+  userId: string,
+  noteId: string,
+  now: Date = new Date(),
+): Promise<FeedbackResult> {
+  const note = await db.note.findFirst({
+    where: { id: noteId, userId, status: "DONE", category: { not: "SKIPPED" } },
+    select: { id: true, threadId: true, category: true },
+  });
+  if (!note) return { ok: false, reason: "not_found" };
+  const [, event] = await db.$transaction([
+    db.note.update({ where: { id: note.id }, data: { status: "OPEN", statusChangedAt: now } }),
+    db.feedbackEvent.create({
+      data: { userId, threadId: note.threadId, kind: "REOPENED", category: note.category },
+      select: { id: true },
+    }),
+  ]);
+  return { ok: true, eventId: event.id };
+}
+
 /**
  * "Deveria estar no quadro" (PRD req. 31; task 6.7), on the skipped list: the note goes
  * back to the board in the LLM's category, or Para saber when the LLM had skipped it,
@@ -102,7 +158,7 @@ export async function undoFeedback(
   now: Date = new Date(),
 ): Promise<UndoResult> {
   const event = await db.feedbackEvent.findFirst({
-    where: { id: eventId, userId, kind: { in: ["NOT_IMPORTANT", "DONE"] } },
+    where: { id: eventId, userId, kind: { in: ["NOT_IMPORTANT", "DONE", "REJECTED"] } },
   });
   if (!event?.threadId) return { ok: false, reason: "not_found" };
   if (now.getTime() - event.createdAt.getTime() > UNDO_WINDOW_MS) {
@@ -114,9 +170,9 @@ export async function undoFeedback(
   });
   if (!note) return { ok: false, reason: "not_found" };
 
-  if (event.kind === "DONE") {
+  if (event.kind === "DONE" || event.kind === "REJECTED") {
     // Something else changed the note since (a reopen): leave it.
-    if (note.status !== "DONE") return { ok: false, reason: "changed" };
+    if (note.status !== event.kind) return { ok: false, reason: "changed" };
     await db.$transaction([
       db.note.update({ where: { id: note.id }, data: { status: "OPEN", statusChangedAt: null } }),
       db.feedbackEvent.delete({ where: { id: event.id } }),

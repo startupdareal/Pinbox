@@ -1,15 +1,22 @@
 // The board's filters, counts and search (PRD req. 24, 26, 27; task 6.1). Pure and
-// browser-safe: the server loads the open notes once (server/queries/board.ts), and the
-// page filters and searches them as the user types, with no round trip.
+// browser-safe: the server loads the open and resolved notes once
+// (server/queries/board.ts), and the page filters and searches them as the user types,
+// with no round trip. "Todas" and the category filters show open notes; "Resolvidos"
+// the resolved ones (PRD 0002 req. 13).
 
 import type { ActionKind } from "@/generated/prisma/enums";
-import { boardFilters, type BoardFilter } from "./copy";
+import { boardFilters, type BoardCategory, type BoardFilter } from "./copy";
 
 /** One note on the board, as the page gets it. Dates are ISO strings (serializable). */
 export type BoardNote = {
   id: string;
   threadId: string;
-  category: Exclude<BoardFilter, "ALL">;
+  category: BoardCategory;
+  /** Marked done: shown under "Resolvidos" only. */
+  resolved: boolean;
+  /** For the time-saved snackbar (PRD 0002 req. 14); 0 when unknown (D36). */
+  threadChars: number;
+  cardChars: number;
   actionKind: ActionKind | null;
   title: string;
   summary: string;
@@ -35,6 +42,7 @@ const FILTER_PARAMS: Record<BoardFilter, string> = {
   NEEDS_ACTION: "acao",
   DEADLINE: "prazos",
   GOOD_TO_KNOW: "para-saber",
+  RESOLVED: "resolvidos",
 };
 
 /** The active filter from `?filtro=`; anything unknown is All, the default (req. 24). */
@@ -67,14 +75,28 @@ export function boardUrl(filter: BoardFilter, days: number | null): string {
 /** Notes per filter button. Search doesn't change them: they count the whole board (D23). */
 export function filterCounts(notes: readonly BoardNote[]): Record<BoardFilter, number> {
   const counts: Record<BoardFilter, number> = {
-    ALL: notes.length,
+    ALL: 0,
     NEEDS_REPLY: 0,
     NEEDS_ACTION: 0,
     DEADLINE: 0,
     GOOD_TO_KNOW: 0,
+    RESOLVED: 0,
   };
-  for (const note of notes) counts[note.category] += 1;
+  for (const note of notes) {
+    if (note.resolved) {
+      counts.RESOLVED += 1;
+    } else {
+      counts.ALL += 1;
+      counts[note.category] += 1;
+    }
+  }
   return counts;
+}
+
+function inFilter(note: BoardNote, filter: BoardFilter): boolean {
+  if (filter === "RESOLVED") return note.resolved;
+  if (note.resolved) return false;
+  return filter === "ALL" || note.category === filter;
 }
 
 /** Lowercase, without accents and extra spaces: "Reunião" and "reuniao" match. */
@@ -117,7 +139,6 @@ export function boardView(
   query: string,
 ): BoardView {
   const counts = filterCounts(notes);
-  const inFilter = filter === "ALL" ? notes : notes.filter((n) => n.category === filter);
-  const shown = inFilter.filter((n) => matchesSearch(n, query)).sort(byNewest);
+  const shown = notes.filter((n) => inFilter(n, filter) && matchesSearch(n, query)).sort(byNewest);
   return { notes: shown, counts, shown: shown.length, total: counts[filter] };
 }

@@ -26,11 +26,13 @@ export async function loadBoardNotes(
   customBoardId?: string,
   /** Only threads whose last message is at or after this (the reading window). */
   windowStart?: Date,
+  /** Also the notes marked done, for "Resolvidos" (PRD 0002 req. 13): the main board. */
+  withResolved = false,
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
     where: {
       userId,
-      status: "OPEN",
+      status: withResolved ? { in: ["OPEN", "DONE"] } : "OPEN",
       category: { not: "SKIPPED" },
       thread: {
         ...(customBoardId ? { pins: { some: { boardId: customBoardId } } } : {}),
@@ -48,6 +50,9 @@ export async function loadBoardNotes(
       task: true,
       dueDate: true,
       sortAt: true,
+      status: true,
+      threadChars: true,
+      cardChars: true,
       thread: {
         select: {
           messageCount: true,
@@ -76,6 +81,9 @@ export async function loadBoardNotes(
       id: note.id,
       threadId: note.threadId,
       category: note.category as BoardNote["category"],
+      resolved: note.status === "DONE",
+      threadChars: note.threadChars,
+      cardChars: note.cardChars,
       actionKind: note.actionKind,
       title: note.title,
       summary: note.summary,
@@ -159,7 +167,7 @@ export async function loadBoard(
   const active = requestedDays ?? saved;
   const windowStart = readWindowStart(now, active);
   const [notes, sync, settings, summary, skippedByReason, llm, waiting] = await Promise.all([
-    loadBoardNotes(db, userId, undefined, windowStart),
+    loadBoardNotes(db, userId, undefined, windowStart, true),
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },

@@ -7,7 +7,7 @@ import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam } from "@/lib/board";
 import { parseReadWindowParam } from "@/lib/read-window";
 import { getBoardData } from "@/server/queries/board";
-import { markNoteDone, markNoteNotImportant, undoNoteFeedback } from "./actions";
+import { markNoteDone, rejectBoardNote, reopenBoardNote, undoNoteFeedback } from "./actions";
 
 export const metadata: Metadata = { title: pageTitle.board };
 
@@ -23,15 +23,16 @@ async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["sea
       initialFilter={filterFromParam(params.filtro)}
       hasSummary={summary !== null}
       feedback={{
-        notImportant: markNoteNotImportant,
         done: markNoteDone,
+        reject: rejectBoardNote,
+        reopen: reopenBoardNote,
         undo: undoNoteFeedback,
       }}
       skipped={<SkippedStrip byReason={skippedByReason} />}
       summary={
         <DailySummaryCard
           summary={summary}
-          onBoard={board.notes.length}
+          onBoard={board.notes.filter((note) => !note.resolved).length}
           skipped={skippedCount}
           summaryTime={summaryTime}
           now={new Date(board.now)}

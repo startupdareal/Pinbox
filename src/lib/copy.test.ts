@@ -95,6 +95,7 @@ describe("counts", () => {
       "Precisa de ação",
       "Prazos",
       "Para saber",
+      "Resolvidos",
     ]);
   });
 });
