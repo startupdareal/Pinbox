@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { NoteCategory } from "@/generated/prisma/client";
+import { hideEvent, unhideEvent } from "@/server/calendar/hide";
 import { loadAgenda, loadIcsDownload } from "@/server/queries/agenda";
 import { createTestDb, resetTestDb } from "./test-db";
 
@@ -180,5 +181,42 @@ describe("loadIcsDownload (req. 50)", () => {
     expect(await loadIcsDownload(db, userId, theirs.id, opts)).toBeNull();
     expect(await loadIcsDownload(db, userId, hidden.id, opts)).toBeNull();
     expect(await loadIcsDownload(db, userId, "not-an-id", opts)).toBeNull();
+  });
+});
+
+describe("Não é um compromisso (req. 51)", () => {
+  it("hides the event with a NOT_AN_EVENT feedback event, and Desfazer undoes both", async () => {
+    const e = await event("2026-12-10T18:00:00Z", { category: "DEADLINE" });
+    const result = await hideEvent(db, userId, e.id);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((await db.calendarEvent.findUniqueOrThrow({ where: { id: e.id } })).hidden).toBe(true);
+    expect(
+      await db.feedbackEvent.findUniqueOrThrow({ where: { id: result.feedbackId } }),
+    ).toMatchObject({
+      kind: "NOT_AN_EVENT",
+      category: "DEADLINE",
+      calendarEventId: e.id,
+      threadId: e.threadId,
+    });
+    expect((await loadAgenda(db, userId, week("2026-12-07"), TZ, NOW)).events).toEqual([]);
+    // Twice: nothing more to hide.
+    expect(await hideEvent(db, userId, e.id)).toEqual({ ok: false, reason: "not_found" });
+
+    expect(await unhideEvent(db, userId, result.feedbackId)).toEqual({ ok: true });
+    expect((await db.calendarEvent.findUniqueOrThrow({ where: { id: e.id } })).hidden).toBe(false);
+    expect(await db.feedbackEvent.count()).toBe(0);
+  });
+
+  it("doesn't touch someone else's event or feedback", async () => {
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com" } })).id;
+    const theirs = await event("2026-12-10T18:00:00Z", { owner: other });
+    expect(await hideEvent(db, userId, theirs.id)).toEqual({ ok: false, reason: "not_found" });
+    const hidden = await hideEvent(db, other, theirs.id);
+    if (!hidden.ok) throw new Error("expected ok");
+    expect(await unhideEvent(db, userId, hidden.feedbackId)).toEqual({ ok: false });
+    expect((await db.calendarEvent.findUniqueOrThrow({ where: { id: theirs.id } })).hidden).toBe(
+      true,
+    );
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   agendaUrl,
+  detailWhen,
+  namesLabel,
+  upcomingText,
   eventAriaLabel,
   eventOnDay,
   hourRange,
@@ -148,5 +151,22 @@ describe("list groups (req. 48, D33)", () => {
       ["Mais adiante", [later.id]],
     ]);
     expect(listGroups([past], TODAY, TZ)).toEqual([]);
+  });
+});
+
+describe("panel labels (req. 49)", () => {
+  it("writes when, who and the footer", () => {
+    const e = ev(sp("2026-12-10 10:00"), sp("2026-12-10 11:30"));
+    expect(detailWhen(e, TZ)).toBe("Qui 10/12 · 10:00–11:30");
+    const allDay = ev("2026-12-12T00:00:00.000Z", "2026-12-12T00:00:00.000Z", { allDay: true });
+    expect(detailWhen(allDay, TZ)).toBe("Sáb 12/12 · Dia todo");
+    expect(namesLabel([])).toBe("");
+    expect(namesLabel(["Ana"])).toBe("Ana");
+    expect(namesLabel(["Ana", "Bruno", "Carla"])).toBe("Ana, Bruno e Carla");
+    expect(upcomingText({ count: 10, lastDay: "2027-01-20" })).toBe(
+      '10 compromissos encontrados nos seus e-mails, de hoje até 20/01. "Não é um compromisso" tira o item só daqui.',
+    );
+    expect(upcomingText({ count: 1, lastDay: "2026-12-12" })).toMatch(/^1 compromisso encontrado /);
+    expect(upcomingText({ count: 0, lastDay: null })).toMatch(/^Nenhum compromisso/);
   });
 });

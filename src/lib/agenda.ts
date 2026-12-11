@@ -312,3 +312,30 @@ export const statusLabel: Record<CalendarEventStatus, string> = {
 
 /** Days between today and an event's day, for sorting the next one. */
 export const daysUntil = (day: string, today: string) => daysBetween(today, day);
+
+/** The detail panel's "Quando", as the design writes it: "Qui 10/12 · 10:00–11:30". */
+export function detailWhen(event: AgendaEvent, timeZone: string): string {
+  const day = dayLabel(eventDay(event, timeZone));
+  if (!event.allDay) return `${day} · ${timeRange(event, timeZone)}`;
+  const [from, to] = allDayDays(event);
+  return from === to ? `${day} · Dia todo` : `${day} – ${dayLabel(to)} · Dia todo`;
+}
+
+/** "Ana", "Ana e Bruno", "Ana, Bruno e Carla". */
+export function namesLabel(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
+}
+
+/** The panel's footer line (req. 49). */
+export function upcomingText(upcoming: { count: number; lastDay: string | null }): string {
+  const tail = '"Não é um compromisso" tira o item só daqui.';
+  if (upcoming.count === 0 || !upcoming.lastDay) {
+    return `Nenhum compromisso encontrado nos seus e-mails de hoje em diante. ${tail}`;
+  }
+  const noun =
+    upcoming.count === 1
+      ? "1 compromisso encontrado"
+      : `${upcoming.count} compromissos encontrados`;
+  return `${noun} nos seus e-mails, de hoje até ${shortDate(upcoming.lastDay)}. ${tail}`;
+}
