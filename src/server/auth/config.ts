@@ -11,6 +11,7 @@ import { routes } from "@/lib/routes";
 import { secrets, type SecretBox } from "../crypto/encryption";
 import { getDb } from "../db";
 import { enqueue } from "../jobs/queue";
+import { scheduleUserJobs } from "../jobs/schedules";
 import { log } from "../log";
 import { createPinboxAdapter, GOOGLE_PROVIDER, saveGoogleAccount } from "./adapter";
 
@@ -41,10 +42,19 @@ const authLog = log.child({ module: "auth" });
 export type AuthDeps = {
   /** Queues the 30-day Gmail import. Default: the pg-boss queue. */
   queueFirstSync: (userId: string) => Promise<unknown>;
+  /**
+   * After a sign-in when the import is already done (e.g. reconnecting after Google
+   * revoked access, 4.7): make sure the schedules exist and sync now instead of waiting.
+   */
+  resumeSync: (userId: string) => Promise<unknown>;
 };
 
 const defaultAuthDeps: AuthDeps = {
   queueFirstSync: (userId) => enqueue("firstSync", { userId }),
+  resumeSync: async (userId) => {
+    await scheduleUserJobs(userId);
+    await enqueue("historySync", { userId });
+  },
 };
 
 export function buildAuthConfig(
@@ -98,13 +108,13 @@ export function buildAuthConfig(
       async signIn({ user, account }) {
         if (account?.provider !== GOOGLE_PROVIDER || !user.id) return;
         const { firstSyncCompletedAt } = await saveGoogleAccount(db, box, user.id, account);
-        if (firstSyncCompletedAt) return;
         try {
-          // The queue allows one import per user at a time, so repeated sign-ins are safe.
-          await deps.queueFirstSync(user.id);
+          // The queues allow one sync per user at a time, so repeated sign-ins are safe.
+          if (firstSyncCompletedAt) await deps.resumeSync(user.id);
+          else await deps.queueFirstSync(user.id);
         } catch (error) {
           // Don't fail the sign-in over it: the next sign-in, or the scheduled sync, retries.
-          authLog.error("could not queue the first sync", { userId: user.id, err: error });
+          authLog.error("could not queue a sync", { userId: user.id, err: error });
         }
       },
     },

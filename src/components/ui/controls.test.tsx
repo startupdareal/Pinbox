@@ -25,6 +25,11 @@ describe("Switch", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 
+  it("has a 44 px tall touch target around the 32 px track (PRD §6)", () => {
+    render(<Row />);
+    expect(screen.getByRole("switch")).toHaveClass("h-11", "w-14");
+  });
+
   it("toggles on click and with the keyboard", async () => {
     const user = userEvent.setup();
     render(<Row />);

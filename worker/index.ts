@@ -2,9 +2,11 @@
 // Runs Gmail sync and LLM jobs from the pg-boss queue, apart from the web app.
 
 import { getEnv } from "@/env";
+import { getDb } from "@/server/db";
 import { log } from "@/server/log";
 import { handlers } from "@/server/jobs/handlers";
-import { startBoss } from "@/server/jobs/queue";
+import { getBoss } from "@/server/jobs/queue";
+import { reconcileSyncSchedules } from "@/server/jobs/schedules";
 import { registerHandlers } from "@/server/jobs/worker";
 
 async function main() {
@@ -13,11 +15,18 @@ async function main() {
   } catch {
     // No .env.local: the environment may already be set.
   }
-  const env = getEnv(); // fails fast, with a list of what's missing
+  getEnv(); // fails fast, with a list of what's missing
 
-  const boss = await startBoss(env.DATABASE_URL);
+  // The same instance jobs use to enqueue (process-thread, schedules): one per process.
+  const boss = await getBoss();
   const workers = await registerHandlers(boss, handlers);
   log.info("worker started", { queues: workers.length });
+  try {
+    await reconcileSyncSchedules({ db: getDb(), boss });
+  } catch (error) {
+    // Jobs still run; the schedules are checked again on the next start.
+    log.error("could not reconcile sync schedules", { err: error });
+  }
 
   let stopping = false;
   const stop = async (signal: string) => {

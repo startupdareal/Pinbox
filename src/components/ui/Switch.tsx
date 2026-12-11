@@ -19,7 +19,8 @@ export type SwitchProps = Naming & {
 
 /**
  * On/off toggle: <button role="switch" aria-checked> (PRD §6). A native button, so
- * Space and Enter toggle it. Track 56 × 32 px: lime when on, gray-700 when off.
+ * Space and Enter toggle it. Track 56 × 32 px (lime on, gray-700 off) in a 44 px tall
+ * button, so the touch target meets the PRD's 44 px.
  */
 export function Switch({
   checked,
@@ -40,20 +41,27 @@ export function Switch({
       aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
+      // 44 px tall hit area (PRD §6 touch targets); the visible track is the 32 px span.
       className={cx(
-        "relative inline-flex h-8 w-14 flex-none items-center rounded-full p-1",
-        "transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50",
-        checked ? "bg-primary" : "bg-gray-700",
+        "group inline-flex h-11 w-14 flex-none items-center rounded-full",
+        "disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
     >
       <span
         aria-hidden="true"
         className={cx(
-          "size-6 rounded-full bg-black transition-transform duration-200",
-          checked ? "translate-x-6" : "translate-x-0",
+          "inline-flex h-8 w-14 items-center rounded-full p-1 transition-colors duration-200",
+          checked ? "bg-primary" : "bg-gray-700",
         )}
-      />
+      >
+        <span
+          className={cx(
+            "size-6 rounded-full bg-black transition-transform duration-200",
+            checked ? "translate-x-6" : "translate-x-0",
+          )}
+        />
+      </span>
     </button>
   );
 }

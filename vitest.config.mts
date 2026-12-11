@@ -25,6 +25,7 @@ export default defineConfig({
             "tests/**/*.test.ts",
             "worker/**/*.test.ts",
             "prisma/**/*.test.ts",
+            "evals/**/*.test.ts",
           ],
           exclude: [dbTests],
           environment: "node",

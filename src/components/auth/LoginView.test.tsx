@@ -88,6 +88,19 @@ describe("LoginView", () => {
     );
   });
 
+  it("says Gmail was disconnected and its data is being deleted (task 10.2)", () => {
+    render(
+      <LoginView
+        action={vi.fn()}
+        cta={<LoginCta action={vi.fn()} problem={null} disconnected />}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Gmail desconectado");
+    expect(screen.getByRole("status")).toHaveTextContent("está apagando os post-its");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Entrar com Google" })).toBeInTheDocument();
+  });
+
   it("shows no notice and the normal label without a problem", () => {
     renderLogin();
     expect(screen.queryByRole("alert")).toBeNull();

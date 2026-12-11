@@ -19,13 +19,25 @@ const notices: Record<LoginProblem, { title: string; text: string }> = {
 export function LoginCta({
   action,
   problem,
+  disconnected = false,
 }: {
   action: SignInAction;
   problem: LoginProblem | null;
+  /** Just used "Desconectar Gmail" (10.2). */
+  disconnected?: boolean;
 }) {
   const notice = problem ? notices[problem] : null;
   return (
     <>
+      {disconnected && !notice && (
+        <div role="status" className="flex flex-col gap-1 rounded-m bg-white p-4">
+          <p className="text-body-m font-bold">Gmail desconectado</p>
+          <p className="text-body-s">
+            O Pinbox não lê mais a sua caixa e está apagando os post-its, resumos, contatos e
+            quadros feitos a partir dos seus e-mails. Para voltar, é só entrar com Google de novo.
+          </p>
+        </div>
+      )}
       {notice && (
         // role="alert": read out as soon as the page loads after Google sends the user back.
         <div role="alert" className="flex flex-col gap-1 rounded-m bg-white p-4">

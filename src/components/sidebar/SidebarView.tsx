@@ -12,6 +12,8 @@ import {
   NoteIcon,
   PlusIcon,
 } from "../icons";
+import type { SyncStatusData } from "@/lib/sync-status";
+import { SyncStatus } from "../sync/SyncStatus";
 import { Tag } from "../ui/Tag";
 import { iconButtonClasses } from "../ui/IconButton";
 
@@ -23,6 +25,8 @@ export type SidebarViewProps = {
   /** The connected Gmail address, or null while it loads. */
   email: string | null;
   boards: SidebarBoard[];
+  /** Sync status for the inbox card (4.7), or null while it loads. */
+  sync: SyncStatusData | null;
 };
 
 function NavItem({
@@ -60,7 +64,7 @@ function NavItem({
  * The sidebar on every signed-in screen (PRD req. 65). Pure markup: the current item
  * comes from `pathname`, so tests and the prerendered fallback can render it directly.
  */
-export function SidebarView({ pathname, email, boards }: SidebarViewProps) {
+export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps) {
   const section: SidebarSection = pathname ? sidebarSection(pathname) : { kind: "none" };
   const onSettings = section.kind === "settings";
   const onNewBoard = section.kind === "new-board";
@@ -69,15 +73,16 @@ export function SidebarView({ pathname, email, boards }: SidebarViewProps) {
     <nav
       aria-label={nav.main}
       className={cx(
-        "flex flex-col gap-10 bg-gray-300 px-6 py-8",
-        // Beside the content from 800 px up, stacked above it below (PRD req. 67).
+        "flex flex-col gap-6 bg-gray-300 px-6 py-6 nav:gap-10 nav:py-8",
+        // Beside the content from 800 px up, stacked above it below (PRD req. 67). Stacked,
+        // the spacing is tighter so the page starts sooner on a phone (10.7).
         "nav:sticky nav:top-0 nav:h-screen nav:w-60 nav:flex-none nav:overflow-y-auto",
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <Link
           href={routes.board}
-          className="flex items-center gap-2 text-heading-h6 text-black no-underline"
+          className="flex min-h-11 items-center gap-2 text-heading-h6 text-black no-underline"
         >
           <LogoMark />
           <span className="font-display">Pinbox</span>
@@ -157,6 +162,8 @@ export function SidebarView({ pathname, email, boards }: SidebarViewProps) {
           <LockIcon size={14} />
           {nav.readOnly}
         </Tag>
+        {/* The board shows it in its header, as in the design (6.3). */}
+        {sync && pathname !== routes.board && <SyncStatus initial={sync} />}
       </div>
     </nav>
   );

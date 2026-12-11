@@ -368,7 +368,10 @@ describe("Auth.js config", () => {
         if (options.queueFails) throw new Error("queue unreachable");
         return "job-1";
       });
-      const cfg = buildAuthConfig(env, db, box, { queueFirstSync });
+      const resumeSync = vi.fn(async () => {
+        if (options.queueFails) throw new Error("queue unreachable");
+      });
+      const cfg = buildAuthConfig(env, db, box, { queueFirstSync, resumeSync });
       const user = await createPinboxAdapter(db, box).createUser!({
         id: "x",
         email: "ana@empresa.com.br",
@@ -382,7 +385,7 @@ describe("Auth.js config", () => {
       }
       const event = cfg.events!.signIn! as (msg: unknown) => Promise<void>;
       await event({ user, account: googleAccount(user.id), isNewUser: !options.completed });
-      return { queueFirstSync, user };
+      return { queueFirstSync, resumeSync, user };
     }
 
     it("queues the 30-day import for a new user", async () => {
@@ -393,6 +396,15 @@ describe("Auth.js config", () => {
     it("doesn't queue it again once the first import has finished", async () => {
       const { queueFirstSync } = await signInOnce({ completed: true });
       expect(queueFirstSync).not.toHaveBeenCalled();
+    });
+
+    it("syncs right away when an imported account signs in again (reconnect, 4.7)", async () => {
+      const { resumeSync, user } = await signInOnce({ completed: true });
+      expect(resumeSync).toHaveBeenCalledWith(user.id);
+    });
+
+    it("still signs a returning user in when the queue is unreachable", async () => {
+      await expect(signInOnce({ completed: true, queueFails: true })).resolves.toBeDefined();
     });
 
     it("still signs the user in when the queue is unreachable", async () => {

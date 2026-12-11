@@ -20,7 +20,8 @@ export async function registerHandlers(
   for (const name of Object.keys(jobs) as JobName[]) {
     const job = jobs[name];
     const handler = handlers[name] as (payload: unknown) => Promise<void>;
-    const id = await boss.work(job.name, async (batch: Job<object>[]) => {
+    const options = { localConcurrency: job.localConcurrency ?? 1 };
+    const id = await boss.work(job.name, options, async (batch: Job<object>[]) => {
       for (const item of batch) {
         const started = Date.now();
         const jobLog = workerLog.child({ job: job.name, jobId: item.id });

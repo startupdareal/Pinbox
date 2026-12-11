@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { pageTitle } from "@/lib/copy";
+import { NewBoardScreen } from "@/components/boards/NewBoardScreen";
+import { buildBoard } from "./actions";
 
-export const metadata: Metadata = { title: "Novo quadro" };
+export const metadata: Metadata = { title: pageTitle.newBoard };
 
-export default function Page() {
-  return <PagePlaceholder title="Novo quadro" task="9.1" />;
+export default function NewBoardPage() {
+  return <NewBoardScreen onBuild={buildBoard} />;
 }

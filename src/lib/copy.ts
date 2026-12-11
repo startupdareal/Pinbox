@@ -110,6 +110,24 @@ export function threadSize(messages: number): string {
   return messages === 1 ? "1 e-mail" : `${messages} e-mails na conversa`;
 }
 
+/**
+ * The conversation page's details line (PRD req. 32), as in the design:
+ * "5 e-mails · 3 pessoas · 2 a 9 de dez · última mensagem há 2 h".
+ */
+export function conversationDetails(d: {
+  messages: number;
+  people: number;
+  range: string;
+  lastMessage: string;
+}): string {
+  return [
+    plural(d.messages, "e-mail", "e-mails"),
+    plural(d.people, "pessoa", "pessoas"),
+    d.range,
+    `última mensagem ${d.lastMessage}`,
+  ].join(" · ");
+}
+
 /** "Mostrando 3 de 8 notas". */
 export function showingNotes(shown: number, total: number): string {
   return `Mostrando ${shown} de ${plural(total, "nota", "notas")}`;
@@ -195,6 +213,30 @@ export const llmErrorMessage: Record<LlmErrorKind, string> = {
   UNKNOWN: "Algo deu errado ao falar com o provedor. Tente de novo.",
 };
 
+/** The call ran out of time: the server may be up but slow, e.g. a local model loading. */
+export const llmTimeoutMessage =
+  "O servidor demorou demais para responder. Um modelo local grande pode levar mais de um minuto para carregar: tente de novo em instantes.";
+
+/** Under "Testando a conexão…" for local providers, whose first answer can be slow. */
+export const llmLocalWaitHint = "Modelos locais podem levar mais de um minuto na primeira vez.";
+
+/** Why a server address was refused before any request (URL guard, task 3.5). */
+export const llmAddressMessage = {
+  INVALID_URL: "Esse endereço não é válido. Use um endereço que comece com http:// ou https://.",
+  PRIVATE_ADDRESS:
+    "Por segurança, o Pinbox não acessa endereços de redes privadas ou locais. Use um endereço público.",
+  UNRESOLVABLE: "Esse endereço não foi encontrado. Confira se ele está escrito corretamente.",
+} as const;
+
+/** Missing or invalid fields in the connection form. */
+export const llmFieldMessage = {
+  model: "Informe o nome do modelo.",
+  baseUrl: "Informe o endereço do servidor.",
+  deployment: "Informe o nome da implantação (deployment).",
+  apiKey: "Informe a chave de API.",
+  invalid: "Confira os dados da conexão.",
+} as const;
+
 /** Features that use the connection (PRD req. 61). */
 export const llmFeatures = [
   "Detectar e-mails importantes",
@@ -221,3 +263,18 @@ export const aiLanguageLabel: Record<AiLanguage, string> = {
   EN: "English",
   ES: "Español",
 };
+
+// ─── Page titles ────────────────────────────────────────────────────────────
+
+/**
+ * Titles used both by client screens and by server pages (metadata, loading states).
+ * They live here, not in the "use client" screen files: a server file that imports a
+ * value from a client file gets a client reference, not the string, so Next.js drops the
+ * <title> and a heading renders empty (found in 10.6).
+ */
+export const pageTitle = {
+  board: "Seu quadro",
+  skipped: "Ignorados",
+  contacts: "Contatos",
+  newBoard: "Novo quadro",
+} as const;

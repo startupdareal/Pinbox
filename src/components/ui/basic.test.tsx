@@ -34,7 +34,7 @@ describe("Button", () => {
       </Button>,
     );
     const button = screen.getByRole("button");
-    expect(button).toHaveClass("bg-cta", "text-white", "h-10");
+    expect(button).toHaveClass("bg-cta", "text-white", "h-11");
   });
 
   it("doesn't fire onClick when disabled", async () => {

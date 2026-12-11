@@ -5,10 +5,11 @@ import { loadSidebar } from "./sidebar";
 function fakeDb(account: { email: string } | null, boards: { id: string; name: string }[]) {
   const findUnique = vi.fn().mockResolvedValue(account);
   const findMany = vi.fn().mockResolvedValue(boards);
-  const db = { googleAccount: { findUnique }, customBoard: { findMany } } as unknown as Pick<
-    PrismaClient,
-    "googleAccount" | "customBoard"
-  >;
+  const db = {
+    googleAccount: { findUnique },
+    customBoard: { findMany },
+    settings: { findUnique: vi.fn().mockResolvedValue(null) },
+  } as unknown as Pick<PrismaClient, "googleAccount" | "customBoard" | "settings">;
   return { db, findUnique, findMany };
 }
 
@@ -18,12 +19,16 @@ describe("loadSidebar", () => {
   it("shows the connected Gmail address and the user's boards", async () => {
     const boards = [{ id: "b1", name: "Mudança de janeiro" }];
     const { db } = fakeDb({ email: "ana@empresa.com.br" }, boards);
-    expect(await loadSidebar(db, user)).toEqual({ email: "ana@empresa.com.br", boards });
+    expect(await loadSidebar(db, user)).toMatchObject({ email: "ana@empresa.com.br", boards });
   });
 
   it("falls back to the sign-in email without a Google account row", async () => {
     const { db } = fakeDb(null, []);
-    expect(await loadSidebar(db, user)).toEqual({ email: "ana@gmail.com", boards: [] });
+    expect(await loadSidebar(db, user)).toMatchObject({
+      email: "ana@gmail.com",
+      boards: [],
+      sync: { account: "NONE" },
+    });
   });
 
   it("only ever asks for this user's data, oldest board first", async () => {

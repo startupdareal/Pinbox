@@ -1,0 +1,66 @@
+// D1: after "Desconectar Gmail", delete everything made from the user's email right away.
+// Kept: the user row, Settings, the LLM connection (the user's own setup, not email data)
+// and the Google account row (status DISCONNECTED, no tokens), so signing in again works.
+
+import type { PrismaClient } from "@/generated/prisma/client";
+import { log as rootLog, type Logger } from "../log";
+
+type Db = Pick<
+  PrismaClient,
+  | "$transaction"
+  | "googleAccount"
+  | "feedbackEvent"
+  | "dailySummary"
+  | "customBoard"
+  | "contact"
+  | "thread"
+>;
+
+export type DeletedCounts = {
+  threads: number;
+  contacts: number;
+  customBoards: number;
+  dailySummaries: number;
+  feedbackEvents: number;
+};
+
+/** Deletes the user's email-derived data. Threads take their messages, notes and pins along. */
+export async function deleteEmailData(db: Db, userId: string): Promise<DeletedCounts> {
+  const where = { where: { userId } };
+  const [feedbackEvents, dailySummaries, customBoards, contacts, threads] = await db.$transaction([
+    db.feedbackEvent.deleteMany(where),
+    db.dailySummary.deleteMany(where),
+    db.customBoard.deleteMany(where),
+    db.contact.deleteMany(where),
+    db.thread.deleteMany(where),
+  ]);
+  return {
+    threads: threads.count,
+    contacts: contacts.count,
+    customBoards: customBoards.count,
+    dailySummaries: dailySummaries.count,
+    feedbackEvents: feedbackEvents.count,
+  };
+}
+
+/**
+ * The delete-user-data job. Runs only while the account is still disconnected: if the user
+ * signed in again before it ran, their new import must not be wiped.
+ */
+export async function runDeleteUserData(
+  deps: { db: Db; log?: Logger },
+  userId: string,
+): Promise<"deleted" | "skipped"> {
+  const log = deps.log ?? rootLog.child({ module: "delete-user-data" });
+  const account = await deps.db.googleAccount.findUnique({
+    where: { userId },
+    select: { status: true },
+  });
+  if (account?.status !== "DISCONNECTED") {
+    log.info("user data kept: account is connected again", { userId });
+    return "skipped";
+  }
+  const counts = await deleteEmailData(deps.db, userId);
+  log.info("user email data deleted", { userId, ...counts });
+  return "deleted";
+}

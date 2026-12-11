@@ -9,7 +9,12 @@ export const routes = {
   newBoard: "/quadros/novo",
   customBoard: (boardId: string) => `/quadros/${encodeURIComponent(boardId)}`,
   settings: "/configuracoes",
+  /** Settings → "Conexão com IA", from the board's no-AI and error states (D2, D8). */
+  settingsLlm: "/configuracoes#conexao-ia",
 } as const;
+
+/** The anchor of the "Conexão com IA" section on the Settings page. */
+export const LLM_SECTION_ID = "conexao-ia";
 
 /** Which sidebar item a page belongs to, so it can be marked as current (PRD req. 66). */
 export type SidebarSection =

@@ -1,7 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { SyncStatusData } from "@/lib/sync-status";
 import { expectNoAxeViolations } from "../../../tests/axe";
-import { SidebarView, type SidebarViewProps } from "./SidebarView";
+import type { SidebarViewProps } from "./SidebarView";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
+
+const { SidebarView } = await import("./SidebarView");
 
 const boards = [
   { id: "b1", name: "Mudança de janeiro" },
@@ -9,7 +15,15 @@ const boards = [
 ];
 
 function renderSidebar(props: Partial<SidebarViewProps> = {}) {
-  render(<SidebarView pathname="/quadro" email="ana@empresa.com.br" boards={[]} {...props} />);
+  render(
+    <SidebarView
+      pathname="/quadro"
+      email="ana@empresa.com.br"
+      boards={[]}
+      sync={null}
+      {...props}
+    />,
+  );
   return screen.getByRole("navigation", { name: "Principal" });
 }
 
@@ -99,5 +113,26 @@ describe("SidebarView", () => {
   it("has no axe violations", async () => {
     renderSidebar({ pathname: "/quadros/b1", boards });
     await expectNoAxeViolations(document.body);
+  });
+});
+
+describe("sync status in the sidebar", () => {
+  const sync: SyncStatusData = {
+    account: "ACTIVE",
+    syncState: "IDLE",
+    firstSyncDone: true,
+    lastSyncedAt: null,
+    lastSyncError: null,
+    timeZone: "America/Sao_Paulo",
+  };
+
+  it("shows on other pages and leaves the board's header to show it (6.3)", () => {
+    const { unmount } = render(
+      <SidebarView pathname="/contatos" email="a@b.com" boards={[]} sync={sync} />,
+    );
+    expect(screen.getByRole("status", { name: "Status da sincronização" })).toBeInTheDocument();
+    unmount();
+    render(<SidebarView pathname="/quadro" email="a@b.com" boards={[]} sync={sync} />);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

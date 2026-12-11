@@ -181,7 +181,12 @@ export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSumm
             companySource: company ? "DOMAIN" : null,
             lastEmailAt: entry.lastEmailAt,
             emailsFromUser: entry.emailsFromUser,
-            threads: { create: [...entry.threadIds].map((threadId) => ({ threadId })) },
+            threads: {
+              create: [...entry.threadIds].map((threadId) => ({
+                threadId,
+                lastSeenAt: entry.lastEmailAt,
+              })),
+            },
           },
         });
       }

@@ -102,9 +102,24 @@ describe(".env.example", () => {
     .filter((line) => /^[A-Z0-9_]+=/.test(line))
     .map((line) => line.slice(0, line.indexOf("=")));
 
+  // `pnpm eval` reads its own variables (evals/classify-thread/run.ts); the app never does.
+  const evalKeys = [
+    "EVAL_PROVIDER",
+    "EVAL_MODEL",
+    "EVAL_API_KEY",
+    "EVAL_BASE_URL",
+    "EVAL_DEPLOYMENT",
+  ];
+
   it("lists exactly the variables the app reads (NODE_ENV aside)", () => {
     const schemaKeys = Object.keys(envSchema.shape).filter((k) => k !== "NODE_ENV");
-    expect([...keys].sort()).toEqual([...schemaKeys].sort());
+    const appKeys = keys.filter((k) => !k.startsWith("EVAL_"));
+    expect([...appKeys].sort()).toEqual([...schemaKeys].sort());
+  });
+
+  it("lists the eval's variables, empty", () => {
+    expect(keys.filter((k) => k.startsWith("EVAL_")).sort()).toEqual([...evalKeys].sort());
+    for (const name of evalKeys) expect(file).toMatch(new RegExp(`^${name}=$`, "m"));
   });
 
   it("holds no secret values", () => {

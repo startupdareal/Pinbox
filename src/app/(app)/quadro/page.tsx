@@ -1,8 +1,58 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { pageTitle } from "@/lib/copy";
+import { Suspense } from "react";
+import { BoardScreen } from "@/components/board/BoardScreen";
+import { DailySummaryCard } from "@/components/board/DailySummaryCard";
+import { SkippedStrip } from "@/components/board/SkippedStrip";
+import { filterFromParam } from "@/lib/board";
+import { getBoardData } from "@/server/queries/board";
+import { markNoteDone, markNoteNotImportant, undoNoteFeedback } from "./actions";
 
-export const metadata: Metadata = { title: "Seu quadro" };
+export const metadata: Metadata = { title: pageTitle.board };
 
-export default function Page() {
-  return <PagePlaceholder title="Seu quadro" task="6.3" />;
+/** Loads the board (request-time data, behind Suspense). */
+async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["searchParams"] }) {
+  const [data, params] = await Promise.all([getBoardData(), searchParams]);
+  const { summary, summaryTime, skippedByReason, ...board } = data;
+  const skippedCount = Object.values(skippedByReason).reduce((sum, n) => sum + n, 0);
+  return (
+    <BoardScreen
+      {...board}
+      initialFilter={filterFromParam(params.filtro)}
+      hasSummary={summary !== null}
+      feedback={{
+        notImportant: markNoteNotImportant,
+        done: markNoteDone,
+        undo: undoNoteFeedback,
+      }}
+      skipped={<SkippedStrip byReason={skippedByReason} />}
+      summary={
+        <DailySummaryCard
+          summary={summary}
+          onBoard={board.notes.length}
+          skipped={skippedCount}
+          summaryTime={summaryTime}
+          now={new Date(board.now)}
+          timeZone={board.timeZone}
+        />
+      }
+    />
+  );
+}
+
+export default function BoardPage({ searchParams }: PageProps<"/quadro">) {
+  return (
+    <Suspense fallback={<BoardLoading />}>
+      <Board searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+function BoardLoading() {
+  return (
+    <div className="flex flex-col gap-8" aria-busy="true">
+      <h1 className="text-heading-h4">{pageTitle.board}</h1>
+      <p className="text-body-s">Carregando suas notas…</p>
+    </div>
+  );
 }
