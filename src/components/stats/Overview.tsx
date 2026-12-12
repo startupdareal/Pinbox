@@ -5,12 +5,7 @@
 
 import { formatNumber } from "@/lib/format";
 import { countWithShare, formatPercent, formatSeconds, type StatsPeriod } from "@/lib/stats";
-import {
-  formatCompactCount,
-  formatSavedTotal,
-  READING_CPM,
-  TRIAGE_SECONDS,
-} from "@/lib/time-saved";
+import { formatCompactCount, formatSavedTotal, READING_CPM } from "@/lib/time-saved";
 import type { StatsData } from "@/server/queries/stats";
 import { SavedChart } from "./SavedChart";
 import { SourcesPie } from "./SourcesPie";
@@ -28,9 +23,9 @@ export const overviewCopy = {
   postIts: "Viraram post-it",
   postItsShare: (share: string) => `${share} dos e-mails`,
   chars: "Caracteres que você não leu",
-  charsNote: "trocados por cards curtos",
+  charsNote: "em post-its e Ignorados",
   how: "Como a gente calcula",
-  formula: `tempo_lido(texto) = caracteres(texto) ÷ ${cpm} car/min\n\neconomia = Σ post-its [ tempo_lido(conversa) − tempo_lido(card) ]\n         + e-mails_ignorados × ${TRIAGE_SECONDS} s`,
+  formula: `tempo_lido(texto) = caracteres(texto) ÷ ${cpm} car/min\n\neconomia = Σ post-its [ tempo_lido(conversa) − tempo_lido(card) ]\n         + Σ ignorados [ tempo_lido(conversa) ]`,
   howItems: [
     [
       `${cpm} caracteres por minuto:`,
@@ -50,7 +45,7 @@ export const overviewCopy = {
     ],
     [
       "Ignorados:",
-      `${TRIAGE_SECONDS} segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters.`,
+      "o tempo de ler a conversa inteira, contado pelos caracteres como nos post-its. Não há card para descontar: você nem precisou abrir.",
     ],
   ],
   hood: "Por baixo do capô",

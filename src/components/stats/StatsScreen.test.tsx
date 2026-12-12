@@ -87,7 +87,13 @@ function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
       range: { from: days[0], to: days[6], bucket: "day", days: 7 },
       timeSaved: {
         totalMinutes: 292,
-        bySource: { TRIAGE: 94, NEEDS_REPLY: 90, NEEDS_ACTION: 50, DEADLINE: 30, GOOD_TO_KNOW: 28 },
+        bySource: {
+          SKIPPED: 94,
+          NEEDS_REPLY: 90,
+          NEEDS_ACTION: 50,
+          DEADLINE: 30,
+          GOOD_TO_KNOW: 28,
+        },
         buckets: days.map((start, i) => ({ start, minutes: [20, 35, 60, 41, 50, 46, 40][i] })),
         postIts: 52,
         skipped: 942,
@@ -163,7 +169,7 @@ describe("Visão geral (req. 23–27)", () => {
     expect(tiles).toHaveTextContent("Tempo economizado4h 52min≈ 42 min por dia");
     expect(tiles).toHaveTextContent("E-mails lidos pelo Pinbox994942 foram para Ignorados");
     expect(tiles).toHaveTextContent("Viraram post-it525,2% dos e-mails");
-    expect(tiles).toHaveTextContent("Caracteres que você não leu231 miltrocados por cards curtos");
+    expect(tiles).toHaveTextContent("Caracteres que você não leu231 milem post-its e Ignorados");
   });
 
   it("adds the weeks for 'Desde o início'", () => {
@@ -230,7 +236,7 @@ describe("Visão geral (req. 23–27)", () => {
     renderStats();
     expect(
       screen.getByRole("img", {
-        name: "De onde vem a economia: Ignorados (triagem de 6 s) 32%, Precisa responder 31%, Precisa de ação 17%, Prazos 10%, Para saber 10%.",
+        name: "De onde vem a economia: Ignorados 32%, Precisa responder 31%, Precisa de ação 17%, Prazos 10%, Para saber 10%.",
       }),
     ).toBeInTheDocument();
     expect(document.querySelectorAll("[data-slice]")).toHaveLength(5);
@@ -242,14 +248,14 @@ describe("Visão geral (req. 23–27)", () => {
     const reply = document.querySelector('[data-slice="NEEDS_REPLY"]')!;
     await userEvent.hover(reply);
     expect(reply).toHaveAttribute("opacity", "1");
-    expect(document.querySelector('[data-slice="TRIAGE"]')).toHaveAttribute("opacity", "0.3");
+    expect(document.querySelector('[data-slice="SKIPPED"]')).toHaveAttribute("opacity", "0.3");
     expect(reply.querySelector("title")).toHaveTextContent("Precisa responder: 90 min · 31%");
   });
 
   it("says so when nothing was saved, instead of an empty pie", () => {
     const d = data();
     d.overview.timeSaved.bySource = {
-      TRIAGE: 0,
+      SKIPPED: 0,
       NEEDS_REPLY: 0,
       NEEDS_ACTION: 0,
       DEADLINE: 0,
@@ -268,6 +274,12 @@ describe("Visão geral (req. 23–27)", () => {
       "Quando conta: todo post-it gerado conta no dia em que a IA o criou, esteja aberto, resolvido ou rejeitado.",
     );
     expect(how).toHaveTextContent("esse tempo já estava no total: nada é somado de novo.");
+    // Ignorados count their conversation's characters, not a flat triage time (2026-12-12).
+    expect(how).toHaveTextContent("+ Σ ignorados [ tempo_lido(conversa) ]");
+    expect(how).toHaveTextContent(
+      "Ignorados: o tempo de ler a conversa inteira, contado pelos caracteres como nos post-its.",
+    );
+    expect(how).not.toHaveTextContent("6 s");
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
     const rows = within(hood)
       .getAllByRole("term")

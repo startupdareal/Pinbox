@@ -84,6 +84,7 @@ Each one is the simplest reasonable option. Change any of them before we reach t
 | D51 | Stats cache (Tech. §7) | Per user and period for 60 seconds, with the Next.js cache API this version provides (read its guide in 6.2). The page isn't static: it reads the session. |
 | D52 | URL state | Board: `/quadro?filtro=resolvidos&dias=3`. Stats: `/stats?periodo=30&aba=rejeitados` (`periodo` = `7`, `30` or `tudo`; 7 and `visao-geral` are the plain URL). Agenda: `/agenda?semana=2026-12-07&vista=lista&evento=<id>`. |
 | D53 | Matrix text color (req. 38) | The PRD's "white text above 0.45" puts white on gray at about 3.4:1 for cells from 0.46 to 0.53, below the 4.5:1 in §6. Each cell takes white or black, whichever contrasts more with it; that switches at about 0.54, where both pass. The opacity formula is unchanged. |
+| D69 | Time saved by an email the AI skipped (req. 32; owner, 2026-12-12) | Its conversation's reading time by its characters, `threadChars ÷ READING_CPM`, with no card subtracted: the user never opened it. Replaces the flat 6 s of triage (`TRIAGE_SECONDS` removed). A skipped note from before v2 has `threadChars = 0` and counts 0, like the post-its of that time (D35). The pie's first slice is "Ignorados"; "Caracteres que você não leu" includes them ("em post-its e Ignorados"). |
 
 ### Changes to D1–D27
 

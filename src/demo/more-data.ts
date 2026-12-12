@@ -456,7 +456,7 @@ export const demoMoreData: SeedExtension = (kit) => {
     );
   });
 
-  // Skipped mail over the same eight weeks: about one a day, for the triage slice.
+  // Skipped mail over the same eight weeks: about one a day, for the Ignorados slice.
   const senders: [string, SkipReason, Person][] = [
     [
       "Sua newsletter semanal de marketing",

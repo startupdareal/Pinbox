@@ -100,7 +100,9 @@ describe("loadStats: Visão geral", () => {
     await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166 * 2 + 100, 100);
     // A D13 switch moved it to Skipped on the board; Stats still counts the AI's category.
     await note("DEADLINE", "2026-12-11T12:00:00Z", 1166 + 50, 50, { category: "SKIPPED" });
-    await note("SKIPPED", "2026-12-09T12:00:00Z", 0);
+    // Ignorados count their whole conversation (no card to subtract); one from before v2
+    // has no measure and counts 0 (D35).
+    await note("SKIPPED", "2026-12-09T12:00:00Z", 1166 * 4, 300);
     await note("SKIPPED", "2026-12-09T13:00:00Z", 0);
     // 02:00 UTC on Dec 5 is Dec 4 in São Paulo: outside the 7 days.
     await note("NEEDS_REPLY", "2026-12-05T02:00:00Z", 99999);
@@ -112,9 +114,15 @@ describe("loadStats: Visão geral", () => {
     expect(overview.range).toEqual({ from: "2026-12-05", to: TODAY, bucket: "day", days: 7 });
     expect(overview.timeSaved.postIts).toBe(2);
     expect(overview.timeSaved.skipped).toBe(2);
-    expect(overview.timeSaved.charsNotRead).toBe(1166 * 3);
-    expect(overview.timeSaved.bySource).toMatchObject({ NEEDS_REPLY: 2, DEADLINE: 1 });
-    expect(overview.timeSaved.bySource.TRIAGE).toBeCloseTo(0.2);
+    expect(overview.timeSaved.charsNotRead).toBe(1166 * 7);
+    expect(overview.timeSaved.bySource).toEqual({
+      SKIPPED: 4,
+      NEEDS_REPLY: 2,
+      NEEDS_ACTION: 0,
+      DEADLINE: 1,
+      GOOD_TO_KNOW: 0,
+    });
+    expect(overview.timeSaved.totalMinutes).toBe(7);
     expect(overview.timeSaved.buckets).toHaveLength(7);
     expect(overview.timeSaved.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBe(2);
   });

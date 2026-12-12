@@ -817,7 +817,7 @@ export function buildSeed(now: Date, extend?: SeedExtension): SeedData {
     );
   });
 
-  // Older newsletters and notifications, for the triage slice over the month.
+  // Older newsletters and notifications, for the Ignorados slice over the month.
   for (let i = 0; i < 10; i += 1) {
     const daysAgo = 8 + i * 2;
     const subject = `Boletim semanal nº ${200 + i}`;

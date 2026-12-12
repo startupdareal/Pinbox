@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { pieSlices, placePieLabels, PIE_LAYOUT, slicePath } from "@/lib/charts";
 import { formatNumber } from "@/lib/format";
-import { TIME_SAVED_SOURCES, TRIAGE_SECONDS, type TimeSavedSource } from "@/lib/time-saved";
+import { TIME_SAVED_SOURCES, type TimeSavedSource } from "@/lib/time-saved";
 
 export const sourceLabel: Record<TimeSavedSource, string> = {
-  TRIAGE: `Ignorados (triagem de ${TRIAGE_SECONDS} s)`,
+  SKIPPED: "Ignorados",
   NEEDS_REPLY: "Precisa responder",
   NEEDS_ACTION: "Precisa de ação",
   DEADLINE: "Prazos",
@@ -19,7 +19,7 @@ export const sourceLabel: Record<TimeSavedSource, string> = {
 
 /** Fill classes from the color-checked palette (globals.css), never the note colors. */
 const sourceFill: Record<TimeSavedSource, string> = {
-  TRIAGE: "fill-chart-triage",
+  SKIPPED: "fill-chart-triage",
   NEEDS_REPLY: "fill-chart-reply",
   NEEDS_ACTION: "fill-chart-action",
   DEADLINE: "fill-chart-deadline",

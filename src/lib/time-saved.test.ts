@@ -10,7 +10,7 @@ import {
   savedMinutes,
   summarizeTimeSaved,
   TIME_SAVED_SOURCES,
-  TRIAGE_SECONDS,
+  charsNotRead,
   type TimeSavedNote,
 } from "./time-saved";
 
@@ -25,7 +25,6 @@ const note = (
 describe("time saved: constants and one note (PRD 0002 req. 31, 33)", () => {
   it("uses the PRD's constants", () => {
     expect(READING_CPM).toBe(1166);
-    expect(TRIAGE_SECONDS).toBe(6);
   });
 
   it("is (thread − card) ÷ 1166 minutes, never negative", () => {
@@ -39,18 +38,19 @@ describe("time saved: constants and one note (PRD 0002 req. 31, 33)", () => {
 describe("computeTimeSaved (req. 32–35)", () => {
   const period = { from: "2026-12-05", to: "2026-12-11", timeZone: TZ, bucket: "day" as const };
 
-  it("sums post-its and 6 s per skipped email, per source, inside the period only", () => {
+  it("sums post-its and skipped emails by their characters, per source, inside the period only", () => {
     const notes = [
       note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166 * 2 + 100, 100), // 2 min
       note("DEADLINE", "2026-12-11T12:00:00Z", 1166 + 50, 50), // 1 min
-      note("SKIPPED", "2026-12-09T12:00:00Z", 9000),
-      note("SKIPPED", "2026-12-09T13:00:00Z", 9000),
+      // Ignorados: the whole conversation, the card isn't subtracted (owner, 2026-12-12).
+      note("SKIPPED", "2026-12-09T12:00:00Z", 1166 * 4, 300), // 4 min
+      note("SKIPPED", "2026-12-09T13:00:00Z", 0), // before v2: unmeasured (D35)
       note("NEEDS_REPLY", "2026-12-04T12:00:00Z", 99999), // before the period
     ];
     const result = computeTimeSaved(notes, period);
-    expect(result.totalMinutes).toBeCloseTo(3 + 2 * (6 / 60));
+    expect(result.totalMinutes).toBe(7);
     expect(result.bySource).toEqual({
-      TRIAGE: 0.2,
+      SKIPPED: 4,
       NEEDS_REPLY: 2,
       NEEDS_ACTION: 0,
       DEADLINE: 1,
@@ -58,7 +58,14 @@ describe("computeTimeSaved (req. 32–35)", () => {
     });
     expect(result.postIts).toBe(2);
     expect(result.skipped).toBe(2);
-    expect(result.charsNotRead).toBe(1166 * 3);
+    expect(result.charsNotRead).toBe(1166 * 7);
+  });
+
+  it("counts a skipped email's whole conversation and a post-it's conversation minus its card", () => {
+    expect(charsNotRead("SKIPPED", { threadChars: 5000, cardChars: 300 })).toBe(5000);
+    expect(charsNotRead("NEEDS_ACTION", { threadChars: 5000, cardChars: 300 })).toBe(4700);
+    expect(charsNotRead("GOOD_TO_KNOW", { threadChars: 100, cardChars: 300 })).toBe(0);
+    expect(charsNotRead("SKIPPED", { threadChars: 0, cardChars: 300 })).toBe(0);
   });
 
   it("groups by the local day the note was created, with every day of the period", () => {

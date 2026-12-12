@@ -1,27 +1,28 @@
 // Time saved (PRD 0002 §4.6, req. 28–35): how much reading the cards spared the user. One
 // pure calculation, used by the resolve snackbar and by Stats, so both always agree.
 //
-//   savedMinutes(note) = max(0, threadChars − cardChars) ÷ READING_CPM
-//   period            = Σ savedMinutes(non-skipped notes created in it)
-//                       + skippedCount × TRIAGE_SECONDS ÷ 60
+//   post-it   = max(0, threadChars − cardChars) ÷ READING_CPM
+//   Ignorado  = threadChars ÷ READING_CPM   (the whole conversation: nothing read instead)
+//   period    = Σ over the notes created in it
+//
+// An email the AI skipped counts the reading time of its conversation, by its characters,
+// like a post-it but with no card to subtract: the user didn't open it (the owner's rule,
+// 2026-12-12; until then a flat 6 s of triage).
 //
 // Notes count by the day they were created (when the AI analysed the thread), in the
 // user's time zone, whatever their status: every generated post-it saved its reading time
 // when it was made, open, resolved or rejected (req. 35: the user read the card instead of
 // the thread). The resolve snackbar only shows that note's share; resolving adds nothing.
-// Failed (fallback) notes count 0: their threadChars is 0.
+// Failed (fallback) notes and notes from before v2 (D35) count 0: their threadChars is 0.
 
 import type { NoteCategory } from "@/generated/prisma/enums";
 import { addDays, daysBetween, localDay, mondayOf } from "./local-day";
 
 /** Characters per minute: silent reading speed in Portuguese (IReST). */
 export const READING_CPM = 1166;
-/** Seconds to look at a skipped email's subject and decide it doesn't matter. */
-export const TRIAGE_SECONDS = 6;
-
-/** The pie's slices, in their fixed order (req. 25): triage, then the four categories. */
+/** The pie's slices, in their fixed order (req. 25): Ignorados, then the four categories. */
 export const TIME_SAVED_SOURCES = [
-  "TRIAGE",
+  "SKIPPED",
   "NEEDS_REPLY",
   "NEEDS_ACTION",
   "DEADLINE",
@@ -36,10 +37,21 @@ export function savedMinutes({ threadChars, cardChars }: CharCounts): number {
   return Math.max(0, threadChars - cardChars) / READING_CPM;
 }
 
+/**
+ * Characters a note spared the user: the conversation minus the card for a post-it, the
+ * whole conversation for an email the AI skipped. The Stats query computes the same in SQL.
+ */
+export function charsNotRead(
+  category: NoteCategory,
+  { threadChars, cardChars }: CharCounts,
+): number {
+  return category === "SKIPPED" ? Math.max(0, threadChars) : Math.max(0, threadChars - cardChars);
+}
+
 export type TimeSavedNote = CharCounts & {
   /** When the AI analysed the thread: the note's creation time. */
   createdAt: Date;
-  /** What the AI decided (D42); SKIPPED counts as triage. */
+  /** What the AI decided (D42); SKIPPED is "Ignorados". */
   category: NoteCategory;
 };
 
@@ -57,14 +69,14 @@ export type TimeSavedSummary = {
   /** Non-skipped notes in the period ("Viraram post-it"). */
   postIts: number;
   skipped: number;
-  /** Σ max(0, threadChars − cardChars) over the post-its ("Caracteres que você não leu"). */
+  /** Σ charsNotRead over every note, Ignorados included ("Caracteres que você não leu"). */
   charsNotRead: number;
 };
 
 /**
  * Notes already added up by local day and category, as the Stats query returns them
- * (Tech. §7: SQL aggregates, not every note). `charsNotRead` is Σ max(0, threadChars −
- * cardChars) over the group, so its minutes are exactly the sum of each note's.
+ * (Tech. §7: SQL aggregates, not every note). `charsNotRead` is Σ charsNotRead(note) over
+ * the group, so its minutes are exactly the sum of each note's.
  */
 export type TimeSavedGroup = {
   /** The local day the notes were created, "YYYY-MM-DD". */
@@ -89,7 +101,7 @@ export function computeTimeSaved(
       day: localDay(note.createdAt, period.timeZone),
       category: note.category,
       count: 1,
-      charsNotRead: Math.max(0, note.threadChars - note.cardChars),
+      charsNotRead: charsNotRead(note.category, note),
     })),
     period,
   );
@@ -118,17 +130,11 @@ export function summarizeTimeSaved(
   let charsNotRead = 0;
   for (const group of groups) {
     if (group.day < period.from || group.day > period.to) continue;
-    let minutes: number;
-    if (group.category === "SKIPPED") {
-      skipped += group.count;
-      minutes = (group.count * TRIAGE_SECONDS) / 60;
-      bySource.TRIAGE += minutes;
-    } else {
-      postIts += group.count;
-      minutes = savedMinutes({ threadChars: group.charsNotRead, cardChars: 0 });
-      charsNotRead += group.charsNotRead;
-      bySource[group.category] += minutes;
-    }
+    if (group.category === "SKIPPED") skipped += group.count;
+    else postIts += group.count;
+    const minutes = group.charsNotRead / READING_CPM;
+    charsNotRead += group.charsNotRead;
+    bySource[group.category] += minutes;
     const key = keyOf(group.day);
     buckets.set(key, (buckets.get(key) ?? 0) + minutes);
   }

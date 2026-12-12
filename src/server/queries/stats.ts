@@ -74,7 +74,9 @@ async function noteGroups(
     SELECT to_char(n.created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
            n.llm_category::text AS category,
            count(*)::int AS count,
-           coalesce(sum(greatest(n.thread_chars - n.card_chars, 0)), 0)::float8 AS chars
+           -- charsNotRead() in time-saved.ts: a skipped email spares its whole conversation.
+           coalesce(sum(CASE WHEN n.llm_category = 'SKIPPED' THEN greatest(n.thread_chars, 0)
+                             ELSE greatest(n.thread_chars - n.card_chars, 0) END), 0)::float8 AS chars
     FROM notes n
     WHERE n.user_id = ${userId}::uuid
       AND (n.created_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date

@@ -14,7 +14,7 @@ import {
   DEMO_BUILD_MS,
 } from "./actions";
 import { getState, getWorld, resetForTests } from "./store";
-import { savedMinutes } from "@/lib/time-saved";
+import { READING_CPM, savedMinutes } from "@/lib/time-saved";
 import {
   agendaData,
   boardData,
@@ -136,9 +136,16 @@ describe("demo Stats: every generated post-it counts once", () => {
     );
     expect(stats.timeSaved.postIts).toBe(postIts.length);
     expect(stats.timeSaved.skipped).toBe(inPeriod.length - postIts.length);
+    // Ignorados count their whole conversation by its characters (2026-12-12).
+    const skipped = inPeriod.filter((n) => n.llmCategory === "SKIPPED");
+    expect(skipped.every((n) => n.threadChars > 0)).toBe(true);
     const minutes =
-      postIts.reduce((sum, n) => sum + savedMinutes(n), 0) + (stats.timeSaved.skipped * 6) / 60;
+      postIts.reduce((sum, n) => sum + savedMinutes(n), 0) +
+      skipped.reduce((sum, n) => sum + n.threadChars / READING_CPM, 0);
     expect(stats.timeSaved.totalMinutes).toBeCloseTo(minutes);
+    expect(stats.timeSaved.bySource.SKIPPED).toBeCloseTo(
+      skipped.reduce((sum, n) => sum + n.threadChars / READING_CPM, 0),
+    );
   });
 
   it("doesn't change when a note is resolved or rejected: the ✓ only shows its share", async () => {

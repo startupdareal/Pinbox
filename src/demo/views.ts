@@ -23,7 +23,7 @@ import {
   type StatsPeriod,
 } from "@/lib/stats";
 import type { SyncStatusData } from "@/lib/sync-status";
-import { summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
+import { charsNotRead, summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
 import {
   boardCategory,
   switchedOffCategories,
@@ -395,7 +395,7 @@ export function statsData(
     const key = `${day}|${note.llmCategory}`;
     const group = groups.get(key) ?? { day, category: note.llmCategory, count: 0, charsNotRead: 0 };
     group.count += 1;
-    group.charsNotRead += Math.max(note.threadChars - note.cardChars, 0);
+    group.charsNotRead += charsNotRead(note.llmCategory, note);
     groups.set(key, group);
   }
 
