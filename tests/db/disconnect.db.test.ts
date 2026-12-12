@@ -71,6 +71,9 @@ async function makeUser(email: string) {
       sortAt: at,
     },
   });
+  await db.timeSavedEntry.create({
+    data: { userId: id, noteId: note.id, day: at, newChars: 2400, cardChars: 150 },
+  });
   const contact = await db.contact.create({
     data: { userId: id, email: `c${seq}@exemplo.com`, lastEmailAt: at },
   });
@@ -142,6 +145,7 @@ async function emailData(id: string) {
     threads: await db.thread.count(where),
     messages: await db.messageMeta.count(where),
     notes: await db.note.count(where),
+    timeEntries: await db.timeSavedEntry.count(where),
     contacts: await db.contact.count(where),
     threadContacts: await db.threadContact.count({ where: { thread: { userId: id } } }),
     customBoards: await db.customBoard.count(where),
@@ -157,6 +161,7 @@ const nothing = {
   threads: 0,
   messages: 0,
   notes: 0,
+  timeEntries: 0,
   contacts: 0,
   threadContacts: 0,
   customBoards: 0,
@@ -300,6 +305,7 @@ describe("delete-user-data (D1)", () => {
     const other = await emailData(otherId);
     expect(other.threads).toBe(1);
     expect(other.notes).toBe(1);
+    expect(other.timeEntries).toBe(1);
     expect(other.customBoards).toBe(1);
   });
 

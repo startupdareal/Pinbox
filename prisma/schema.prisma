@@ -43,6 +43,7 @@ model User {
   dailySummaries DailySummary[]
   calendarEvents CalendarEvent[]
   llmCalls       LlmCall[]
+  timeEntries    TimeSavedEntry[]
 
   @@map("users")
 }
@@ -327,9 +328,12 @@ model Note {
   /// Characters of the cleaned conversation text the AI read, before the D19 budget cut
   /// (PRD 0002 req. 31). Only the count: the text itself is never stored. 0 = unknown
   /// (fallback notes and notes from before v2, D35), which counts as no time saved.
-  threadChars Int @default(0) @map("thread_chars")
+  threadChars  Int       @default(0) @map("thread_chars")
   /// Characters of the card text: title + summary + task (PRD 0002 req. 31).
-  cardChars   Int @default(0) @map("card_chars")
+  cardChars    Int       @default(0) @map("card_chars")
+  /// The sentAt of the newest message a time-saved entry with time data covered (PRD 0004
+  /// req. 2, D72). Messages after it are new to the next analysis. Null until then.
+  coveredUntil DateTime? @map("covered_until") @db.Timestamptz(3)
 
   /// prompts/<name>.vN.md that produced this note, e.g. "classify-thread.v1".
   promptVersion String?      @map("prompt_version")
@@ -342,12 +346,40 @@ model Note {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  thread Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  events CalendarEvent[]
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread      Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  events      CalendarEvent[]
+  timeEntries TimeSavedEntry[]
 
   @@index([userId, status, category, sortAt(sort: Desc)])
   @@map("notes")
+}
+
+/// One analysis's share of a note's time saved (PRD 0004 req. 2, D71): the messages it
+/// covered that no earlier entry of the note did. Counts and a date only, never text.
+/// Stats adds entries up by `day`, joined to the note's current category and status (D75).
+model TimeSavedEntry {
+  id     String @id @default(uuid(7)) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  noteId String @map("note_id") @db.Uuid
+
+  /// Local day (Settings.timeZone when written, D87) of the newest message covered.
+  day        DateTime @db.Date
+  /// Cleaned characters of the newly covered messages (D73).
+  newChars   Int      @map("new_chars")
+  /// The card's characters after this analysis.
+  cardChars  Int      @map("card_chars")
+  /// A failed analysis or an unmeasured old note: counts in Coverage, not in Time (D74, D86).
+  noTimeData Boolean  @default(false) @map("no_time_data")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([userId, day])
+  @@index([noteId])
+  @@map("time_saved_entries")
 }
 
 enum NoteCategory {

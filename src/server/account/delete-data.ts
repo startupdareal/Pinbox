@@ -29,7 +29,10 @@ export type DeletedCounts = {
   llmCalls: number;
 };
 
-/** Deletes the user's email-derived data. Threads take their messages, notes and pins along. */
+/**
+ * Deletes the user's email-derived data. Threads take their messages, notes and pins along,
+ * and the notes take their time-saved entries (PRD 0004).
+ */
 export async function deleteEmailData(db: Db, userId: string): Promise<DeletedCounts> {
   const where = { where: { userId } };
   const [

@@ -1,0 +1,143 @@
+# Tasks: Pinbox v4 — Stats for nerds shows time, coverage and trust
+
+Source: [`0004-prd-stats-value.md`](0004-prd-stats-value.md) · Builds on [`tasks-0001-prd-pinbox-mvp.md`](tasks-0001-prd-pinbox-mvp.md), [`tasks-0002-prd-pinbox-v2.md`](tasks-0002-prd-pinbox-v2.md) and [`tasks-0003-prd-landing-video.md`](tasks-0003-prd-landing-video.md) (D1–D70 still apply unless changed below) · Design: Stats for nerds (Visão geral) and Quadro artboards of https://claude.ai/code/artifact/cbeec7cf-d9a7-4356-ba30-f0de24150848 · Owner's spec (pt-BR): https://claude.ai/artifact/UXFjoBrVEnNxoQhiTnNkha
+
+How we work: one sub-task at a time. After each one: run the tests and `pnpm build`, check it off here with a "Done:" note, stop and report. Commit when a parent task is complete. Before using a Next.js API, read its guide in `node_modules/next/dist/docs/` (AGENTS.md).
+
+Hard rules: never store email text (the ledger holds character counts and dates only, and `tests/guards/schema.test.ts` keeps passing); the Gmail read-only and Calendar guard tests keep passing; the SQL and `time-saved.ts` give the same numbers, with a test that compares them; no secrets in commits.
+
+## Relevant Files
+
+### Schema and writing the ledger
+
+- `prisma/schema.prisma`: new model `TimeSavedEntry` (D71) and `Note.coveredUntil` (D72); relations from `User` and `Note`.
+- `prisma/migrations/<timestamp>_v4_time_saved_entries/migration.sql` (new): the table, its `(user_id, day)` index and the column.
+- `tests/guards/schema.test.ts`: no change expected; it must still pass with the new model (counts and dates only).
+- `src/server/analysis/process-thread.ts`: per-message characters, which messages are new (D72), and the entry in the note's transaction (D73, D74).
+- `src/server/notes/time-entries.ts` (new): pure helpers — the new messages after `coveredUntil`, the entry to write, the local `day`.
+- `src/server/notes/backfill-time-entries.ts` + `scripts/backfill-time-entries.ts` (new): `pnpm notes:backfill-time-entries` (req. 14, D78).
+- `package.json`: the `notes:backfill-time-entries` script.
+- `tests/db/process-thread.db.test.ts`: first analysis, a new message, no new message, failed analysis then success.
+- `tests/db/backfill-time-entries.db.test.ts` (new).
+
+### Calculation and queries
+
+- `src/lib/time-saved.ts`: `summarizeTimeSaved` extended (avoided, triage, with, without, pages, no-time-data count, per-day bars); `TRIAGE_SECONDS = 6` comes back; `charsNotRead` goes; `resolvedSnackbar` reads the note's entries (req. 13).
+- `src/lib/time-saved.test.ts`: the PRD's list (floor at zero, rejected and undone, rescued, switched-off type, new messages only, "—" cases, `max(0, …)`, bars add up).
+- `src/lib/stats.ts`: `statsRange` start for "Desde o início" (D80), days for "≈ N min por dia" (D79), `summarizeRejections` on the new `created` (req. 28); new pure summaries for Coverage and Trust.
+- `src/server/queries/stats.ts`: entries grouped by `day`, the note's current `category` and `status` (D75); coverage, trust and calendar counts; the 60 s cache (D51) also serves the board line.
+- `src/server/queries/board.ts`, `src/lib/board.ts`: each note's saved characters from its entries, for the snackbar.
+- `tests/db/stats.db.test.ts`: the new rules on the database, and the SQL = TypeScript comparison on one fixture.
+
+### UI
+
+- `src/components/stats/StatsScreen.tsx`: header subtitle; "Ver onde a IA erra" switches the tab like the tab bar does (D52).
+- `src/components/stats/Overview.tsx`: the Time tiles, the "sem dados de tempo" note, the empty state, the block order.
+- `src/components/stats/Coverage.tsx` (new): "O que não passou batido".
+- `src/components/stats/Trust.tsx` (new): "Acerto da triagem" with the low-data strip.
+- `src/components/stats/SavedChart.tsx`: title, tooltip and label text, no 1% minimum.
+- `src/components/stats/SourcesPie.tsx`: title; the Ignorados slice is triage.
+- `src/components/stats/StatTile.tsx`: an optional category square (Coverage).
+- `src/components/stats/Rejections.tsx`: no visible change; uses the new `created`.
+- `src/components/stats/StatsScreen.test.tsx` and new tests for each block.
+- `src/components/board/DailySummaryCard.tsx` (+ test): the 7-day line (req. 29).
+- `src/app/(app)/quadro/page.tsx`: passes the 7-day numbers to the card.
+- `src/lib/copy.ts` or the components' own copy objects: the new pt-BR strings, written once.
+
+### Demo
+
+- `src/demo/views.ts`, `src/demo/world.ts`, `src/demo/more-data.ts`: entries for the demo's notes, Stats and the board line under the new rules (D83).
+- `src/demo/demo.test.ts`.
+
+## Decisions (Open Questions, review points and changes to D1–D70)
+
+Each one is the simplest reasonable option that follows the PRD. Change any of them before we reach the task that uses it.
+
+### Open Questions in the PRD (defaults kept)
+
+| #   | Question | Decision |
+| --- | --- | --- |
+| D71 | The ledger (req. 2) | A table `time_saved_entries`: `id`, `userId`, `noteId` (cascade on the note), `day` (`@db.Date`), `newChars`, `cardChars`, `noTimeData` (boolean, req. 2 and 22), `createdAt`. Index `(userId, day)`. Ints, a date and a flag: no text, so the schema guard passes untouched. |
+| D72 | Knowing which messages are new (req. 2) | `Note.coveredUntil` (timestamp, null until the first entry): the `sentAt` of the newest message an entry with time data covered. New messages = visible messages with `sentAt > coveredUntil`. No per-message flag. A message that arrives later with an older `sentAt` than the marker isn't counted; that's rare and it only under-counts. |
+| D73 | What an entry counts | The same cleaned characters `threadChars` uses today (every visible message of the thread, the user's own replies included, before the token cap), but only for the new messages. `cardChars` is the card after this analysis. `day` = the local day, in `Settings.timeZone` when written, of the newest message the analysis covered. |
+| D74 | A failed analysis (the gray note) | Writes an entry with `newChars = 0`, `noTimeData = true`, and **doesn't move `coveredUntil`**. The next successful analysis of that note deletes its `noTimeData` entries in the same transaction and writes one real entry for every message after the marker. So a fixed note gets its time once, and isn't counted both as "sem dados de tempo" and in Time. |
+| D75 | Which category and status Stats uses (req. 3) | The note's **current** `category` and `status`, joined at query time. A valid post-it: category ≠ `SKIPPED` and status ≠ `REJECTED`; `OPEN`, `DONE` (Resolvido) and `EXPIRED` all count. "Resolvidos" = `DONE` now. A rescued note counts in its board category (the AI's, or Para saber when the AI skipped it). **Replaces D42 for the Visão geral tab**; the Rejeitados matrix keeps the category saved on the event. |
+| D76 | 6 s per ignored email (OQ 1) | Kept: `TRIAGE_SECONDS = 6` per entry of a note whose current category is `SKIPPED`, any status. Not measured. **Replaces D69.** |
+| D77 | 1,166 characters per minute (OQ 2) | Kept (D30). |
+| D78 | Open post-its count (OQ 3) and arrival date in the chart (OQ 4) | Both kept as the PRD says: open and resolved count; bars by the entry's `day`. |
+
+### Gaps the PRD leaves open
+
+| #   | Question | Decision |
+| --- | --- | --- |
+| D79 | "≈ N min por dia" (req. 10) | Tempo de volta ÷ the days of the period from its first day with data to today. The first day with data is the earliest entry's day or the first sync's day, whichever is earlier: the first sync reads `readWindowDays` back, so email from before the sync day is real data. One definition for the card, the chart and the board line. (The PRD's "days inside the reading window" read literally would divide a 30-day period by 7 for a 7-day window; this keeps the owner's spec: "dias anteriores ao e-mail mais antigo lido não entram na conta".) |
+| D80 | Where "Desde o início" starts (req. 9) | The same first day with data as D79, not the first sync's day. Otherwise the backlog the first sync reads (dated before the sync, by arrival) would be in "7 dias" but missing from "Desde o início". Weeks still start on Monday. |
+| D81 | Counts in the Time and Trust blocks | "Ruído filtrado" = entries of `SKIPPED` notes in the period. "de N lidos" = every entry in the period, any category or status, `noTimeData` included. "created" (req. 20, 28) = distinct notes with an entry in the period whose category isn't `SKIPPED`, rejected ones included; the Rejeitados tab's rate and matrix divide by the same number, per current category. "N post-its sem dados de tempo" = distinct valid post-its with a `noTimeData` entry in the period. |
+| D82 | "N datas entraram na agenda" (req. 18) | `CalendarEvent`s whose `createdAt` is in the period (local day) and `hidden = false` ("Não é um compromisso" sets `hidden`). Deadline events count: they're dates too. |
+| D83 | The demo's numbers (req. 31) | The demo keeps its own fictional inbox, gives each note one entry and follows every rule here. It doesn't add ~900 fake ignored emails to reproduce the canvas sample (942 ignored, 4h 52min): that would flood `/demo/quadro/ignorados`. The canvas keeps its sample numbers; a demo test checks the rules (the tiles add up, the bars add up). **Review point:** say if the demo must show the canvas numbers. |
+| D84 | The Time block's heading (PRD §6: every block a `<section>` with a heading) | The design has no visible title above the four tiles. The section gets a visually hidden `<h2>` "Tempo de volta no período" (the design's `aria-label`). |
+| D85 | The resolve snackbar (req. 13) | Its minutes = Σ over the note's entries of `max(0, newChars − cardChars) ÷ 1166`. The board query sends each note that sum in characters instead of `threadChars`/`cardChars`. A note with no time (D36) keeps the one-line snackbar. |
+| D86 | The backfill (req. 14) | `pnpm notes:backfill-time-entries`, one entry per note without entries: `day` = local day of `thread.lastMessageAt`, `newChars = threadChars`, `cardChars = cardChars`. With time data (`threadChars > 0`), `coveredUntil` = the newest `MessageMeta.sentAt` of the thread. With `threadChars = 0` (failed analyses; old notes if D70's script wasn't run), the entry has `noTimeData = true` and the marker stays null (D74), so a later analysis can still measure it. Run after `pnpm notes:measure-chars`. Safe to run again; prints counts only. |
+| D87 | Time zone changes (Tech. §7) | An entry's `day` is fixed when written. After a time zone change, old entries keep their day; new ones use the new zone. Accepted, as the PRD says. |
+| D88 | `Note.threadChars` after v4 | Kept and still written (the whole conversation), for D70's script and the backfill. Stats and the snackbar stop reading it. |
+
+### Changes to D1–D70
+
+| #   | What v4 changes |
+| --- | --- |
+| D1  | **Extended:** "Desconectar Gmail" also deletes the user's `TimeSavedEntry` rows (they go with the notes, by cascade). |
+| D35 | **Changed:** notes from before v2 get one entry from the backfill (D86); unmeasured ones are flagged "sem dados de tempo" instead of silently counting 0. |
+| D42 | **Replaced for Visão geral** (D75): the note's current category. The Rejeitados matrix is unchanged. |
+| D43 | **Changed denominator:** "post-its created in the period" = notes with an entry in the period (D81), not notes whose `createdAt` is in it. Rejections still count by click date. |
+| D51 | **Extended:** the board's 7-day line reads the same cached 7-day Stats data. |
+| D69 | **Replaced** (D76): ignored emails count 6 s per entry, not their conversation. |
+| D70 | **Unchanged**, and now a prerequisite: its measured `threadChars` feed the backfill. |
+| Design notes §7 | **Replaced:** the "Quando conta" text added after v2 ("todo post-it gerado conta no dia em que a IA o criou…") becomes req. 26's ("cada e-mail conta no dia em que chegou…"), and D69's bullets ("Ignorados contam pelos caracteres", the "em post-its e Ignorados" tile note) go. `design-changes.md` is updated to match. |
+
+## Tasks
+
+- [x] 1.0 Schema: `TimeSavedEntry` and the note's coverage marker
+  - [x] 1.1 Add `TimeSavedEntry` (D71) and `Note.coveredUntil` (D72) to `schema.prisma`, with the relations and the `(userId, day)` index. Create the migration with `prisma migrate dev`.
+    - Done: `TimeSavedEntry` (`time_saved_entries`: `day` as a date, `newChars`, `cardChars`, `noTimeData`, `createdAt`; cascade from the user and the note) with indexes on `(userId, day)` for Stats and `(noteId)` for the per-note sums (snackbar, D74's replace). `Note.coveredUntil` is a nullable timestamp. Migration `20261212042031_v4_time_saved_entries` applied to the dev database; it only adds a column and a table. `prisma format` realigned three existing lines (whitespace only). Nothing writes or reads the new fields yet.
+    - Tests: schema guard (5), typecheck, lint, unit + ui (1430), db (249), `pnpm build`.
+    - Relevant files: `prisma/schema.prisma`, `prisma/migrations/20261212042031_v4_time_saved_entries/migration.sql`.
+  - [x] 1.2 Run the schema guard and the DB schema test; add a DB case: deleting a note deletes its entries, and "Desconectar Gmail" leaves none (D1).
+    - Done: `schema.db.test.ts` gains a case: deleting a note deletes its entries and leaves the other note's, and deleting a thread takes its note's entries (D20). The "user deleted" case now also counts notes and entries. `disconnect.db.test.ts` seeds one entry per user: after "Desconectar Gmail" the deletion job leaves none, and the other user's entry stays (D1). No change to the job itself: it deletes threads, which take their notes and the notes their entries; only its comment says so now. The test reset (`TRUNCATE users CASCADE`) already clears the new table.
+    - Tests: `tests/db/schema.db.test.ts`, `tests/db/disconnect.db.test.ts`; schema guard; typecheck, lint, unit + ui (1430), db (250), `pnpm build`.
+    - Relevant files: `tests/db/schema.db.test.ts`, `tests/db/disconnect.db.test.ts`, `src/server/account/delete-data.ts`.
+
+- [ ] 2.0 Writing entries, and the backfill
+  - [ ] 2.1 `src/server/notes/time-entries.ts`: pure helpers — the new messages after a marker, the entry for an analysis (`day` in the user's zone, `newChars`, `cardChars`), the marker after it. Unit tests: first analysis, new messages only, nothing new, empty marker.
+  - [ ] 2.2 `process-thread.ts`: keep per-message characters; in the note's transaction, write the entry and move `coveredUntil` (D73); write nothing when nothing is new; on a failed analysis, the flagged entry without moving the marker, and on the next success replace the flagged entries (D74). DB tests for the four cases, plus one where the user's settings zone sets `day`.
+  - [ ] 2.3 `pnpm notes:backfill-time-entries` (D86): script, logic and DB tests (one entry per note, flagged when unmeasured, marker set only with time data, a second run writes nothing, counts only in the output). Run it on the local database after a fresh `pnpm notes:measure-chars`.
+
+- [ ] 3.0 `time-saved.ts`: the extended single calculation
+  - [ ] 3.1 Req. 1, 4–8. New input: entries grouped by `day`, current category and validity (valid post-it, ignored, rejected), with `newChars`, avoided characters, `cardChars`, entry count and flagged count. Output: `avoided`, `triage`, `total`, `without`, `with`, `reduction` (null under 1 min), `pages`, `noTimeData`, `bySource`, `buckets`. `TRIAGE_SECONDS = 6` back; `charsNotRead` removed.
+  - [ ] 3.2 Tests from Tech. §7: floor at zero; rejected and undone (req. 11); rescued (req. 12); a switched-off type counted as triage; new messages only; `sem` < 1 min gives null ("—"); 0 created gives null; the `max(0, …)` guard; the bars add up to the total; the tiles add up (avoided + triage = total).
+  - [ ] 3.3 `resolvedSnackbar` from the note's entries (D85), with its existing tests updated.
+
+- [ ] 4.0 Stats queries
+  - [ ] 4.1 `stats.ts`: entries joined to the note's current `category` and `status`, grouped by `day` (D75), feeding 3.1. Range start (D80) and days for the daily mean (D79).
+  - [ ] 4.2 Coverage (per category: distinct valid post-its with an entry in the period, and how many are `DONE`), trust (`created`, `rejected`, `shouldBeOnBoard`, ignored + rescued for "de N ignorados") and calendar counts (D81, D82). `summarizeRejections` uses the new `created` per current category (req. 28).
+  - [ ] 4.3 Keep the 60 s cache (D51) and expose the 7-day numbers for the board line. DB tests: the PRD's rules on fixtures, and the SQL = TypeScript comparison (the same entries through the SQL aggregate and through `summarizeTimeSaved` per entry give the same numbers).
+
+- [ ] 5.0 Visão geral: header, Time, Coverage, Trust
+  - [ ] 5.1 Header subtitle (req. 15). Time block: four tiles in order (req. 16), the hidden heading (D84), "≈ N páginas", "**1h 34min de triagem**" in bold, "—" with "Poucos e-mails para comparar", and the "N post-its sem dados de tempo ficaram de fora." note (hidden at 0).
+  - [ ] 5.2 Coverage block (req. 17–18): one tile per switched-on category with its 16 px square, "N resolvidos", the line with the `/agenda` link.
+  - [ ] 5.3 Trust block (req. 19–21): the two tiles, "—" at 0 created, the low-data strip under 30, and "Ver onde a IA erra" switching to Rejeitados and `?aba=rejeitados`.
+  - [ ] 5.4 Empty state: "Ainda não há e-mails lidos neste período.", Time and Coverage at 0, chart and pie hidden (req. 22). Component tests for each block and state, each with an axe check.
+
+- [ ] 6.0 Chart, pie, "Como a gente calcula", "Por baixo do capô", Rejeitados
+  - [ ] 6.1 Chart (req. 23): new titles, "Sex 11/12 · 51 min de volta" in the tooltip and `aria-label`, bars of height 0 on empty days.
+  - [ ] 6.2 Pie (req. 24): title "De onde vem o tempo de volta"; Ignorados is triage.
+  - [ ] 6.3 "Como a gente calcula" (req. 25–26): the new formula and the six items, exactly as written. "Por baixo do capô" (req. 27): the two feedback rows go; Modelo, tokens and latency stay.
+  - [ ] 6.4 Rejeitados (req. 28): no visible change; a test that its rate divides by the same `created` as "Post-its certeiros". Update `design-changes.md` §7 (not committed).
+
+- [ ] 7.0 Board line and demo
+  - [ ] 7.1 `DailySummaryCard`: the 7-day line (req. 29) with its three states (normal, "nenhum rejeitado", hidden), the lime time, the "Ver stats" link; `?dias=` doesn't change it; the resolve snackbar's copy doesn't change (req. 30). The board page reads the cached 7-day data. Tests with axe.
+  - [ ] 7.2 Demo (D83): entries for the demo's notes; `/demo/stats` and the demo board line follow the rules. `demo.test.ts` updated.
+
+- [ ] 8.0 Final checks
+  - [ ] 8.1 Accessibility: axe on Visão geral (all states) and the board; keyboard to "Ver onde a IA erra" and "Ver stats"; 44 px targets.
+  - [ ] 8.2 Copy check against the PRD, string by string, and pt-BR number formats ("94,5%", "1.166").
+  - [ ] 8.3 Manual check of the three periods in the demo (screenshots allowed) and on the local data (counts only, no screenshots of real mail). Typecheck, lint, every test project, `pnpm build`.
