@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { expectNoAxeViolations } from "../../../tests/axe";
@@ -43,6 +43,8 @@ describe("SidebarView", () => {
     expect(link("Configurações")).toHaveAttribute("href", "/configuracoes");
     expect(link("Quadro")).toHaveAttribute("href", "/quadro");
     expect(link("Contatos")).toHaveAttribute("href", "/contatos");
+    expect(link("Agenda")).toHaveAttribute("href", "/agenda");
+    expect(link("Stats for nerds")).toHaveAttribute("href", "/stats");
     expect(link("Criar quadro personalizado")).toHaveAttribute("href", "/quadros/novo");
     expect(within(nav).getByText("ana@empresa.com.br")).toBeInTheDocument();
     expect(within(nav).getByText("Somente leitura")).toBeInTheDocument();
@@ -55,6 +57,13 @@ describe("SidebarView", () => {
       expect(link).toHaveAttribute("title", name);
       expect(link).toHaveClass("size-11");
     }
+    // Stats for nerds: the black tooltip, below the button, shown on hover and focus.
+    const stats = within(nav).getByRole("link", { name: "Stats for nerds" });
+    expect(stats).toHaveClass("size-11");
+    const tooltip = document.getElementById(stats.getAttribute("aria-describedby")!);
+    expect(tooltip).toHaveAttribute("role", "tooltip");
+    expect(tooltip).toHaveTextContent("Stats for nerds");
+    expect(tooltip).toHaveClass("top-full");
   });
 
   it.each([
@@ -63,6 +72,8 @@ describe("SidebarView", () => {
     ["/conversa/t1", ["Quadro"]],
     ["/contatos", ["Contatos"]],
     ["/configuracoes", ["Configurações"]],
+    ["/stats", ["Stats for nerds"]],
+    ["/agenda", ["Agenda"]],
     ["/quadros/b2", ["Contratação"]],
     ["/quadros/novo", ["Novo quadro"]],
   ])("on %s marks %o as the current page, and nothing else", (pathname, expected) => {
@@ -78,6 +89,20 @@ describe("SidebarView", () => {
     const inactive = within(nav).getByRole("link", { name: "Quadro" });
     expect(inactive).not.toHaveClass("font-bold");
     expect(inactive.querySelector(".bg-secondary")).toBeNull();
+  });
+
+  it("turns the Stats button lime on Stats (PRD 0002 §4.5)", () => {
+    let nav = renderSidebar({ pathname: "/stats" });
+    expect(within(nav).getByRole("link", { name: "Stats for nerds" })).toHaveClass("bg-primary");
+    cleanup();
+    nav = renderSidebar({ pathname: "/agenda" });
+    expect(within(nav).getByRole("link", { name: "Stats for nerds" })).not.toHaveClass(
+      "bg-primary",
+    );
+  });
+
+  it("is 280 px wide beside the content", () => {
+    expect(renderSidebar()).toHaveClass("nav:w-[280px]");
   });
 
   it("turns the gear lime on Settings", () => {

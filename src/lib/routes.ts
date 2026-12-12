@@ -6,6 +6,10 @@ export const routes = {
   skipped: "/quadro/ignorados",
   conversation: (threadId: string) => `/conversa/${encodeURIComponent(threadId)}`,
   contacts: "/contatos",
+  /** Stats for nerds (PRD 0002 §4.5). */
+  stats: "/stats",
+  /** The Agenda (PRD 0002 §4.8). */
+  agenda: "/agenda",
   newBoard: "/quadros/novo",
   customBoard: (boardId: string) => `/quadros/${encodeURIComponent(boardId)}`,
   settings: "/configuracoes",
@@ -23,6 +27,8 @@ export const READ_WINDOW_ANCHOR = "periodo-de-leitura";
 export type SidebarSection =
   | { kind: "board" }
   | { kind: "contacts" }
+  | { kind: "stats" }
+  | { kind: "agenda" }
   | { kind: "settings" }
   | { kind: "new-board" }
   | { kind: "custom-board"; boardId: string }
@@ -36,6 +42,8 @@ export function sidebarSection(pathname: string): SidebarSection {
   // Skipped list and conversation pages belong to the main board, as in the design.
   if (isUnder(pathname, routes.board) || isUnder(pathname, "/conversa")) return { kind: "board" };
   if (isUnder(pathname, routes.contacts)) return { kind: "contacts" };
+  if (isUnder(pathname, routes.stats)) return { kind: "stats" };
+  if (isUnder(pathname, routes.agenda)) return { kind: "agenda" };
   if (isUnder(pathname, routes.settings)) return { kind: "settings" };
   if (isUnder(pathname, routes.newBoard)) return { kind: "new-board" };
   const board = /^\/quadros\/([^/]+)/.exec(pathname);

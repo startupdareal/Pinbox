@@ -12,7 +12,6 @@ import {
   agendaUrl,
   dayLabel,
   detailWhen,
-  eventAriaLabel,
   eventOnDay,
   HOUR_HEIGHT,
   hourRange,
@@ -26,6 +25,7 @@ import {
   weekDays,
   weekdayShort,
   weekHeading,
+  whenLabel,
   type AgendaEvent,
   type AgendaView,
 } from "@/lib/agenda";
@@ -323,7 +323,6 @@ function WeekView({
                   <button
                     key={event.id}
                     type="button"
-                    aria-label={eventAriaLabel(event, timeZone)}
                     onClick={() => onSelect(event)}
                     className={cx(
                       "min-h-7 w-full overflow-hidden rounded-[6px] px-1.5 py-1 text-left text-body-xss leading-[1.3] font-bold",
@@ -333,7 +332,10 @@ function WeekView({
                         : cx("border", categoryStyle[event.category].border),
                     )}
                   >
+                    {/* Named by its content, "Título, Sáb 12/12, dia todo" (req. 47,
+                        WCAG 2.5.3): the day is for screen readers only. */}
                     {event.title}
+                    <span className="sr-only">, {whenLabel(event, timeZone)}</span>
                   </button>
                 ))}
             </div>
@@ -368,7 +370,6 @@ function WeekView({
                   <button
                     key={event.id}
                     type="button"
-                    aria-label={eventAriaLabel(event, timeZone)}
                     onClick={() => onSelect(event)}
                     className={cx(
                       "absolute overflow-hidden rounded-[8px] px-1.5 py-1 text-left text-body-xss leading-[1.3] shadow-card",
@@ -384,7 +385,10 @@ function WeekView({
                       width: `calc(${100 / n}% - 6px)`,
                     }}
                   >
+                    {/* Named by its content, "Título, Qui 10/12, 10:00–11:30" (req. 47), so
+                        the visible text is part of the name (WCAG 2.5.3). */}
                     <span className="block font-bold">{event.title}</span>
+                    <span className="sr-only">, {dayLabel(day)},</span>{" "}
                     <span className="block">{timeRange(event, timeZone)}</span>
                   </button>
                 ),
@@ -425,9 +429,9 @@ function ListView({
           <ul className="flex flex-col gap-2">
             {group.events.map((event) => (
               <li key={event.id}>
+                {/* Named by its visible text, "Qui 17/12 · 10:00 Título Pessoas" (WCAG 2.5.3). */}
                 <button
                   type="button"
-                  aria-label={eventAriaLabel(event, timeZone)}
                   onClick={() => onSelect(event)}
                   className={cx(
                     "flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-m bg-white px-4 py-2 text-left shadow-card",
@@ -437,10 +441,15 @@ function ListView({
                   <Swatch category={event.category} className="size-3 rounded-[3px]" />
                   <span className="w-32 flex-none text-body-s font-bold">
                     {listWhen(event, timeZone)}
-                  </span>
+                  </span>{" "}
                   <span className="min-w-0 flex-grow text-body-m font-medium">{event.title}</span>
                   {event.participants.length > 0 && (
-                    <span className="flex-none text-body-s">{namesLabel(event.participants)}</span>
+                    <>
+                      {" "}
+                      <span className="flex-none text-body-s">
+                        {namesLabel(event.participants)}
+                      </span>
+                    </>
                   )}
                 </button>
               </li>

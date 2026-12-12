@@ -148,9 +148,9 @@ describe("AgendaScreen (PRD 0002 §4.8)", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([
-      "Qui 10/12 · 10:00Entrevista: etapa de system designPriya Natarajan e candidata",
-      "Qui 10/12 · 11:00Call com a NorthwindDana Reyes",
-      "Sáb 12/12Fim do preço atual",
+      "Qui 10/12 · 10:00 Entrevista: etapa de system design Priya Natarajan e candidata",
+      "Qui 10/12 · 11:00 Call com a Northwind Dana Reyes",
+      "Sáb 12/12 Fim do preço atual",
     ]);
     await expectNoAxeViolations(container);
   });

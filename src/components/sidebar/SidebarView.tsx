@@ -5,6 +5,7 @@ import { nav } from "@/lib/copy";
 import { routes, sidebarSection, type SidebarSection } from "@/lib/routes";
 import {
   BoardIcon,
+  CalendarIcon,
   ContactsIcon,
   GearIcon,
   LockIcon,
@@ -14,6 +15,7 @@ import {
 } from "../icons";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { SyncStatus } from "../sync/SyncStatus";
+import { StatsLink } from "./StatsLink";
 import { Tag } from "../ui/Tag";
 import { iconButtonClasses } from "../ui/IconButton";
 
@@ -67,6 +69,7 @@ function NavItem({
 export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps) {
   const section: SidebarSection = pathname ? sidebarSection(pathname) : { kind: "none" };
   const onSettings = section.kind === "settings";
+  const onStats = section.kind === "stats";
   const onNewBoard = section.kind === "new-board";
 
   return (
@@ -76,7 +79,7 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
         "flex flex-col gap-6 bg-gray-300 px-6 py-6 nav:gap-10 nav:py-8",
         // Beside the content from 800 px up, stacked above it below (PRD req. 67). Stacked,
         // the spacing is tighter so the page starts sooner on a phone (10.7).
-        "nav:sticky nav:top-0 nav:h-screen nav:w-60 nav:flex-none nav:overflow-y-auto",
+        "nav:sticky nav:top-0 nav:h-screen nav:w-[280px] nav:flex-none nav:overflow-y-auto",
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -87,15 +90,18 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
           <LogoMark />
           <span className="font-display">Pinbox</span>
         </Link>
-        <Link
-          href={routes.settings}
-          aria-label={nav.settings}
-          title={nav.settings}
-          aria-current={onSettings ? "page" : undefined}
-          className={iconButtonClasses(onSettings ? "lime" : "white")}
-        >
-          <GearIcon size={22} />
-        </Link>
+        <div className="flex gap-1">
+          <StatsLink current={onStats} />
+          <Link
+            href={routes.settings}
+            aria-label={nav.settings}
+            title={nav.settings}
+            aria-current={onSettings ? "page" : undefined}
+            className={iconButtonClasses(onSettings ? "lime" : "white")}
+          >
+            <GearIcon size={22} />
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -108,6 +114,9 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
           icon={<ContactsIcon />}
         >
           {nav.contacts}
+        </NavItem>
+        <NavItem href={routes.agenda} current={section.kind === "agenda"} icon={<CalendarIcon />}>
+          {nav.agenda}
         </NavItem>
       </div>
 

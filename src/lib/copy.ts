@@ -26,6 +26,8 @@ export const nav = {
   main: "Principal",
   board: "Quadro",
   contacts: "Contatos",
+  agenda: "Agenda",
+  stats: "Stats for nerds",
   settings: "Configurações",
   myBoards: "Meus quadros",
   createBoard: "Criar quadro personalizado",

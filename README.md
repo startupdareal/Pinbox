@@ -8,9 +8,16 @@ Pinbox is **read-only**. It asks Google for `gmail.readonly` and nothing more, a
 (`tests/guards/gmail-readonly.test.ts`) fails if the code ever calls a Gmail endpoint
 that sends, modifies, trashes, deletes, labels or inserts.
 
+Pinbox **never touches Google Calendar**. The Agenda is Pinbox's own: it lists the
+meetings, interviews and deadlines the AI finds in your emails, stored in Pinbox's
+database. Nothing is created or changed in your Google Agenda, Pinbox asks for no Calendar
+scope, and a test (`tests/guards/calendar-api.test.ts`) fails if any code calls a Calendar
+API. To put an event in your calendar yourself, use **Baixar .ics** and open the file.
+
 It has two processes:
 
-- **The web app** (Next.js): sign-in, the board, conversations, contacts, settings.
+- **The web app** (Next.js): sign-in, the board, conversations, contacts, the Agenda,
+  Stats for nerds and settings.
 - **The worker** (pg-boss): Gmail sync, LLM analysis, the daily summary and custom boards.
   It runs separately, and nothing gets synced or analyzed unless it is running.
 
@@ -110,6 +117,16 @@ Then go to **Configurações → Conexão com IA**:
 The first sync starts after you sign in. Your board fills in as the worker analyzes the
 last 7 days of conversations.
 
+**The screens.**
+
+- **Quadro** (`/quadro`): the board. Resolve a post-it with the check button (the snackbar
+  says how much reading it saved you), or tell Pinbox "Onde erramos?". The quick switch
+  above the board picks how many days of email it reads.
+- **Agenda** (`/agenda`): the week or a list of the next 60 days. Each event links to the
+  email it came from. "Não é um compromisso" removes it from the Agenda only.
+- **Stats for nerds** (`/stats`, the chart button next to the gear): time saved, where it
+  comes from, how it's calculated, and the "Rejeitados" tab with the AI's mistakes.
+
 The worker doesn't reload on its own when you change code or run `pnpm db:generate`.
 Restart it, or use `pnpm worker:dev`.
 
@@ -128,8 +145,22 @@ pnpm db:seed
 ```
 
 This writes a made-up board for the user `voce@suaempresa.com.br`: notes, skipped emails,
-contacts, a custom board and a daily summary. It is for tests and UI work. That address
+contacts, a custom board, a daily summary, Agenda events and Stats history. It is for tests
+and UI work. That address
 can't sign in through Google, and the seed refuses any database that isn't on localhost.
+
+### Upgrading an existing database to v2
+
+After `pnpm db:migrate`, run once:
+
+```sh
+pnpm notes:backfill-chars
+```
+
+It fills in the card lengths that "time saved" needs for notes made before v2. Notes from
+before v2 have no conversation length, so they count as 0 minutes saved. It is safe to run
+more than once and prints only counts. Older notes get Agenda events the next time their
+conversation is analyzed.
 
 ## Checks
 
@@ -148,8 +179,9 @@ pnpm build
 pnpm eval
 ```
 
-This runs the email classifier on 22 made-up threads (`evals/classify-thread/cases.ts`)
-and scores the results. Set `EVAL_PROVIDER`, `EVAL_MODEL` and `EVAL_API_KEY` in
+This runs the email classifier on 26 made-up threads (`evals/classify-thread/cases.ts`)
+and scores the results: the category, and where a case states them, the skip reason,
+action kind, due date and Agenda events. Set `EVAL_PROVIDER`, `EVAL_MODEL` and `EVAL_API_KEY` in
 `.env.local` first. Each run sends those threads to the provider and is billed by it.
 Ollama runs it for free.
 

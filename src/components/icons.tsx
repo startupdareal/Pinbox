@@ -216,3 +216,12 @@ export function CalendarIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** The sidebar's "Stats for nerds" button (PRD 0002 §4.5). */
+export function StatsIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 20h16M7 16v-4M12 16V6M17 16v-7" />
+    </Icon>
+  );
+}
