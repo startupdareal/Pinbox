@@ -23,6 +23,7 @@
     "db:seed": "prisma db seed",
     "contacts:backfill": "tsx scripts/backfill-contacts.ts",
     "notes:backfill-chars": "tsx scripts/backfill-note-chars.ts",
+    "notes:measure-chars": "tsx scripts/measure-note-chars.ts",
     "worker": "tsx worker/index.ts",
     "worker:dev": "tsx watch worker/index.ts",
     "eval": "tsx evals/classify-thread/run.ts"

@@ -14,6 +14,7 @@ Hard rules: only Gmail **read** endpoints (the existing guard test keeps passing
 - `prisma/migrations/2026121…_v2_*`: hand-written migrations, as in 0001.
 - `prisma/seed-data.ts`, `prisma/seed.ts`: made-up v2 data (characters, resolved and rejected notes, events, LLM calls).
 - `scripts/backfill-note-chars.ts` (+ test): the one-time backfill (`pnpm notes:backfill-chars`).
+- `scripts/measure-note-chars.ts` (+ `tests/db/measure-chars.db.test.ts`): the one-time measuring of pre-v2 conversations from Gmail (`pnpm notes:measure-chars`, D70).
 - `src/server/account/delete-data.ts`: also deletes calendar events and LLM calls (D1).
 - `tests/guards/calendar-api.test.ts`: fails on any Google Calendar API call or scope.
 - `tests/guards/schema.test.ts`: allows the new short LLM-output columns, still no body or prompt columns.
@@ -85,6 +86,7 @@ Each one is the simplest reasonable option. Change any of them before we reach t
 | D52 | URL state | Board: `/quadro?filtro=resolvidos&dias=3`. Stats: `/stats?periodo=30&aba=rejeitados` (`periodo` = `7`, `30` or `tudo`; 7 and `visao-geral` are the plain URL). Agenda: `/agenda?semana=2026-12-07&vista=lista&evento=<id>`. |
 | D53 | Matrix text color (req. 38) | The PRD's "white text above 0.45" puts white on gray at about 3.4:1 for cells from 0.46 to 0.53, below the 4.5:1 in §6. Each cell takes white or black, whichever contrasts more with it; that switches at about 0.54, where both pass. The opacity formula is unchanged. |
 | D69 | Time saved by an email the AI skipped (req. 32; owner, 2026-12-12) | Its conversation's reading time by its characters, `threadChars ÷ READING_CPM`, with no card subtracted: the user never opened it. Replaces the flat 6 s of triage (`TRIAGE_SECONDS` removed). A skipped note from before v2 has `threadChars = 0` and counts 0, like the post-its of that time (D35). The pie's first slice is "Ignorados"; "Caracteres que você não leu" includes them ("em post-its e Ignorados"). |
+| D70 | Notes from before v2 count no time (D35, D69) (owner, 2026-12-12) | Measure them once: `pnpm notes:measure-chars` (`scripts/measure-note-chars.ts` → `src/server/notes/measure-chars.ts`) reads each thread again from Gmail with `threads.get` (read-only), cleans it as process-thread does and saves only `threadChars`. No AI call, no other field changes, no text stored or logged. Only notes at 0 whose last analysis succeeded: the gray fallback note keeps counting 0 (req. 34). Safe to run again; prints counts only. Local run: 107 notes measured, 3 failed analyses left at 0. |
 
 ### Changes to D1–D27
 
