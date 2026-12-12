@@ -12,7 +12,12 @@ import {
 } from "@/lib/agenda";
 import type { BoardNote } from "@/lib/board";
 import type { ContactRow } from "@/lib/contacts";
-import { contactStatusLabel, llmProviderLabel, type BoardCategory } from "@/lib/copy";
+import {
+  agendaCategory,
+  contactStatusLabel,
+  llmProviderLabel,
+  type BoardCategory,
+} from "@/lib/copy";
 import { formatDayRelative } from "@/lib/format";
 import { addDays, localDay } from "@/lib/local-day";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
@@ -321,12 +326,7 @@ function toAgendaEvent(world: DemoWorld, state: DemoState, event: DemoEvent): Ag
     world.notes.find((n) => n.id === event.noteId)!,
     state,
   );
-  const category: BoardCategory =
-    note.category !== "SKIPPED"
-      ? note.category
-      : note.llmCategory !== "SKIPPED"
-        ? note.llmCategory
-        : "GOOD_TO_KNOW";
+  const category: BoardCategory = agendaCategory(note.category, note.llmCategory);
   return {
     id: event.id,
     title: event.title,

@@ -40,6 +40,7 @@ export const categoryTagTone: Record<NoteCategory, TagTone> = {
   DEADLINE: "orange",
   GOOD_TO_KNOW: "white",
   SKIPPED: "gray",
+  AWAITING_REPLY: "white",
 };
 
 /** Largest tilt either way, in degrees; the design's notes lean up to 0.9°. */

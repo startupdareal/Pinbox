@@ -77,4 +77,48 @@ describe("updateSettings (task 10.1)", () => {
       db.settings.update({ where: { userId }, data: { readWindowDays: 14 } }),
     ).rejects.toThrow(/settings_read_window_days_check/);
   });
+
+  it("saves the Aguardando switch and wait; neither moves any note (PRD 0005 req. 3, 34)", async () => {
+    const thread = await db.thread.create({
+      data: {
+        userId,
+        gmailThreadId: "g1",
+        subject: "Proposta",
+        messageCount: 1,
+        firstMessageAt: new Date(),
+        lastMessageAt: new Date(),
+      },
+    });
+    await db.note.create({
+      data: {
+        userId,
+        threadId: thread.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title: "Proposta enviada",
+        summary: "…",
+        sortAt: new Date(),
+      },
+    });
+
+    const off = await updateSettings(db, userId, { showAwaitingReply: false });
+    expect(off.ok && off.movedNotes).toBe(0);
+    await updateSettings(db, userId, { followUpAfterBusinessDays: 5 });
+    expect(await getSettingsView(userId, db)).toMatchObject({
+      showAwaitingReply: false,
+      followUpAfterBusinessDays: 5,
+    });
+    // Off never sends these post-its to Ignorados (a D13 exception).
+    expect(await db.note.findFirstOrThrow({ where: { userId } })).toMatchObject({
+      category: "AWAITING_REPLY",
+      skipReason: null,
+    });
+    // Turning another switch off reapplies D13 to every note, and still leaves it alone.
+    await updateSettings(db, userId, { showNeedsReply: false });
+    expect((await db.note.findFirstOrThrow({ where: { userId } })).category).toBe("AWAITING_REPLY");
+    await expect(updateSettings(db, userId, { followUpAfterBusinessDays: 4 })).resolves.toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+  });
 });

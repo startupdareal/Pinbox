@@ -2,7 +2,7 @@
 // "Onde a IA erra" matrix with the rates, and the 20 most recent rejections.
 
 import Link from "next/link";
-import type { BoardCategory } from "@/lib/copy";
+import { categoryLabel, isBoardCategory, type BoardCategory } from "@/lib/copy";
 import { matrixShade } from "@/lib/charts";
 import { formatNumber } from "@/lib/format";
 import { REJECT_REASONS, rejectReasonLabel } from "@/lib/reject";
@@ -233,7 +233,9 @@ export function Rejections({ data }: { data: StatsData }) {
                       )}
                     </th>
                     <td className={bodyCell}>
-                      {row.category === "SKIPPED" ? "Ignorado" : categoryName[row.category]}
+                      {isBoardCategory(row.category)
+                        ? categoryName[row.category]
+                        : categoryLabel[row.category]}
                     </td>
                     <td className={`${bodyCell} pr-6`}>
                       {row.reasons.length === 0 ? (

@@ -74,6 +74,19 @@ async function makeUser(email: string) {
   await db.timeSavedEntry.create({
     data: { userId: id, noteId: note.id, day: at, newChars: 2400, cardChars: 150 },
   });
+  // An "Aguardando resposta" cycle with one follow-up (PRD 0005; D1 extended).
+  await db.followUp.create({
+    data: {
+      userId: id,
+      noteId: note.id,
+      threadId: thread.id,
+      sentAt: at,
+      waitFor: "aprovação da proposta",
+      recipientEmail: `r${seq}@exemplo.com`,
+      dueAt: at,
+      nudges: { create: { at, offChannel: true } },
+    },
+  });
   const contact = await db.contact.create({
     data: { userId: id, email: `c${seq}@exemplo.com`, lastEmailAt: at },
   });
@@ -146,6 +159,8 @@ async function emailData(id: string) {
     messages: await db.messageMeta.count(where),
     notes: await db.note.count(where),
     timeEntries: await db.timeSavedEntry.count(where),
+    followUps: await db.followUp.count(where),
+    nudges: await db.followUpNudge.count({ where: { followUp: { userId: id } } }),
     contacts: await db.contact.count(where),
     threadContacts: await db.threadContact.count({ where: { thread: { userId: id } } }),
     customBoards: await db.customBoard.count(where),
@@ -162,6 +177,8 @@ const nothing = {
   messages: 0,
   notes: 0,
   timeEntries: 0,
+  followUps: 0,
+  nudges: 0,
   contacts: 0,
   threadContacts: 0,
   customBoards: 0,
@@ -306,6 +323,8 @@ describe("delete-user-data (D1)", () => {
     expect(other.threads).toBe(1);
     expect(other.notes).toBe(1);
     expect(other.timeEntries).toBe(1);
+    expect(other.followUps).toBe(1);
+    expect(other.nudges).toBe(1);
     expect(other.customBoards).toBe(1);
   });
 

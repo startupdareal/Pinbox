@@ -259,7 +259,13 @@ describe("normalizeAnalysis", () => {
 describe("database enum mapping", () => {
   it("covers every value both ways", () => {
     expect(Object.keys(categoryToDb)).toEqual([...CATEGORIES]);
-    expect(Object.values(categoryToDb).sort()).toEqual(Object.values(NoteCategory).sort());
+    // AWAITING_REPLY reaches the AI's answer with classifier v3 (tasks-0005 2.4), which
+    // removes this exception.
+    expect(Object.values(categoryToDb).sort()).toEqual(
+      Object.values(NoteCategory)
+        .filter((c) => c !== "AWAITING_REPLY")
+        .sort(),
+    );
     expect(Object.keys(skipReasonToDb)).toEqual([...SKIP_REASONS]);
     expect(Object.values(skipReasonToDb).sort()).toEqual(Object.values(SkipReason).sort());
     expect(Object.keys(actionKindToDb)).toEqual([...ACTION_KINDS]);

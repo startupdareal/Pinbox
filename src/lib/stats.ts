@@ -2,7 +2,7 @@
 // pt-BR number formats the page uses. Pure, so the page and the query agree on dates.
 
 import type { NoteCategory, NoteStatus, RejectReason } from "@/generated/prisma/enums";
-import type { BoardCategory } from "./copy";
+import { isBoardCategory, type BoardCategory } from "./copy";
 import { addDays, daysBetween, localDay, weekday } from "./local-day";
 import { REJECT_REASONS } from "./reject";
 import { routes } from "./routes";
@@ -167,7 +167,8 @@ export function summarizeRejections(
 
   for (const c of REJECTION_CATEGORIES) byCategory[c].postIts = created[c];
   for (const event of events) {
-    const row = event.category === "SKIPPED" ? null : event.category;
+    // 6.4 adds the "Aguardando" row; until then its rejections count only in the totals.
+    const row = isBoardCategory(event.category) ? event.category : null;
     if (row) byCategory[row].rejected += 1;
     for (const reason of new Set(event.reasons)) {
       reasonCounts[reason] += 1;
@@ -240,7 +241,8 @@ export function createdByCategory(
   counts: readonly PeriodNoteCount[],
 ): Record<BoardCategory, number> {
   const created = zeroByCategory(() => 0);
-  for (const c of counts) if (c.category !== "SKIPPED") created[c.category] += c.count;
+  // An "Aguardando resposta" note is counted by its FollowUps instead (D108).
+  for (const c of counts) if (isBoardCategory(c.category)) created[c.category] += c.count;
   return created;
 }
 
@@ -251,7 +253,8 @@ export function summarizeCoverage(
 ): StatsCoverage {
   const byCategory = zeroByCategory(() => ({ postIts: 0, resolved: 0 }));
   for (const c of counts) {
-    if (c.category === "SKIPPED" || c.status === "REJECTED") continue;
+    // The four tiles leave "Aguardando resposta" out (PRD 0005 req. 35).
+    if (!isBoardCategory(c.category) || c.status === "REJECTED") continue;
     byCategory[c.category].postIts += c.count;
     if (c.status === "DONE") byCategory[c.category].resolved += c.count;
   }

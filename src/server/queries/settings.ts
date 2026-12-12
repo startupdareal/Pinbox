@@ -1,5 +1,6 @@
 // The values the Settings screen starts from (task 10.1).
 
+import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
 import { DEFAULT_READ_WINDOW_DAYS, isReadWindowDays } from "@/lib/read-window";
 import { DEFAULT_SETTINGS, type SettingsView } from "@/lib/settings";
 import { getDb } from "@/server/db";
@@ -16,6 +17,8 @@ export async function getSettingsView(userId: string, db = getDb()): Promise<Set
       showDeadlines: true,
       showGoodToKnow: true,
       showNewsletters: true,
+      showAwaitingReply: true,
+      followUpAfterBusinessDays: true,
       syncFrequency: true,
       dailySummaryTime: true,
       aiLanguage: true,
@@ -29,5 +32,8 @@ export async function getSettingsView(userId: string, db = getDb()): Promise<Set
   const readWindowDays = isReadWindowDays(row.readWindowDays)
     ? row.readWindowDays
     : DEFAULT_READ_WINDOW_DAYS;
-  return { ...row, readWindowDays };
+  const followUpAfterBusinessDays = isFollowUpDays(row.followUpAfterBusinessDays)
+    ? row.followUpAfterBusinessDays
+    : DEFAULT_FOLLOW_UP_DAYS;
+  return { ...row, readWindowDays, followUpAfterBusinessDays };
 }

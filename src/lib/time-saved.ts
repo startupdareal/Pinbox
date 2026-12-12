@@ -103,6 +103,14 @@ export type LedgerSummary = {
 const isValidPostIt = (g: { category: NoteCategory; rejected: boolean }) =>
   g.category !== "SKIPPED" && !g.rejected;
 
+/**
+ * The pie slice for a valid post-it's time. An "Aguardando resposta" note writes no time of
+ * its own (PRD 0005 req. 10); the entries it has are from before, usually as a Needs reply
+ * note the user answered (D106), so they count there (D107).
+ */
+const ledgerSource = (category: Exclude<NoteCategory, "SKIPPED">): TimeSavedSource =>
+  category === "AWAITING_REPLY" ? "NEEDS_REPLY" : category;
+
 /** Adds single entries up into groups, the way the Stats query does in SQL. */
 export function groupLedger(entries: readonly LedgerEntry[]): LedgerGroup[] {
   const groups = new Map<string, LedgerGroup>();
@@ -167,7 +175,7 @@ export function summarizeLedger(
       cardChars += g.cardChars;
       noTimeData += g.noTimeData;
       minutes = g.avoidedChars / READING_CPM;
-      bySource[g.category] += minutes;
+      bySource[ledgerSource(g.category)] += minutes;
     }
     const key = keyOf(g.day);
     buckets.set(key, (buckets.get(key) ?? 0) + minutes);

@@ -63,10 +63,26 @@ export const categoryLabel: Record<NoteCategory, string> = {
   DEADLINE: "Prazo",
   GOOD_TO_KNOW: "Para saber",
   SKIPPED: "Ignorado",
+  AWAITING_REPLY: "Aguardando resposta",
 };
 
-/** A category a note on the board can have. */
-export type BoardCategory = Exclude<NoteCategory, "SKIPPED">;
+/**
+ * The four kinds of post-it the AI files incoming email under. "Aguardando resposta"
+ * (PRD 0005) is a board post-it too, but it has its own card, filter, Stats tile and
+ * switch rules, so it is handled by name where it appears.
+ */
+export type BoardCategory = Exclude<NoteCategory, "SKIPPED" | "AWAITING_REPLY">;
+
+export const isBoardCategory = (category: NoteCategory): category is BoardCategory =>
+  category !== "SKIPPED" && category !== "AWAITING_REPLY";
+
+/** The colour an event or a note takes when its own category has none of its own. */
+export const agendaCategory = (category: NoteCategory, llmCategory: NoteCategory): BoardCategory =>
+  isBoardCategory(category)
+    ? category
+    : isBoardCategory(llmCategory)
+      ? llmCategory
+      : "GOOD_TO_KNOW";
 /** "Resolvidos" lists the notes marked done (PRD 0002 req. 13). */
 export type BoardFilter = "ALL" | BoardCategory | "RESOLVED";
 

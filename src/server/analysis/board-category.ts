@@ -5,6 +5,7 @@ import type {
   Settings,
   SkipReason,
 } from "@/generated/prisma/client";
+import type { BoardCategory } from "@/lib/copy";
 
 // Where a note goes on the board, from the LLM's choice, the Settings switches (PRD req.
 // 52, D13) and the user's feedback (req. 30–31). Pure: used when a note is written (5.3)
@@ -37,7 +38,7 @@ export const CATEGORY_SWITCH_KEYS = [
   "showNewsletters",
 ] as const satisfies readonly (keyof CategorySwitches)[];
 
-const SWITCH: Record<Exclude<NoteCategory, "SKIPPED">, keyof CategorySwitches> = {
+const SWITCH: Record<BoardCategory, keyof CategorySwitches> = {
   NEEDS_REPLY: "showNeedsReply",
   NEEDS_ACTION: "showNeedsAction",
   DEADLINE: "showDeadlines",
@@ -48,12 +49,8 @@ const SWITCH: Record<Exclude<NoteCategory, "SKIPPED">, keyof CategorySwitches> =
  * The board's categories whose Settings switch is off: their notes go to Skipped, and
  * the board hides their filter button.
  */
-export function switchedOffCategories(
-  switches: CategorySwitches,
-): Exclude<NoteCategory, "SKIPPED">[] {
-  return (Object.keys(SWITCH) as Exclude<NoteCategory, "SKIPPED">[]).filter(
-    (category) => !switches[SWITCH[category]],
-  );
+export function switchedOffCategories(switches: CategorySwitches): BoardCategory[] {
+  return (Object.keys(SWITCH) as BoardCategory[]).filter((category) => !switches[SWITCH[category]]);
 }
 
 /** Skip reasons that "Newsletters e promoções" brings onto the board as Good to know. */
@@ -87,6 +84,9 @@ export function boardCategory(
   }
 
   if (category === "SKIPPED") return { category, skipReason: llm.skipReason ?? "OTHER" };
+  // PRD 0005 req. 34: switching "Aguardando resposta" off hides these post-its; it never
+  // sends them to Skipped.
+  if (category === "AWAITING_REPLY") return { category, skipReason: null };
   // D13: a category switched off goes to Skipped with the reason "Other".
   if (!switches[SWITCH[category]]) return { category: "SKIPPED", skipReason: "OTHER" };
   return { category, skipReason: null };
