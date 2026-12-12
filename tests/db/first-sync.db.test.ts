@@ -9,7 +9,7 @@ import {
 import { FIRST_SYNC_QUERY, runFirstSync, type FirstSyncDeps } from "@/server/gmail/first-sync";
 import { saveThread } from "@/server/gmail/save-thread";
 import { createLogger } from "@/server/log";
-import { message, part } from "../fixtures/gmail-messages";
+import { gmailBounce, message, outOfOffice, part } from "../fixtures/gmail-messages";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -181,7 +181,19 @@ describe("first sync", () => {
     // Headers only: a full fetch costs ~5x the quota, and bodies wait for processing.
     expect(client.getThread).toHaveBeenCalledWith("a1", {
       format: "metadata",
-      metadataHeaders: ["From", "To", "Cc", "Subject", "Date"],
+      metadataHeaders: [
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "Date",
+        // PRD 0005 req. 21: read into the two flags, never stored.
+        "Auto-Submitted",
+        "X-Autoreply",
+        "X-Autorespond",
+        "Precedence",
+        "Content-Type",
+      ],
     });
 
     const account = await db.googleAccount.findUniqueOrThrow({ where: { userId } });
@@ -411,6 +423,26 @@ describe("first sync", () => {
       reason,
     });
     expect(client.getProfile).not.toHaveBeenCalled();
+  });
+
+  it("saves which messages are out-of-office replies or bounces, never their headers (PRD 0005 D100)", async () => {
+    const userId = await signedInUser();
+    const sent = msg("s101", "s1", { date: 3, from: ME, labels: ["SENT"] });
+    const thread: GmailThread = {
+      id: "s1",
+      historyId: "600",
+      messages: [sent, { ...gmailBounce, threadId: "s1" }, { ...outOfOffice, threadId: "s1" }],
+    };
+    await saveThread(db, userId, USER_EMAIL, thread, { hasParts: false });
+    const rows = await db.messageMeta.findMany({
+      orderBy: { gmailMessageId: "asc" },
+      select: { gmailMessageId: true, isFromUser: true, isAutoReply: true, isBounce: true },
+    });
+    expect(rows).toEqual([
+      { gmailMessageId: outOfOffice.id, isFromUser: false, isAutoReply: true, isBounce: false },
+      { gmailMessageId: gmailBounce.id, isFromUser: false, isAutoReply: false, isBounce: true },
+      { gmailMessageId: "s101", isFromUser: true, isAutoReply: false, isBounce: false },
+    ]);
   });
 
   it("keeps attachment names that processing stored; a full fetch updates them", async () => {

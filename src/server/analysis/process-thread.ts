@@ -14,12 +14,16 @@ import { generateForUser, LlmNotConnectedError } from "../llm/user-llm";
 import { log as rootLog, type Logger } from "../log";
 import { boardCategory, statusAfterAnalysis, switchesFrom } from "./board-category";
 import { buildClassifyPrompt } from "./classify-prompt";
+import { cycleFacts, openCycle, type CycleFacts } from "../awaiting/cycle";
+import { awaitingCandidate } from "../awaiting/prefilter";
+import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import { isReadWindowDays } from "@/lib/read-window";
 import {
   actionKindToDb,
+  analysisSchema,
   categoryToDb,
   normalizeAnalysis,
   skipReasonToDb,
-  threadAnalysisSchema,
   type NormalizedAnalysis,
 } from "./thread-analysis";
 
@@ -38,6 +42,8 @@ import {
 //      thread's events as they were.
 //   6. Add the analysis's share of time saved to the note's ledger (PRD 0004 req. 2,
 //      D71–D74): only the messages no earlier entry covered, counts and a date only.
+//   7. An `awaiting_reply` answer (PRD 0005 req. 8) opens the note's cycle (D99) and
+//      reopens the note; it writes no time entry but still moves `coveredUntil` (req. 10).
 //
 // Without a working LLM the thread stays PENDING and nothing is retried here: 5.4 queues
 // pending threads when a connection is saved or recovers. Temporary LLM or Gmail failures
@@ -170,7 +176,19 @@ export async function runProcessThread(
   if (meta.analysisState === "NOT_NEEDED") return { status: "skipped", reason: "not_needed" };
 
   // 2–3. Ask the LLM.
-  const messages = visibleMessages(full, account.email).map(cleanMessage);
+  const parsed = visibleMessages(full, account.email);
+  // PRD 0005 req. 7–8: `awaiting_reply` is offered only when the pre-filter lets it in.
+  const awaitingAllowed = awaitingCandidate(
+    parsed,
+    {
+      showAwaitingReply: settings?.showAwaitingReply ?? true,
+      readWindowDays:
+        settings && isReadWindowDays(settings.readWindowDays) ? settings.readWindowDays : days,
+    },
+    account.email,
+    deps.now(),
+  ).candidate;
+  const messages = parsed.map(cleanMessage);
   // The whole cleaned conversation, before the budget cuts it (PRD 0002 req. 28).
   const threadChars = messages.reduce((sum, message) => sum + message.fullChars, 0);
   const prompt = buildClassifyPrompt({
@@ -180,6 +198,7 @@ export async function runProcessThread(
     aiLanguage: settings?.aiLanguage ?? "PT_BR",
     timeZone: settings?.timeZone ?? "America/Sao_Paulo",
     now: deps.now(),
+    awaitingAllowed,
   });
   await deps.db.thread.update({
     where: { id: threadId },
@@ -190,10 +209,17 @@ export async function runProcessThread(
   let analysisState: "DONE" | "FAILED";
   let companies: { email: string; company: string }[] = [];
   let events: EventDraft[] | null = null;
+  let awaiting: {
+    facts: CycleFacts;
+    waitFor: string;
+    recipient: NormalizedAnalysis["recipient"];
+  } | null = null;
   let placement;
   try {
     const result = await deps.generate(userId, {
-      schema: threadAnalysisSchema,
+      // Without the pre-filter's yes, `awaiting_reply` isn't in the schema: an answer with it
+      // is invalid and retried like any other (PRD 0005 req. 8).
+      schema: analysisSchema(awaitingAllowed),
       schemaName: "thread_analysis",
       purpose: "CLASSIFY",
       threadId,
@@ -223,6 +249,10 @@ export async function runProcessThread(
       note: { title, dueDate: dateOnly(analysis.due_date) },
       timeZone: settings?.timeZone ?? "America/Sao_Paulo",
     });
+    if (llm.category === "AWAITING_REPLY" && analysis.wait_for) {
+      const facts = cycleFacts(parsed, account.email);
+      if (facts) awaiting = { facts, waitFor: analysis.wait_for, recipient: analysis.recipient };
+    }
     analysisState = "DONE";
   } catch (error) {
     if (error instanceof LlmNotConnectedError) {
@@ -261,8 +291,14 @@ export async function runProcessThread(
   }
 
   // 4. Save the note; mark the thread analyzed at the version we read.
-  const status = statusAfterAnalysis(thread.note, meta.lastInboundAt);
   const now = deps.now();
+  // An email of the user's waiting for a reply is open, whatever the note was before
+  // (Concluído, or a Precisa responder note D106 kept), except a rejected one (D41).
+  const status =
+    awaiting && thread.note?.status !== "REJECTED"
+      ? { status: "OPEN" as const, reopened: !!thread.note && thread.note.status !== "OPEN" }
+      : statusAfterAnalysis(thread.note, meta.lastInboundAt);
+  if (awaiting && status.status !== "OPEN") awaiting = null;
   // 6. What this analysis adds to the ledger: new messages only (D72–D74).
   const ledger = ledgerUpdate({
     messages,
@@ -295,7 +331,8 @@ export async function runProcessThread(
       },
       select: { id: true },
     });
-    if (ledger.entry) {
+    // PRD 0005 req. 10: an Aguardando analysis saves the user no reading.
+    if (ledger.entry && !awaiting) {
       if (ledger.replaceNoTimeData) {
         await tx.timeSavedEntry.deleteMany({ where: { noteId: note.id, noTimeData: true } });
       }
@@ -311,6 +348,20 @@ export async function runProcessThread(
       });
     }
     if (events) await syncThreadEvents(tx, { userId, threadId, noteId: note.id }, events);
+    if (awaiting) {
+      const days = settings?.followUpAfterBusinessDays ?? DEFAULT_FOLLOW_UP_DAYS;
+      await openCycle(tx, {
+        userId,
+        noteId: note.id,
+        threadId,
+        facts: awaiting.facts,
+        waitFor: awaiting.waitFor,
+        recipient: awaiting.recipient,
+        followUpAfterBusinessDays: isFollowUpDays(days) ? days : DEFAULT_FOLLOW_UP_DAYS,
+        timeZone: settings?.timeZone ?? "America/Sao_Paulo",
+        now,
+      });
+    }
     // Only if sync didn't see a newer version meanwhile: then it stays PENDING, and the
     // job already queued for that version runs next ("stately" queue).
     await tx.thread.updateMany({

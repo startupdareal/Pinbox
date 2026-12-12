@@ -19,8 +19,9 @@ import path from "node:path";
 
 /** The version of each prompt in use. Bump after adding the new file. */
 export const PROMPT_VERSIONS = {
-  // v2 (PRD 0002 req. 41): adds `events` and local message dates. v1 stays loadable.
-  "classify-thread": 2,
+  // v2 (PRD 0002 req. 41): adds `events` and local message dates.
+  // v3 (PRD 0005 req. 8): adds `awaiting_reply`, `wait_for` and `recipient`. v1, v2 stay loadable.
+  "classify-thread": 3,
   "daily-summary": 1,
   "board-name": 1,
   "board-relevance": 1,

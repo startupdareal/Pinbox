@@ -3,9 +3,12 @@ import { getDb } from "../db";
 import { log as rootLog, type Logger } from "../log";
 
 // Note lifecycle (PRD req. 29, task 4.6): open notes leave the board on their own when
-//   - Needs reply: the user has replied in the thread (Thread.userReplied, D11);
+//   - Needs reply: the user has replied in the thread (Thread.userReplied, D11). With
+//     "Aguardando resposta" on, not while that reply waits for its analysis: it may turn
+//     the note into one (PRD 0005 req. 9, D106);
 //   - Deadline: the due date passed by more than 1 day, in the user's time zone;
 //   - Good to know: the thread's last message is more than 7 days old (D21).
+// Aguardando resposta notes never expire here (D11 changed); their cycles close instead.
 // They become EXPIRED, which the board doesn't show. Runs after every sync and once a day
 // just after the user's midnight (jobs/schedules.ts). Safe to run any number of times.
 //
@@ -40,10 +43,16 @@ export function localDate(now: Date, timeZone: string): Date {
 }
 
 /** The `where` for each rule. Exported so the tests read the same rules. */
-export function expiryRules(now: Date, today: Date) {
+export function expiryRules(now: Date, today: Date, { awaitingOn = false } = {}) {
   const open = { status: "OPEN" } as const;
   return {
-    replied: { ...open, category: "NEEDS_REPLY", thread: { userReplied: true } },
+    replied: {
+      ...open,
+      category: "NEEDS_REPLY",
+      thread: awaitingOn
+        ? { userReplied: true, analysisState: { not: "PENDING" } }
+        : { userReplied: true },
+    },
     // Due 10 Dec: still shown on the 10th and 11th, gone from the 12th.
     deadlinePassed: {
       ...open,
@@ -70,10 +79,10 @@ export async function runNoteLifecycle(
   const now = deps.now();
   const settings = await deps.db.settings.findUnique({
     where: { userId },
-    select: { timeZone: true },
+    select: { timeZone: true, showAwaitingReply: true },
   });
   const today = localDate(now, settings?.timeZone ?? DEFAULT_TIME_ZONE);
-  const rules = expiryRules(now, today);
+  const rules = expiryRules(now, today, { awaitingOn: settings?.showAwaitingReply ?? true });
 
   const result: LifecycleResult = { replied: 0, deadlinePassed: 0, oldNews: 0 };
   for (const name of Object.keys(rules) as (keyof LifecycleResult)[]) {

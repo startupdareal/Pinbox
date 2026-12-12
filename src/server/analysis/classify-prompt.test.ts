@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { AiLanguage } from "@/generated/prisma/enums";
 import type { CleanMessage } from "../gmail/clean";
 import { loadPrompt } from "../prompts/loader";
-import { AI_LANGUAGE_NAMES, buildClassifyPrompt, todayLine } from "./classify-prompt";
+import {
+  AI_LANGUAGE_NAMES,
+  buildClassifyPrompt,
+  lastMessageLine,
+  todayLine,
+} from "./classify-prompt";
 import {
   ACTION_KINDS,
   CATEGORIES,
@@ -37,12 +42,12 @@ const input = {
   now: NOW,
 };
 
-describe("classify-thread.v1", () => {
+describe("classify-thread (the version in use)", () => {
   const template = loadPrompt("classify-thread");
 
   it("uses exactly the variables the builder fills", () => {
     expect([...template.variables].sort()).toEqual(
-      ["language", "thread", "time_zone", "today", "user_email"].sort(),
+      ["language", "last_message", "thread", "time_zone", "today", "user_email"].sort(),
     );
   });
 
@@ -71,7 +76,7 @@ describe("classify-thread.v1", () => {
 describe("buildClassifyPrompt", () => {
   it("fills the thread, the user, the date and the language", () => {
     const built = buildClassifyPrompt(input);
-    expect(built.id).toBe("classify-thread.v2");
+    expect(built.id).toBe("classify-thread.v3");
     expect(built.system).toContain("in Brazilian Portuguese (pt-BR)");
     expect(built.system).toContain(
       "Today is 2026-12-10 (Thursday) in the user's time zone (America/Sao_Paulo)",
@@ -93,7 +98,19 @@ describe("buildClassifyPrompt", () => {
     expect(v1.prompt).toContain("Date: 2026-12-09T13:00:00.000Z");
   });
 
-  it("asks v2 for events with concrete dates only", () => {
+  it("tells v3 whether awaiting_reply is allowed (PRD 0005 req. 7–8)", () => {
+    expect(buildClassifyPrompt(input).system).toContain(lastMessageLine(false));
+    const allowed = buildClassifyPrompt({ ...input, awaitingAllowed: true }).system;
+    expect(allowed).toContain(lastMessageLine(true));
+    expect(allowed).toContain("Never pick `awaiting_reply` for:");
+    expect(allowed).toContain('"obrigado", "combinado"');
+    // v2 has no such variable and still builds.
+    const v2 = buildClassifyPrompt(input, loadPrompt("classify-thread", undefined, 2));
+    expect(v2.id).toBe("classify-thread.v2");
+    expect(v2.system).not.toContain("## Emails the user sent");
+  });
+
+  it("asks for events with concrete dates only", () => {
     const { system } = buildClassifyPrompt(input);
     expect(system).toContain("## Events");
     expect(system).toContain('"semana que vem" or "em breve" is not');

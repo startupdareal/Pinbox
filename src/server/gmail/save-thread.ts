@@ -1,4 +1,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
+import { isReadWindowDays } from "@/lib/read-window";
+import { awaitingCandidate } from "../awaiting/prefilter";
 import { refreshContacts, saveThreadContacts, threadPeople } from "../contacts/extract";
 import type { GmailThread } from "./client";
 import { parseMessage, type ParsedMessage } from "./parse";
@@ -42,7 +45,8 @@ export function summarizeThread(messages: ParsedMessage[]) {
     userReplied:
       lastInboundAt !== null &&
       messages.some((m) => m.isFromUser && m.sentAt.getTime() > lastInboundAt.getTime()),
-    // D10: threads where every message is the user's are stored but not analyzed.
+    // D10: threads where every message is the user's are stored, and analyzed only when
+    // they pass the "Aguardando resposta" pre-filter (PRD 0005 req. 6–7).
     onlyFromUser: inbound.length === 0,
   };
 }
@@ -70,6 +74,8 @@ export type SaveThreadOptions = {
    * new messages start with none until the full fetch in processing (5.3) fills them in.
    */
   hasParts: boolean;
+  /** The clock, for the pre-filter's reading window. */
+  now?: Date;
 };
 
 export async function saveThread(
@@ -77,7 +83,7 @@ export async function saveThread(
   userId: string,
   userEmail: string,
   thread: GmailThread,
-  { hasParts }: SaveThreadOptions,
+  { hasParts, now = new Date() }: SaveThreadOptions,
 ): Promise<SaveThreadResult> {
   const messages = visibleMessages(thread, userEmail);
   if (messages.length === 0) return { saved: false };
@@ -100,11 +106,29 @@ export async function saveThread(
       select: { id: true, analyzedHistoryId: true, analysisState: true },
     });
 
+    // PRD 0005 req. 6–7 (D10 changed): a thread of only the user's messages goes to the AI
+    // when it may be waiting for a reply; otherwise it makes no AI call, as before.
+    let notNeeded = false;
+    if (summary.onlyFromUser) {
+      const row = await tx.settings.findUnique({
+        where: { userId },
+        select: { showAwaitingReply: true, readWindowDays: true },
+      });
+      const settings = {
+        showAwaitingReply: row?.showAwaitingReply ?? DEFAULT_SETTINGS.showAwaitingReply,
+        readWindowDays:
+          row && isReadWindowDays(row.readWindowDays)
+            ? row.readWindowDays
+            : DEFAULT_SETTINGS.readWindowDays,
+      };
+      notNeeded = !awaitingCandidate(messages, settings, userEmail, now).candidate;
+    }
+
     const upToDate =
       existing?.analyzedHistoryId != null &&
       historyId !== null &&
       existing.analyzedHistoryId >= historyId;
-    const analysis = summary.onlyFromUser
+    const analysis = notNeeded
       ? { analysisState: "NOT_NEEDED" as const }
       : upToDate
         ? {} // The current note was made from this version: leave its state alone.
@@ -137,6 +161,8 @@ export async function saveThread(
         ccAddresses: addressJson(message.cc),
         labelIds: message.labelIds,
         isFromUser: message.isFromUser,
+        isAutoReply: message.isAutoReply,
+        isBounce: message.isBounce,
       };
       const names = hasParts ? { attachmentNames: message.attachmentNames } : {};
       await tx.messageMeta.upsert({
@@ -159,7 +185,7 @@ export async function saveThread(
     return {
       saved: true,
       threadId: saved.id,
-      needsAnalysis: !summary.onlyFromUser && !upToDate,
+      needsAnalysis: !notNeeded && !upToDate,
     };
   });
 }

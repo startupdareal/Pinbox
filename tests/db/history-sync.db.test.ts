@@ -189,7 +189,18 @@ describe("history sync", () => {
     );
     expect(client.getThread).toHaveBeenCalledWith("t1", {
       format: "metadata",
-      metadataHeaders: ["From", "To", "Cc", "Subject", "Date"],
+      metadataHeaders: [
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "Date",
+        "Auto-Submitted",
+        "X-Autoreply",
+        "X-Autorespond",
+        "Precedence",
+        "Content-Type",
+      ],
     });
 
     const t1 = await db.thread.findFirstOrThrow({ where: { gmailThreadId: "t1" } });

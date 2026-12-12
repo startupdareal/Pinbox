@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   enNewsletter,
   enOutlookHtmlReply,
+  gmailBounce,
   message,
+  outOfOffice,
+  outOfOfficeBySubject,
+  reportBounce,
   part,
   ptGmailForward,
   ptGmailReply,
@@ -180,5 +184,66 @@ describe("parseMessage", () => {
       body: { format: "none" },
       sentAt: new Date(0),
     });
+  });
+});
+
+describe("automatic replies and bounces (PRD 0005 req. 19–20, D100)", () => {
+  const flags = (m: Parameters<typeof parseMessage>[0]) => {
+    const { isAutoReply, isBounce } = parseMessage(m, USER_EMAIL);
+    return { isAutoReply, isBounce };
+  };
+
+  it("knows an out-of-office reply by its headers, or else by its subject", () => {
+    expect(flags(outOfOffice)).toEqual({ isAutoReply: true, isBounce: false });
+    expect(flags(outOfOfficeBySubject)).toEqual({ isAutoReply: true, isBounce: false });
+    for (const [name, value] of [
+      ["X-Autorespond", "yes"],
+      ["Precedence", "auto_reply"],
+      ["Auto-Submitted", "auto-replied (vacation)"],
+    ]) {
+      const m = message({
+        id: "x",
+        headers: { From: "<a@b.example>", Subject: "Re: Proposta", [name]: value },
+        payload: part("text/plain", { text: "…" }),
+      });
+      expect(flags(m).isAutoReply).toBe(true);
+    }
+  });
+
+  it("doesn't take a human reply, a bulk email or a word in the middle for one", () => {
+    expect(flags(ptGmailReply)).toEqual({ isAutoReply: false, isBounce: false });
+    expect(flags(enNewsletter).isAutoReply).toBe(false);
+    const bulk = message({
+      id: "y",
+      headers: {
+        From: "<news@b.example>",
+        Subject: "Ofertas para quem está ausente",
+        Precedence: "bulk",
+        "Auto-Submitted": "auto-generated",
+      },
+      payload: part("text/plain", { text: "…" }),
+    });
+    expect(flags(bulk).isAutoReply).toBe(false);
+  });
+
+  it("knows a bounce by its sender or by a delivery-status report", () => {
+    expect(flags(gmailBounce)).toEqual({ isAutoReply: false, isBounce: true });
+    expect(flags(reportBounce)).toEqual({ isAutoReply: false, isBounce: true });
+    const postmaster = message({
+      id: "z",
+      headers: { From: "<POSTMASTER@acme.example>", Subject: "Undeliverable" },
+      payload: part("text/plain", { text: "…" }),
+    });
+    expect(flags(postmaster).isBounce).toBe(true);
+  });
+
+  it("never flags the user's own messages", () => {
+    const own = message({
+      id: "w",
+      labelIds: ["SENT"],
+      headers: { From: `<${USER_EMAIL}>`, Subject: "Resposta automática: férias" },
+      payload: part("text/plain", { text: "…" }),
+    });
+    expect(flags(own)).toEqual({ isAutoReply: false, isBounce: false });
   });
 });

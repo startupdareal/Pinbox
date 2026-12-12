@@ -4,8 +4,10 @@ import { ActionKind, NoteCategory, SkipReason } from "@/generated/prisma/enums";
 import {
   ACTION_KINDS,
   actionKindToDb,
+  analysisSchema,
   CATEGORIES,
   categoryToDb,
+  cutWaitFor,
   EVENTS_MAX,
   normalizeAnalysis,
   SKIP_REASONS,
@@ -26,6 +28,8 @@ const valid: ThreadAnalysis = {
   task: null,
   action_kind: null,
   due_date: null,
+  wait_for: null,
+  recipient: null,
   waiting_on_you: [{ text: "Confirmar a reunião de quinta", asked_on: "2026-12-08" }],
   key_dates: [{ date: "2026-12-11", label: "Reunião" }],
   timeline: [
@@ -64,6 +68,11 @@ describe("threadAnalysisSchema (PRD req. 18)", () => {
       deadline: { category: "deadline", due_date: "2026-12-14" },
       good_to_know: { category: "good_to_know" },
       skipped: { category: "skipped", skip_reason: "newsletter" },
+      awaiting_reply: {
+        category: "awaiting_reply",
+        wait_for: "aprovação da proposta",
+        recipient: { name: "Tomás Ibarra", company: "Northwind" },
+      },
     };
     expect(Object.keys(answers)).toEqual([...CATEGORIES]);
     for (const change of Object.values(answers)) expect(problems(change)).toEqual([]);
@@ -259,16 +268,59 @@ describe("normalizeAnalysis", () => {
 describe("database enum mapping", () => {
   it("covers every value both ways", () => {
     expect(Object.keys(categoryToDb)).toEqual([...CATEGORIES]);
-    // AWAITING_REPLY reaches the AI's answer with classifier v3 (tasks-0005 2.4), which
-    // removes this exception.
-    expect(Object.values(categoryToDb).sort()).toEqual(
-      Object.values(NoteCategory)
-        .filter((c) => c !== "AWAITING_REPLY")
-        .sort(),
-    );
+    expect(Object.values(categoryToDb).sort()).toEqual(Object.values(NoteCategory).sort());
     expect(Object.keys(skipReasonToDb)).toEqual([...SKIP_REASONS]);
     expect(Object.values(skipReasonToDb).sort()).toEqual(Object.values(SkipReason).sort());
     expect(Object.keys(actionKindToDb)).toEqual([...ACTION_KINDS]);
     expect(Object.values(actionKindToDb).sort()).toEqual(Object.values(ActionKind).sort());
+  });
+});
+
+describe("awaiting_reply (PRD 0005 req. 8, classify-thread.v3)", () => {
+  const awaiting = {
+    ...valid,
+    category: "awaiting_reply" as const,
+    wait_for: "aprovação da proposta",
+    recipient: { name: "Tomás Ibarra", company: null },
+  };
+
+  it("needs wait_for", () => {
+    expect(problems({ category: "awaiting_reply" })).toEqual([
+      "wait_for: Required when category is awaiting_reply.",
+    ]);
+  });
+
+  it("is refused when the user's message isn't the last one (the schema without it)", () => {
+    expect(analysisSchema(true).safeParse(awaiting).success).toBe(true);
+    const refused = analysisSchema(false).safeParse(awaiting);
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues[0].path).toEqual(["category"]);
+    // The JSON Schema the provider gets doesn't offer it either.
+    const json = z.toJSONSchema(analysisSchema(false)) as unknown as {
+      properties: { category: { enum: string[] } };
+    };
+    expect(json.properties.category.enum).not.toContain("awaiting_reply");
+    expect(analysisSchema(false).safeParse(valid).success).toBe(true);
+  });
+
+  it("keeps wait_for and the recipient only for awaiting_reply", () => {
+    expect(normalizeAnalysis(awaiting)).toMatchObject({
+      wait_for: "aprovação da proposta",
+      recipient: { name: "Tomás Ibarra", company: null },
+    });
+    const stray = normalizeAnalysis({ ...valid, wait_for: "x", recipient: awaiting.recipient });
+    expect(stray).toMatchObject({ wait_for: null, recipient: null });
+  });
+
+  it("cuts a long wait_for at a whole word, with an ellipsis (D110)", () => {
+    const long = "retorno sobre a proposta comercial revisada e o novo cronograma de entregas";
+    const cut = cutWaitFor(long);
+    expect(cut.length).toBeLessThanOrEqual(60);
+    expect(cut).toBe("retorno sobre a proposta comercial revisada e o novo…");
+    expect(normalizeAnalysis({ ...awaiting, wait_for: long }).wait_for).toBe(cut);
+    expect(cutWaitFor("  orçamento   e prazo ")).toBe("orçamento e prazo");
+    expect(cutWaitFor("a".repeat(70))).toBe(`${"a".repeat(59)}…`);
+    // The schema takes up to twice the limit, so a slightly long answer costs no retry.
+    expect(problems({ ...awaiting, wait_for: long })).toEqual([]);
   });
 });

@@ -418,4 +418,134 @@ export const cases: EvalCase[] = [
     ],
     expected: { category: "good_to_know", events: ["2026-12-11T16:00"] },
   },
+
+  // ─── Emails the user sent (PRD 0005 req. 8, classify-thread.v3) ──────────────
+  // The last message is the user's in each; it waits for a reply only when it asks for one.
+  {
+    id: "sent-question",
+    note: "The user asked a client a direct question.",
+    subject: "Prazo da entrega do relatório",
+    messages: [
+      msg(
+        me,
+        "2026-12-08T14:00:00Z",
+        "Oi, Carla! Vocês conseguem me mandar o relatório de vendas até a próxima quarta? Preciso dele para fechar o mês.",
+        { to: [carla] },
+      ),
+    ],
+    expected: { category: "awaiting_reply" },
+  },
+  {
+    id: "sent-proposal",
+    note: "The user sent a proposal and asked for approval.",
+    subject: "Proposta de renovação 2027",
+    messages: [
+      msg(
+        bruno,
+        "2026-12-03T13:00:00Z",
+        "Pode me mandar a proposta de renovação para o ano que vem?",
+      ),
+      msg(
+        me,
+        "2026-12-04T15:00:00Z",
+        "Bruno, segue a proposta de renovação para 2027, com o novo valor mensal. Você aprova para eu emitir o contrato?",
+        { to: [bruno], attachmentNames: ["proposta-2027.pdf"] },
+      ),
+    ],
+    expected: { category: "awaiting_reply" },
+  },
+  {
+    id: "sent-invoice",
+    note: "The user billed a client and asked for payment confirmation.",
+    subject: "Nota fiscal de novembro",
+    messages: [
+      msg(
+        me,
+        "2026-12-07T12:00:00Z",
+        "Olá, Diego. Segue a nota fiscal dos serviços de novembro. Pode me confirmar quando o pagamento for programado?",
+        { to: [diego], attachmentNames: ["nf-novembro.pdf"] },
+      ),
+    ],
+    expected: { category: "awaiting_reply" },
+  },
+  {
+    id: "sent-application",
+    note: "The user applied for a job: they wait for an answer.",
+    subject: "Candidatura: vaga de analista de dados",
+    messages: [
+      msg(
+        me,
+        "2026-12-02T18:00:00Z",
+        "Olá, Ana. Envio meu currículo para a vaga de analista de dados divulgada no site. Fico à disposição para uma conversa.",
+        { to: [ana], attachmentNames: ["curriculo.pdf"] },
+      ),
+    ],
+    expected: { category: "awaiting_reply" },
+  },
+  {
+    id: "sent-invitation",
+    note: "The user invited someone to schedule a call.",
+    subject: "Conversa sobre a parceria",
+    messages: [
+      msg(
+        me,
+        "2026-12-08T13:00:00Z",
+        "Carla, que tal uma call de 30 minutos para falarmos da parceria? Me diga dois horários que funcionam para você na semana que vem.",
+        { to: [carla] },
+      ),
+    ],
+    expected: { category: "awaiting_reply" },
+  },
+  {
+    id: "sent-thanks",
+    note: "A thank-you after receiving something asks nothing.",
+    subject: "Arquivo corrigido",
+    messages: [
+      msg(ana, "2026-12-08T16:00:00Z", "Segue o arquivo corrigido, agora com as tabelas certas."),
+      msg(me, "2026-12-08T17:00:00Z", "Recebido, muito obrigado, Ana!", { to: [ana] }),
+    ],
+    expected: { category: "skipped", skip_reason: "other" },
+  },
+  {
+    id: "sent-combinado",
+    note: '"Combinado" closes the matter: nothing to wait for.',
+    subject: "Revisão do contrato",
+    messages: [
+      msg(
+        bruno,
+        "2026-12-07T12:00:00Z",
+        "Consegui adiantar a revisão do contrato, já está com o jurídico. Te aviso quando voltar.",
+      ),
+      msg(me, "2026-12-07T13:00:00Z", "Combinado, valeu!", { to: [bruno] }),
+    ],
+    expected: { category: "skipped", skip_reason: "other" },
+  },
+  {
+    id: "sent-info-only",
+    note: "The user only informed the team; no question.",
+    subject: "Fora na segunda",
+    messages: [
+      msg(
+        me,
+        "2026-12-09T20:00:00Z",
+        "Pessoal, só para avisar: segunda-feira estarei fora o dia todo. O Diego fica de ponto de contato.",
+        { to: [ana, bruno] },
+      ),
+    ],
+    expected: { category: "skipped", skip_reason: "other" },
+  },
+  {
+    id: "sent-forward",
+    note: "A forward with no question of the user's.",
+    subject: "Fwd: Calendário de feriados 2027",
+    messages: [
+      msg(
+        me,
+        "2026-12-09T11:00:00Z",
+        "FYI.\n\n---------- Forwarded message ---------\nDe: RH\nAssunto: Calendário de feriados 2027\n\nSegue o calendário de feriados do ano que vem.",
+        { to: [carla] },
+      ),
+    ],
+    expected: { category: "skipped", skip_reason: "other" },
+  },
 ];

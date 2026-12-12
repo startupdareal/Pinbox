@@ -255,3 +255,64 @@ export const enAppleReply = message({
     `<html><body><div>Looks good to me. Ship it on Thursday.</div><div><br></div><div>Best regards,</div><div>Sam</div><div><br><blockquote type="cite"><div>On Dec 1, 2026, at 9:00 AM, Você &lt;voce@exemplo.com.br&gt; wrote:</div><div>Here is the draft.</div></blockquote></div></body></html>`,
   ),
 });
+
+// ---------------------------------------------------------------------------
+// "Aguardando resposta" (PRD 0005 req. 19–20): automatic replies and bounces.
+
+/** An Outlook out-of-office reply, recognized by its headers. */
+export const outOfOffice = message({
+  id: "18c0000000000f01",
+  headers: {
+    From: "Tomás Ibarra <tomas@northwind.example>",
+    To: `<${USER_EMAIL}>`,
+    Subject: "Resposta automática: Proposta de renovação",
+    Date: "Wed, 09 Dec 2026 10:00:00 -0300",
+    "Auto-Submitted": "auto-replied",
+    "X-Autoreply": "yes",
+  },
+  payload: plain("Estou fora do escritório até 14/12, com acesso limitado ao e-mail."),
+});
+
+/** An out-of-office reply with no automatic headers: only its subject gives it away. */
+export const outOfOfficeBySubject = message({
+  id: "18c0000000000f02",
+  headers: {
+    From: "Lena Fischer <lena@fischer.example>",
+    To: `<${USER_EMAIL}>`,
+    Subject: "Out of Office: Orçamento",
+    Date: "Wed, 09 Dec 2026 10:00:00 -0300",
+  },
+  payload: plain("I'm away until Monday."),
+});
+
+/** Gmail's delivery failure notice. */
+export const gmailBounce = message({
+  id: "18c0000000000f03",
+  headers: {
+    From: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>",
+    To: `<${USER_EMAIL}>`,
+    Subject: "Delivery Status Notification (Failure)",
+    Date: "Thu, 03 Dec 2026 14:01:00 -0300",
+    "Auto-Submitted": "auto-replied",
+    "Content-Type": 'multipart/report; boundary="b1"; report-type=delivery-status',
+  },
+  payload: part("multipart/report", {
+    parts: [
+      plain("Address not found."),
+      part("message/delivery-status", { text: "Status: 5.1.1" }),
+    ],
+  }),
+});
+
+/** A delivery report from another server, known only by its content type. */
+export const reportBounce = message({
+  id: "18c0000000000f04",
+  headers: {
+    From: "Postmaster da Acme <avisos@acme.example>",
+    To: `<${USER_EMAIL}>`,
+    Subject: "Não entregue: Reembolso",
+    Date: "Thu, 03 Dec 2026 14:01:00 -0300",
+    "Content-Type": "multipart/report; report-type=delivery-status; boundary=x",
+  },
+  payload: part("multipart/report", { parts: [plain("Mensagem não entregue.")] }),
+});

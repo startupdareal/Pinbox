@@ -22,7 +22,19 @@ export const FIRST_SYNC_DAYS = 30;
 export const FIRST_SYNC_QUERY = `newer_than:${FIRST_SYNC_DAYS}d -in:spam -in:trash -in:chats`;
 const PAGE_SIZE = 100;
 /** The headers MessageMeta needs. */
-export const METADATA_HEADERS = ["From", "To", "Cc", "Subject", "Date"] as const;
+export const METADATA_HEADERS = [
+  "From",
+  "To",
+  "Cc",
+  "Subject",
+  "Date",
+  // Out-of-office replies and bounces (PRD 0005 req. 21): read into two flags, never stored.
+  "Auto-Submitted",
+  "X-Autoreply",
+  "X-Autorespond",
+  "Precedence",
+  "Content-Type",
+] as const;
 /** Threads fetched and saved at once. Matches the Gmail client's own limit. */
 const THREAD_CONCURRENCY = 4;
 

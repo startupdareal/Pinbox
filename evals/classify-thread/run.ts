@@ -20,9 +20,10 @@
 
 import { LlmProvider } from "@/generated/prisma/enums";
 import { buildClassifyPrompt } from "@/server/analysis/classify-prompt";
+import { awaitingCandidate } from "@/server/awaiting/prefilter";
 import {
   normalizeAnalysis,
-  threadAnalysisSchema,
+  analysisSchema,
   type ThreadAnalysis,
 } from "@/server/analysis/thread-analysis";
 import { createFakeAdapter } from "@/server/llm/adapters/fake";
@@ -36,6 +37,19 @@ import { buildReport, formatReport, type CaseResult } from "./score";
 const TIME_ZONE = "America/Sao_Paulo";
 const MAX_OUTPUT_TOKENS = 4_000;
 
+/** What process-thread would tell the prompt (PRD 0005 req. 7): the pre-filter's answer. */
+export function awaitingAllowedFor(c: EvalCase): boolean {
+  const messages = [...c.messages]
+    .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())
+    .map((m) => ({ ...m, isAutoReply: false, isBounce: false }));
+  return awaitingCandidate(
+    messages,
+    { showAwaitingReply: true, readWindowDays: 30 },
+    EVAL_USER,
+    EVAL_NOW,
+  ).candidate;
+}
+
 /** A valid answer carrying the case's own label, for --dry-run. */
 export function labelAnswer(c: EvalCase): ThreadAnalysis {
   const { category, skip_reason, action_kind, due_date, events } = c.expected;
@@ -47,6 +61,8 @@ export function labelAnswer(c: EvalCase): ThreadAnalysis {
     task: category === "needs_action" ? "fazer o que foi pedido" : null,
     action_kind: action_kind ?? null,
     due_date: due_date ?? null,
+    wait_for: category === "awaiting_reply" ? "resposta de teste" : null,
+    recipient: null,
     waiting_on_you: [],
     key_dates: [],
     timeline: [],
@@ -103,6 +119,7 @@ export async function runEval(options: {
   let inputTokens = 0;
   let outputTokens = 0;
   for (const c of options.selected) {
+    const awaitingAllowed = awaitingAllowedFor(c);
     const prompt = buildClassifyPrompt({
       subject: c.subject,
       messages: c.messages,
@@ -110,12 +127,13 @@ export async function runEval(options: {
       aiLanguage: "PT_BR",
       timeZone: TIME_ZONE,
       now: EVAL_NOW,
+      awaitingAllowed,
     });
     try {
       const answer = await generateJson(
         {
           connection: options.connection,
-          schema: threadAnalysisSchema,
+          schema: analysisSchema(awaitingAllowed),
           schemaName: "thread_analysis",
           system: prompt.system,
           prompt: prompt.prompt,

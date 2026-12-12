@@ -4,7 +4,7 @@ import { CATEGORIES, SKIP_REASONS, threadAnalysisSchema } from "@/server/analysi
 import { createFakeAdapter } from "@/server/llm/adapters/fake";
 import { LlmError } from "@/server/llm/errors";
 import { cases, EVAL_NOW, EVAL_USER } from "./cases";
-import { labelAnswer, runEval } from "./run";
+import { awaitingAllowedFor, labelAnswer, runEval } from "./run";
 import { buildReport, formatReport, scoreCase, type CaseResult } from "./score";
 
 describe("the labeled set (task 5.6)", () => {
@@ -64,6 +64,18 @@ describe("the labeled set (task 5.6)", () => {
       expect(prompt.omitted).toBe(0);
       expect(prompt.prompt).toContain(c.subject);
     }
+  });
+
+  it("offers awaiting_reply only where the pre-filter would (PRD 0005 req. 7)", () => {
+    for (const c of cases) {
+      const last = [...c.messages].sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()).at(-1)!;
+      expect([c.id, awaitingAllowedFor(c)]).toEqual([c.id, last.isFromUser]);
+    }
+    // Sent emails that ask nothing are there too, so the classifier has to tell them apart.
+    const sentNoQuestion = cases.filter(
+      (c) => awaitingAllowedFor(c) && c.expected.category !== "awaiting_reply",
+    );
+    expect(sentNoQuestion.length).toBeGreaterThanOrEqual(4);
   });
 
   it("has a valid answer for every label (the --dry-run answers)", () => {

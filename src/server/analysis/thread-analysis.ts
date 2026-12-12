@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ActionKind, NoteCategory, SkipReason } from "@/generated/prisma/enums";
+import { WAIT_FOR_MAX_CHARS } from "@/lib/awaiting";
 
 // What the LLM returns for one thread (PRD req. 15–18, 36; task 5.1). The gateway sends
 // this schema to the provider as JSON Schema (z.toJSONSchema) and validates the answer
@@ -32,7 +33,14 @@ export const CATEGORIES = [
   "deadline",
   "good_to_know",
   "skipped",
+  // PRD 0005 req. 8 (classify-thread.v3): an email the user sent that waits for a reply.
+  "awaiting_reply",
 ] as const;
+/** What the AI may answer when the user's message isn't the last one, or failed the pre-filter. */
+const INCOMING_CATEGORIES = CATEGORIES.filter((c) => c !== "awaiting_reply") as [
+  Exclude<(typeof CATEGORIES)[number], "awaiting_reply">,
+  ...Exclude<(typeof CATEGORIES)[number], "awaiting_reply">[],
+];
 export const SKIP_REASONS = [
   "newsletter",
   "notification",
@@ -124,76 +132,115 @@ const eventItem = z
   })
   .strict();
 
-export const threadAnalysisSchema = z
+/** The main person a sent email went to (PRD 0005 req. 8, D98). */
+const recipientItem = z
   .object({
-    category: z
-      .enum(CATEGORIES)
-      .describe(
-        "The first that applies, in this order: needs_reply, needs_action, deadline, good_to_know. skipped for newsletters, notifications, receipts, promotions and anything not important.",
-      ),
-    skip_reason: z
-      .enum(SKIP_REASONS)
-      .nullable()
-      .describe("Required when category is skipped; null otherwise."),
-    title: text(TITLE_MAX).describe(`At most ${TITLE_MAX} characters.`),
-    summary: text(SUMMARY_MAX).describe(`At most ${SUMMARY_MAX} characters.`),
-    task: text(TASK_MAX)
-      .nullable()
-      .describe(
-        `Required when category is needs_action: what to do, at most ${TASK_MAX} characters, e.g. "preencher o formulário de inscrição". null otherwise.`,
-      ),
-    action_kind: z
-      .enum(ACTION_KINDS)
-      .nullable()
-      .describe("For needs_action: the kind of action. null otherwise."),
-    due_date: isoDate
-      .nullable()
-      .describe("The date that matters most (YYYY-MM-DD), for any category, or null."),
-    waiting_on_you: z.array(waitingItem).max(10),
-    key_dates: z.array(keyDate).max(10),
-    timeline: z.array(timelineItem).max(50).describe("One item per message, oldest first."),
-    why_flagged: z
-      .array(text(100))
-      .min(1)
-      .max(WHY_FLAGGED_MAX_ITEMS)
-      .describe("1 to 3 short reasons for the category."),
-    companies: z
-      .array(companyItem)
-      .max(20)
-      .optional()
-      .describe("Senders whose company is clear from the thread. Leave out or [] if none."),
-    events: z
-      .array(eventItem)
-      .max(EVENTS_MAX)
-      .optional()
-      .describe(
-        "Meetings, interviews, calls and other appointments with a concrete date in the thread. Leave out or [] if none.",
-      ),
+    name: text(80).describe("The person's name as written in the thread."),
+    company: text(80).nullable().describe("Their company or organization, or null when unclear."),
   })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.category === "skipped" && value.skip_reason === null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["skip_reason"],
-        message: "Required when category is skipped.",
-      });
-    }
-    if (value.category === "needs_action" && value.task === null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["task"],
-        message: "Required when category is needs_action.",
-      });
-    }
-    if (value.category === "deadline" && value.due_date === null && value.key_dates.length === 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["due_date"],
-        message: "A deadline needs due_date (or at least one key_dates item).",
-      });
-    }
-  });
+  .strict();
+
+/**
+ * The answer's schema. `awaitingAllowed`: the user's own message is the last one and passed
+ * the pre-filter (PRD 0005 req. 7–8); only then is `awaiting_reply` offered, so the model
+ * can't pick it for an incoming email.
+ */
+export const analysisSchema = (awaitingAllowed: boolean) =>
+  z
+    .object({
+      category: z
+        .enum(awaitingAllowed ? CATEGORIES : INCOMING_CATEGORIES)
+        .describe(
+          awaitingAllowed
+            ? "awaiting_reply when the user's last message asks for a reply. Otherwise the first that applies, in this order: needs_reply, needs_action, deadline, good_to_know. skipped for newsletters, notifications, receipts, promotions and anything not important."
+            : "The first that applies, in this order: needs_reply, needs_action, deadline, good_to_know. skipped for newsletters, notifications, receipts, promotions and anything not important.",
+        ),
+      skip_reason: z
+        .enum(SKIP_REASONS)
+        .nullable()
+        .describe("Required when category is skipped; null otherwise."),
+      title: text(TITLE_MAX).describe(`At most ${TITLE_MAX} characters.`),
+      summary: text(SUMMARY_MAX).describe(`At most ${SUMMARY_MAX} characters.`),
+      task: text(TASK_MAX)
+        .nullable()
+        .describe(
+          `Required when category is needs_action: what to do, at most ${TASK_MAX} characters, e.g. "preencher o formulário de inscrição". null otherwise.`,
+        ),
+      action_kind: z
+        .enum(ACTION_KINDS)
+        .nullable()
+        .describe("For needs_action: the kind of action. null otherwise."),
+      due_date: isoDate
+        .nullable()
+        .describe("The date that matters most (YYYY-MM-DD), for any category, or null."),
+      // Longer than the 60 the prompt asks for: normalizeAnalysis cuts it, instead of a retry (D110).
+      wait_for: text(2 * WAIT_FOR_MAX_CHARS)
+        .nullable()
+        .describe(
+          `Required when category is awaiting_reply: the reply the user expects, at most ${WAIT_FOR_MAX_CHARS} characters, e.g. "aprovação da proposta". null otherwise.`,
+        ),
+      recipient: recipientItem
+        .nullable()
+        .describe("For awaiting_reply: the main person the email went to. null otherwise."),
+      waiting_on_you: z.array(waitingItem).max(10),
+      key_dates: z.array(keyDate).max(10),
+      timeline: z.array(timelineItem).max(50).describe("One item per message, oldest first."),
+      why_flagged: z
+        .array(text(100))
+        .min(1)
+        .max(WHY_FLAGGED_MAX_ITEMS)
+        .describe("1 to 3 short reasons for the category."),
+      companies: z
+        .array(companyItem)
+        .max(20)
+        .optional()
+        .describe("Senders whose company is clear from the thread. Leave out or [] if none."),
+      events: z
+        .array(eventItem)
+        .max(EVENTS_MAX)
+        .optional()
+        .describe(
+          "Meetings, interviews, calls and other appointments with a concrete date in the thread. Leave out or [] if none.",
+        ),
+    })
+    .strict()
+    .superRefine((value, ctx) => {
+      if (value.category === "skipped" && value.skip_reason === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["skip_reason"],
+          message: "Required when category is skipped.",
+        });
+      }
+      if (value.category === "needs_action" && value.task === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["task"],
+          message: "Required when category is needs_action.",
+        });
+      }
+      if (
+        value.category === "deadline" &&
+        value.due_date === null &&
+        value.key_dates.length === 0
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["due_date"],
+          message: "A deadline needs due_date (or at least one key_dates item).",
+        });
+      }
+      if (value.category === "awaiting_reply" && value.wait_for === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["wait_for"],
+          message: "Required when category is awaiting_reply.",
+        });
+      }
+    });
+
+/** The full schema, `awaiting_reply` included: for types, tests and the evals. */
+export const threadAnalysisSchema = analysisSchema(true);
 
 export type ThreadAnalysis = z.infer<typeof threadAnalysisSchema>;
 
@@ -213,6 +260,7 @@ export type ExtractedEvent = NonNullable<ThreadAnalysis["events"]>[number];
  */
 export function normalizeAnalysis(analysis: ThreadAnalysis): NormalizedAnalysis {
   const isAction = analysis.category === "needs_action";
+  const isAwaiting = analysis.category === "awaiting_reply";
   const dueDate =
     analysis.due_date ??
     (analysis.category === "deadline"
@@ -231,9 +279,20 @@ export function normalizeAnalysis(analysis: ThreadAnalysis): NormalizedAnalysis 
     task: isAction ? analysis.task : null,
     action_kind: isAction ? analysis.action_kind : null,
     due_date: dueDate,
+    wait_for: isAwaiting && analysis.wait_for ? cutWaitFor(analysis.wait_for) : null,
+    recipient: isAwaiting ? analysis.recipient : null,
     companies,
     events: analysis.category === "skipped" ? [] : (analysis.events ?? []),
   };
+}
+
+/** At most 60 characters, cut at the last whole word, with "…" when cut (D110). */
+export function cutWaitFor(value: string): string {
+  const text = value.trim().replace(/\s+/g, " ");
+  if (text.length <= WAIT_FOR_MAX_CHARS) return text;
+  const room = text.slice(0, WAIT_FOR_MAX_CHARS - 1);
+  const space = room.lastIndexOf(" ");
+  return `${(space > 0 ? room.slice(0, space) : room).replace(/[\s,;:.–-]+$/, "")}…`;
 }
 
 // ─── Mapping to the database enums ──────────────────────────────────────────
@@ -244,6 +303,7 @@ export const categoryToDb: Record<Category, NoteCategory> = {
   deadline: "DEADLINE",
   good_to_know: "GOOD_TO_KNOW",
   skipped: "SKIPPED",
+  awaiting_reply: "AWAITING_REPLY",
 };
 
 export const skipReasonToDb: Record<(typeof SKIP_REASONS)[number], SkipReason> = {

@@ -47,6 +47,10 @@ export const handlers: JobHandlers = {
     if (result.status === "done" || result.status === "fallback") {
       await enqueue("matchThread", { userId, threadId });
     }
+    // D106: a Precisa responder note whose reply waited for this analysis expires now (D11).
+    if (result.status === "done" && result.category === "NEEDS_REPLY") {
+      await enqueue("noteLifecycle", { userId });
+    }
   },
   async matchThread({ userId, threadId }) {
     await runMatchThread(userId, threadId);

@@ -1,5 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { NoteCategory, NoteOverride, NoteStatus } from "@/generated/prisma/client";
+import type {
+  AnalysisState,
+  NoteCategory,
+  NoteOverride,
+  NoteStatus,
+} from "@/generated/prisma/client";
 import { createLogger } from "@/server/log";
 import { localDate, runNoteLifecycle, type LifecycleDeps } from "@/server/notes/lifecycle";
 import { createTestDb, resetTestDb } from "./test-db";
@@ -31,6 +36,7 @@ async function note(
     sortAt?: Date;
     status?: NoteStatus;
     override?: NoteOverride;
+    analysisState?: AnalysisState;
   } = {},
 ) {
   const sortAt = opts.sortAt ?? daysAgo(1);
@@ -43,6 +49,8 @@ async function note(
       firstMessageAt: sortAt,
       lastMessageAt: sortAt,
       userReplied: opts.userReplied ?? false,
+      // A note comes from a finished analysis; PENDING means a newer message waits for one.
+      analysisState: opts.analysisState ?? "DONE",
     },
   });
   const created = await db.note.create({
@@ -91,6 +99,20 @@ describe("note lifecycle (PRD req. 29)", () => {
     expect(await db.note.findUniqueOrThrow({ where: { id: replied } })).toMatchObject({
       statusChangedAt: NOW,
     });
+  });
+
+  it("lets a reply that waits for its analysis decide first (PRD 0005 req. 9, D106)", async () => {
+    const pending = await note("NEEDS_REPLY", { userReplied: true, analysisState: "PENDING" });
+    const awaiting = await note("AWAITING_REPLY", { userReplied: true, sortAt: daysAgo(40) });
+    await runNoteLifecycle(userId, deps());
+    expect(await statusOf(pending)).toBe("OPEN");
+    // An Aguardando resposta note never expires here (D11 changed).
+    expect(await statusOf(awaiting)).toBe("OPEN");
+
+    // With the switch off, D11 applies as before.
+    await db.settings.update({ where: { userId }, data: { showAwaitingReply: false } });
+    await runNoteLifecycle(userId, deps());
+    expect(await statusOf(pending)).toBe("EXPIRED");
   });
 
   it("expires a Deadline more than 1 day past its due date, in the user's time zone", async () => {
