@@ -111,13 +111,12 @@ async function call(
 }
 
 describe("loadStats: Visão geral", () => {
-  it("adds up time saved by local day and the AI's category (D42)", async () => {
-    // 1166 × 2 + 100 chars, card 100: 2 minutes. Created on Dec 10 local time.
+  it("adds up time by the entry's local day and the note's current category (D75)", async () => {
+    // 1166 × 2 + 100 chars, card 100: 2 minutes of avoided reading, on Dec 10 local time.
     await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166 * 2 + 100, 100);
-    // A D13 switch moved it to Skipped on the board; Stats still counts the AI's category.
+    // A D13 switch moved it to Skipped: it counts as triage now, not as a Prazo.
     await note("DEADLINE", "2026-12-11T12:00:00Z", 1166 + 50, 50, { category: "SKIPPED" });
-    // Ignorados count their whole conversation (no card to subtract); one from before v2
-    // has no measure and counts 0 (D35).
+    // Ignored emails count 6 s each, measured or not (req. 5).
     await note("SKIPPED", "2026-12-09T12:00:00Z", 1166 * 4, 300);
     await note("SKIPPED", "2026-12-09T13:00:00Z", 0);
     // 02:00 UTC on Dec 5 is Dec 4 in São Paulo: outside the 7 days.
@@ -128,41 +127,45 @@ describe("loadStats: Visão geral", () => {
 
     const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.range).toEqual({ from: "2026-12-05", to: TODAY, bucket: "day", days: 7 });
-    expect(overview.timeSaved.postIts).toBe(2);
-    expect(overview.timeSaved.skipped).toBe(2);
-    expect(overview.timeSaved.charsNotRead).toBe(1166 * 7);
-    expect(overview.timeSaved.bySource).toEqual({
-      SKIPPED: 4,
-      NEEDS_REPLY: 2,
-      NEEDS_ACTION: 0,
-      DEADLINE: 1,
-      GOOD_TO_KNOW: 0,
-    });
-    expect(overview.timeSaved.totalMinutes).toBe(7);
-    expect(overview.timeSaved.buckets).toHaveLength(7);
-    expect(overview.timeSaved.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBe(2);
+    const { ledger } = overview;
+    expect([ledger.emails, ledger.ignored]).toEqual([4, 3]);
+    expect(ledger.avoided).toBeCloseTo(2);
+    expect(ledger.triage).toBeCloseTo(0.3);
+    expect(ledger.total).toBeCloseTo(2.3);
+    expect(ledger.bySource.SKIPPED).toBeCloseTo(0.3);
+    expect(ledger.bySource.NEEDS_REPLY).toBeCloseTo(2);
+    expect(ledger.bySource.DEADLINE).toBe(0);
+    expect(ledger.buckets).toHaveLength(7);
+    const day = (d: string) => ledger.buckets.find((b) => b.start === d)?.minutes;
+    expect(day("2026-12-10")).toBeCloseTo(2);
+    expect(day("2026-12-09")).toBeCloseTo(0.2);
+    expect(day("2026-12-11")).toBeCloseTo(0.1);
   });
 
-  it("counts every post-it once, whatever its status: resolving or rejecting adds nothing", async () => {
-    // Three 1-minute post-its created on Dec 10.
-    const open = await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166);
+  it("resolving changes nothing; rejecting takes the post-it's time out (req. 11)", async () => {
+    // Three 1-minute post-its on Dec 10.
+    await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166);
     const done = await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166);
     const rejected = await note("NEEDS_ACTION", "2026-12-10T15:00:00Z", 1166);
-    const before = (await loadStats(db, userId, "7", TZ, NOW)).overview.timeSaved;
-    expect(before.postIts).toBe(3);
-    expect(before.totalMinutes).toBeCloseTo(3);
+    const before = (await loadStats(db, userId, "7", TZ, NOW)).overview;
+    expect(before.ledger.avoided).toBeCloseTo(3);
 
-    // The ✓ and "Onde erramos?" today: the total and its day stay the same.
     expect((await markDone(db, userId, done.id, NOW)).ok).toBe(true);
+    const resolved = (await loadStats(db, userId, "7", TZ, NOW)).overview;
+    expect(resolved.ledger).toEqual(before.ledger);
+    expect(resolved.coverage.resolved).toBe(1);
+
     expect((await rejectNote(db, userId, rejected.id, ["BAD_SUMMARY"], NOW)).ok).toBe(true);
-    const after = (await loadStats(db, userId, "7", TZ, NOW)).overview.timeSaved;
-    expect(after).toEqual(before);
-    expect(after.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBeCloseTo(3);
-    expect(after.buckets.find((b) => b.start === TODAY)?.minutes).toBe(0);
-    expect(open.status).toBe("OPEN");
+    const after = (await loadStats(db, userId, "7", TZ, NOW)).overview;
+    expect(after.ledger.avoided).toBeCloseTo(2);
+    // The time stays on its entry's day, never on the click's.
+    expect(after.ledger.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBeCloseTo(2);
+    expect(after.ledger.buckets.find((b) => b.start === TODAY)?.minutes).toBe(0);
+    // Still created in the period (D81); its rejection event is stamped by the real clock.
+    expect(after.trust.created).toBe(3);
   });
 
-  it("counts the 30 days and, from the first sync, weeks", async () => {
+  it("counts the 30 days and, from the first day with data, weeks", async () => {
     await db.googleAccount.create({
       data: {
         userId,
@@ -176,14 +179,14 @@ describe("loadStats: Visão geral", () => {
     await note("GOOD_TO_KNOW", "2026-12-10T12:00:00Z", 1166 + 10, 10);
 
     const thirty = await loadStats(db, userId, "30", TZ, NOW);
-    expect(thirty.overview.timeSaved.postIts).toBe(1);
+    expect(thirty.overview.ledger.emails).toBe(1);
 
     const all = await loadStats(db, userId, "tudo", TZ, NOW);
     expect(all.overview.range.from).toBe("2026-11-03");
     expect(all.overview.range.bucket).toBe("week");
-    expect(all.overview.timeSaved.buckets[0]).toEqual({ start: "2026-11-02", minutes: 1 });
-    expect(all.overview.timeSaved.buckets.at(-1)).toEqual({ start: "2026-12-07", minutes: 1 });
-    expect(all.overview.timeSaved.postIts).toBe(2);
+    expect(all.overview.ledger.buckets[0]).toEqual({ start: "2026-11-02", minutes: 1 });
+    expect(all.overview.ledger.buckets.at(-1)).toEqual({ start: "2026-12-07", minutes: 1 });
+    expect(all.overview.ledger.emails).toBe(2);
   });
 
   it("sums tokens and the mean classify time per conversation (D44)", async () => {
@@ -205,7 +208,7 @@ describe("loadStats: Visão geral", () => {
     const { overview } = await loadStats(db, userId, "7", TZ, NOW);
     expect(overview.meanLatencyMs).toBeNull();
     expect(overview.model).toBeNull();
-    expect(overview.timeSaved.totalMinutes).toBe(0);
+    expect(overview.ledger.total).toBe(0);
   });
 
   it("shows the connected model's name", async () => {

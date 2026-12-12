@@ -21,14 +21,7 @@ import {
   type StatsRejections,
   type StatsTrust,
 } from "@/lib/stats";
-import {
-  summarizeLedger,
-  summarizeTimeSaved,
-  type LedgerGroup,
-  type LedgerSummary,
-  type TimeSavedGroup,
-  type TimeSavedSummary,
-} from "@/lib/time-saved";
+import { summarizeLedger, type LedgerGroup, type LedgerSummary } from "@/lib/time-saved";
 import { switchesFrom } from "../analysis/board-category";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
@@ -43,8 +36,6 @@ const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
 
 export type StatsOverview = {
   range: StatsRange;
-  /** The v2 note-based numbers: the page shows them until the v4 blocks replace them (5.x). */
-  timeSaved: TimeSavedSummary;
   /** Time from the ledger (PRD 0004 §4.1, §4.3). */
   ledger: LedgerSummary;
   coverage: StatsCoverage;
@@ -191,33 +182,6 @@ async function shownCategories(db: Db, userId: string): Promise<BoardCategory[]>
   return REJECTION_CATEGORIES.filter((c) => switches[SWITCH[c]]);
 }
 
-async function noteGroups(
-  db: Db,
-  userId: string,
-  timeZone: string,
-  range: StatsRange,
-): Promise<TimeSavedGroup[]> {
-  const rows = await db.$queryRaw<
-    { day: string; category: NoteCategory; count: number; chars: number }[]
-  >`
-    SELECT to_char(n.created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
-           n.llm_category::text AS category,
-           count(*)::int AS count,
-           -- charsNotRead() in time-saved.ts: a skipped email spares its whole conversation.
-           coalesce(sum(CASE WHEN n.llm_category = 'SKIPPED' THEN greatest(n.thread_chars, 0)
-                             ELSE greatest(n.thread_chars - n.card_chars, 0) END), 0)::float8 AS chars
-    FROM notes n
-    WHERE n.user_id = ${userId}::uuid
-      AND (n.created_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date
-    GROUP BY 1, 2`;
-  return rows.map((r) => ({
-    day: r.day,
-    category: r.category,
-    count: r.count,
-    charsNotRead: r.chars,
-  }));
-}
-
 async function llmTotals(db: Db, userId: string, timeZone: string, range: StatsRange) {
   const [row] = await db.$queryRaw<
     { tokens_in: number; tokens_out: number; classify_ms: number; threads: number }[]
@@ -304,18 +268,16 @@ export async function loadStats(
 ): Promise<StatsData> {
   const today = localDay(now, timeZone);
   const range = statsRange(period, today, await firstDay(db, userId, timeZone));
-  const [groups, ledger, counts, dates, shown, llm, feedback, model, rejections] =
-    await Promise.all([
-      noteGroups(db, userId, timeZone, range),
-      ledgerGroups(db, userId, range),
-      periodNoteCounts(db, userId, range),
-      calendarDates(db, userId, timeZone, range),
-      shownCategories(db, userId),
-      llmTotals(db, userId, timeZone, range),
-      feedbackTotals(db, userId, timeZone, range),
-      modelName(db, userId),
-      rejectionEvents(db, userId, timeZone, range),
-    ]);
+  const [ledger, counts, dates, shown, llm, feedback, model, rejections] = await Promise.all([
+    ledgerGroups(db, userId, range),
+    periodNoteCounts(db, userId, range),
+    calendarDates(db, userId, timeZone, range),
+    shownCategories(db, userId),
+    llmTotals(db, userId, timeZone, range),
+    feedbackTotals(db, userId, timeZone, range),
+    modelName(db, userId),
+    rejectionEvents(db, userId, timeZone, range),
+  ]);
   const time = summarizeLedger(ledger, range);
   return {
     timeZone,
@@ -324,7 +286,6 @@ export async function loadStats(
     rejections: summarizeRejections(rejections, createdByCategory(counts)),
     overview: {
       range,
-      timeSaved: summarizeTimeSaved(groups, range),
       ledger: time,
       coverage: summarizeCoverage(counts, shown, dates),
       trust: summarizeTrust({

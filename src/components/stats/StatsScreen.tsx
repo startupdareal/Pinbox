@@ -24,7 +24,7 @@ import { Rejections } from "./Rejections";
 
 export const statsCopy = {
   title: pageTitle.stats,
-  subtitle: "Quanto tempo o Pinbox economizou para você, e como a gente calcula isso.",
+  subtitle: "O que o Pinbox fez por você no período, e como a gente calcula.",
   period: "Período",
   tabs: "Seções",
 } as const;
@@ -127,7 +127,14 @@ export function StatsScreen({
         >
           {value === tab &&
             (value === "visao-geral" ? (
-              <Overview data={data} period={period} />
+              <Overview
+                data={data}
+                period={period}
+                onShowRejections={() => {
+                  chooseTab("rejeitados");
+                  tabs.current[STATS_TABS.indexOf("rejeitados")]?.focus();
+                }}
+              />
             ) : (
               <Rejections data={data} />
             ))}

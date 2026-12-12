@@ -14,7 +14,7 @@ import {
   DEMO_BUILD_MS,
 } from "./actions";
 import { getState, getWorld, resetForTests } from "./store";
-import { READING_CPM, savedMinutes } from "@/lib/time-saved";
+import { READING_CPM, TRIAGE_SECONDS } from "@/lib/time-saved";
 import {
   agendaData,
   boardData,
@@ -102,8 +102,8 @@ describe("demo screens", () => {
     expect(agenda.upcoming.count).toBeGreaterThan(10);
     const all = statsData(getWorld(), getState(), "tudo", NOW).overview;
     expect(all.range.bucket).toBe("week");
-    expect(all.timeSaved.buckets.length).toBeGreaterThanOrEqual(8);
-    expect(all.timeSaved.buckets.every((b) => b.minutes > 0)).toBe(true);
+    expect(all.ledger.buckets.length).toBeGreaterThanOrEqual(8);
+    expect(all.ledger.buckets.every((b) => b.minutes > 0)).toBe(true);
   });
 
   it('pins the moving threads to "Mudança de janeiro"', () => {
@@ -124,36 +124,45 @@ describe("demo screens", () => {
   });
 });
 
-describe("demo Stats: every generated post-it counts once", () => {
-  it("adds up every note created in the period, open, resolved, expired or rejected", () => {
+describe("demo Stats: the ledger's rules (PRD 0004)", () => {
+  it("counts every note read in the period once: post-its as avoided reading, ignored as triage", () => {
     const world = getWorld();
     const stats = statsData(world, getState(), "30", NOW).overview;
-    const from = new Date(`${stats.range.from}T00:00:00-03:00`);
-    const inPeriod = world.notes.filter((n) => n.createdAt >= from);
-    const postIts = inPeriod.filter((n) => n.llmCategory !== "SKIPPED");
-    expect(new Set(postIts.map((n) => n.status))).toEqual(
-      new Set(["OPEN", "DONE", "EXPIRED", "REJECTED"]),
-    );
-    expect(stats.timeSaved.postIts).toBe(postIts.length);
-    expect(stats.timeSaved.skipped).toBe(inPeriod.length - postIts.length);
-    // Ignorados count their whole conversation by its characters (2026-12-12).
-    const skipped = inPeriod.filter((n) => n.llmCategory === "SKIPPED");
-    expect(skipped.every((n) => n.threadChars > 0)).toBe(true);
-    const minutes =
-      postIts.reduce((sum, n) => sum + savedMinutes(n), 0) +
-      skipped.reduce((sum, n) => sum + n.threadChars / READING_CPM, 0);
-    expect(stats.timeSaved.totalMinutes).toBeCloseTo(minutes);
-    expect(stats.timeSaved.bySource.SKIPPED).toBeCloseTo(
-      skipped.reduce((sum, n) => sum + n.threadChars / READING_CPM, 0),
-    );
+    const { ledger } = stats;
+    expect(ledger.total).toBeCloseTo(ledger.avoided + ledger.triage);
+    expect(ledger.triage).toBeCloseTo((ledger.ignored * TRIAGE_SECONDS) / 60);
+    expect(ledger.buckets.reduce((sum, b) => sum + b.minutes, 0)).toBeCloseTo(ledger.total);
+    const slices = Object.values(ledger.bySource).reduce((sum, m) => sum + m, 0);
+    expect(slices).toBeCloseTo(ledger.total);
+    expect(ledger.ignored).toBeGreaterThan(0);
+    expect(ledger.avoided).toBeGreaterThan(ledger.triage);
+    // Coverage leaves rejected post-its out; "created" keeps them (D81).
+    expect(stats.coverage.postIts).toBeLessThanOrEqual(stats.trust.created);
+    expect(stats.coverage.postIts).toBeGreaterThan(0);
   });
 
-  it("doesn't change when a note is resolved or rejected: the ✓ only shows its share", async () => {
-    const before = statsData(getWorld(), getState(), "30", NOW).overview.timeSaved;
+  it("resolving changes no time; rejecting takes that post-it out, undo brings it back", async () => {
+    const before = statsData(getWorld(), getState(), "30", NOW).overview;
     const [first, second] = board().notes.filter((n) => !n.resolved);
+
     expect((await run(demoNoteActions.done(first.id))).ok).toBe(true);
-    expect((await run(demoNoteActions.reject(second.id, ["BAD_SUMMARY"]))).ok).toBe(true);
-    expect(statsData(getWorld(), getState(), "30", NOW).overview.timeSaved).toEqual(before);
+    const resolved = statsData(getWorld(), getState(), "30", NOW).overview;
+    expect(resolved.ledger).toEqual(before.ledger);
+    expect(resolved.coverage.resolved).toBe(before.coverage.resolved + 1);
+
+    const rejected = await run(demoNoteActions.reject(second.id, ["BAD_SUMMARY"]));
+    expect(rejected.ok).toBe(true);
+    const after = statsData(getWorld(), getState(), "30", NOW).overview;
+    const share = second.time.savedChars / READING_CPM;
+    expect(after.ledger.avoided).toBeCloseTo(before.ledger.avoided - share);
+    expect(after.trust.rejected).toBe(before.trust.rejected + 1);
+    // Still a post-it created in the period (D81).
+    expect(after.trust.created).toBe(before.trust.created);
+
+    if (!rejected.ok) return;
+    expect(await run(demoNoteActions.undo(rejected.eventId))).toEqual({ ok: true });
+    const undone = statsData(getWorld(), getState(), "30", NOW).overview;
+    expect(undone.ledger.avoided).toBeCloseTo(before.ledger.avoided);
   });
 });
 

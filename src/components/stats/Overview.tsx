@@ -1,29 +1,80 @@
 "use client";
 
-// Stats › "Visão geral" (PRD 0002 req. 23–27; tasks 6.3–6.6): the four tiles, the bar chart,
-// the pie, "Como a gente calcula" and "Por baixo do capô".
+// Stats › "Visão geral" (PRD 0002 req. 23–27; PRD 0004 §4.2–4.6): Time (four tiles),
+// Coverage ("O que não passou batido"), Trust ("Acerto da triagem"), the bar chart, the pie,
+// "Como a gente calcula" and "Por baixo do capô". Every number comes from the ledger.
 
+import Link from "next/link";
+import type { BoardCategory } from "@/lib/copy";
+import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
-import { countWithShare, formatPercent, formatSeconds, type StatsPeriod } from "@/lib/stats";
+import { routes } from "@/lib/routes";
+import {
+  countWithShare,
+  formatPercent,
+  formatSeconds,
+  REJECTION_CATEGORIES,
+  type StatsPeriod,
+} from "@/lib/stats";
 import { formatCompactCount, formatSavedTotal, READING_CPM } from "@/lib/time-saved";
 import type { StatsData } from "@/server/queries/stats";
 import { SavedChart } from "./SavedChart";
-import { SourcesPie } from "./SourcesPie";
+import { sourceLabel, SourcesPie } from "./SourcesPie";
 import { StatTile } from "./StatTile";
 
 const cpm = formatNumber(READING_CPM);
 
+/** The square before each Coverage label: the pie's colors (req. 17). */
+const categorySwatch: Record<BoardCategory, string> = {
+  NEEDS_REPLY: "bg-chart-reply",
+  NEEDS_ACTION: "bg-chart-action",
+  DEADLINE: "bg-chart-deadline",
+  GOOD_TO_KNOW: "bg-chart-fyi",
+};
+
 export const overviewCopy = {
-  tiles: "Resumo do período",
-  saved: "Tempo economizado",
+  empty: "Ainda não há e-mails lidos neste período.",
+  time: "Tempo de volta no período",
+  total: "Tempo de volta",
   perDay: (minutes: number, weeks: number | null) =>
     `≈ ${formatNumber(minutes)} min por dia${weeks === null ? "" : ` em ${weeks === 1 ? "1 semana" : `${weeks} semanas`}`}`,
-  emails: "E-mails lidos pelo Pinbox",
-  skipped: (n: number) => `${formatNumber(n)} foram para Ignorados`,
-  postIts: "Viraram post-it",
-  postItsShare: (share: string) => `${share} dos e-mails`,
-  chars: "Caracteres que você não leu",
-  charsNote: "em post-its e Ignorados",
+  avoided: "Leitura evitada",
+  pages: (n: number) => `≈ ${formatNumber(n)} ${n === 1 ? "página" : "páginas"} que você não leu`,
+  ignored: "Ruído filtrado",
+  ignoredNote: (emails: number) =>
+    `e-mails que você não precisou abrir, de ${formatNumber(emails)} lidos · `,
+  triage: (time: string) => `${time} de triagem`,
+  compare: "Com e sem Pinbox",
+  compareNote: (without: string, withPinbox: string) =>
+    `menos tempo nos e-mails: ${without} sem Pinbox · ${withPinbox} com`,
+  compareFew: "Poucos e-mails para comparar",
+  noTimeData: (n: number) =>
+    `${formatNumber(n)} ${n === 1 ? "post-it sem dados de tempo ficou" : "post-its sem dados de tempo ficaram"} de fora.`,
+  coverage: "O que não passou batido",
+  coverageSub: "O que o Pinbox achou no meio dos seus e-mails neste período.",
+  coverageLine: {
+    NEEDS_REPLY: "pessoas esperando sua resposta",
+    NEEDS_ACTION: "tarefas e pedidos para você fazer",
+    DEADLINE: "datas que você poderia perder",
+    GOOD_TO_KNOW: "novidades que valem a pena",
+  } satisfies Record<BoardCategory, string>,
+  resolved: (n: number) => ` · ${formatNumber(n)} ${n === 1 ? "resolvido" : "resolvidos"}`,
+  datesBefore: (n: number) =>
+    `${formatNumber(n)} ${n === 1 ? "data entrou" : "datas entraram"} na `,
+  agenda: "agenda",
+  datesAfter: (resolved: number, total: number) =>
+    ` · ${formatNumber(resolved)} de ${formatNumber(total)} post-its resolvidos`,
+  trust: "Acerto da triagem",
+  trustSub: "Quantas vezes você precisou corrigir o Pinbox, segundo o que você marcou.",
+  toRejections: "Ver onde a IA erra",
+  fewData: "Poucos dados ainda:",
+  fewDataNote: (n: number) =>
+    ` ${formatNumber(n)} ${n === 1 ? "post-it" : "post-its"} no período. Os números podem variar bastante até juntar mais respostas.`,
+  hit: "Post-its certeiros",
+  hitNote: (rejected: number, created: number) =>
+    `${formatNumber(rejected)} de ${formatNumber(created)} rejeitados`,
+  rescued: "Ignorados resgatados",
+  rescuedNote: (n: number) => `de ${formatNumber(n)} ignorados você marcou como importante`,
   how: "Como a gente calcula",
   formula: `tempo_lido(texto) = caracteres(texto) ÷ ${cpm} car/min\n\neconomia = Σ post-its [ tempo_lido(conversa) − tempo_lido(card) ]\n         + Σ ignorados [ tempo_lido(conversa) ]`,
   howItems: [
@@ -59,44 +110,152 @@ export const overviewCopy = {
   none: "—",
 } as const;
 
-export function Overview({ data, period }: { data: StatsData; period: StatsPeriod }) {
+export function Overview({
+  data,
+  period,
+  onShowRejections,
+}: {
+  data: StatsData;
+  period: StatsPeriod;
+  /** "Ver onde a IA erra": the Rejeitados tab (req. 19). */
+  onShowRejections: () => void;
+}) {
   const { overview } = data;
-  const { timeSaved, range } = overview;
-  const emails = timeSaved.postIts + timeSaved.skipped;
-  const weeks = period === "tudo" ? timeSaved.buckets.length : null;
+  const { ledger, coverage, trust, range } = overview;
+  const empty = ledger.emails === 0;
+  const weeks = period === "tudo" ? ledger.buckets.length : null;
 
   return (
     <>
-      <section
-        aria-label={overviewCopy.tiles}
-        className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4"
-      >
-        <StatTile
-          dark
-          label={overviewCopy.saved}
-          value={formatSavedTotal(timeSaved.totalMinutes)}
-          note={overviewCopy.perDay(Math.round(timeSaved.totalMinutes / range.days), weeks)}
-        />
-        <StatTile
-          label={overviewCopy.emails}
-          value={formatNumber(emails)}
-          note={overviewCopy.skipped(timeSaved.skipped)}
-        />
-        <StatTile
-          label={overviewCopy.postIts}
-          value={formatNumber(timeSaved.postIts)}
-          note={overviewCopy.postItsShare(formatPercent(timeSaved.postIts, emails))}
-        />
-        <StatTile
-          label={overviewCopy.chars}
-          value={formatCompactCount(timeSaved.charsNotRead)}
-          note={overviewCopy.charsNote}
-        />
+      {empty && <p className="text-body-m">{overviewCopy.empty}</p>}
+
+      {/* D84: the tiles' own labels say what they are; the heading is for screen readers. */}
+      <section aria-labelledby="stats-time" className="flex flex-col gap-4">
+        <h2 id="stats-time" className="sr-only">
+          {overviewCopy.time}
+        </h2>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+          <StatTile
+            dark
+            label={overviewCopy.total}
+            value={formatSavedTotal(ledger.total)}
+            note={overviewCopy.perDay(Math.round(ledger.total / range.days), weeks)}
+          />
+          <StatTile
+            label={overviewCopy.avoided}
+            value={formatSavedTotal(ledger.avoided)}
+            note={overviewCopy.pages(ledger.pages)}
+          />
+          <StatTile
+            label={overviewCopy.ignored}
+            value={formatNumber(ledger.ignored)}
+            note={
+              <>
+                {overviewCopy.ignoredNote(ledger.emails)}
+                <strong>{overviewCopy.triage(formatSavedTotal(ledger.triage))}</strong>
+              </>
+            }
+          />
+          <StatTile
+            label={overviewCopy.compare}
+            value={
+              ledger.reduction === null
+                ? overviewCopy.none
+                : `${formatNumber(Math.round(ledger.reduction * 100))}%`
+            }
+            note={
+              ledger.reduction === null
+                ? overviewCopy.compareFew
+                : overviewCopy.compareNote(
+                    formatSavedTotal(ledger.without),
+                    formatSavedTotal(ledger.with),
+                  )
+            }
+          />
+        </div>
+        {ledger.noTimeData > 0 && (
+          <p className="text-body-s">{overviewCopy.noTimeData(ledger.noTimeData)}</p>
+        )}
       </section>
 
-      <SavedChart buckets={timeSaved.buckets} bucket={range.bucket} period={period} />
+      <section aria-labelledby="stats-coverage" className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 id="stats-coverage" className="text-heading-h6 font-semibold">
+            {overviewCopy.coverage}
+          </h2>
+          <p className="text-body-s">{overviewCopy.coverageSub}</p>
+        </div>
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+          {REJECTION_CATEGORIES.filter((c) => coverage.shown.includes(c)).map((category) => (
+            <li key={category} className="flex flex-col gap-1 rounded-m bg-gray-300 p-6">
+              <span className="flex items-center gap-2 text-body-s font-medium">
+                <span
+                  aria-hidden="true"
+                  className={cx("size-4 flex-none rounded-[4px]", categorySwatch[category])}
+                />
+                {sourceLabel[category]}
+              </span>
+              <span className="font-display text-heading-h3">
+                {formatNumber(coverage.byCategory[category].postIts)}
+              </span>
+              <span className="text-body-s">
+                {overviewCopy.coverageLine[category]}
+                {overviewCopy.resolved(coverage.byCategory[category].resolved)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-body-s">
+          {overviewCopy.datesBefore(coverage.dates)}
+          <Link href={routes.agenda} className="underline">
+            {overviewCopy.agenda}
+          </Link>
+          {overviewCopy.datesAfter(coverage.resolved, coverage.postIts)}
+        </p>
+      </section>
 
-      <SourcesPie bySource={timeSaved.bySource} />
+      <section aria-labelledby="stats-trust" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-col gap-1">
+            <h2 id="stats-trust" className="text-heading-h6 font-semibold">
+              {overviewCopy.trust}
+            </h2>
+            <p className="text-body-s">{overviewCopy.trustSub}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onShowRejections}
+            className="min-h-11 text-body-s font-bold underline decoration-secondary decoration-2 underline-offset-[3px]"
+          >
+            {overviewCopy.toRejections}
+          </button>
+        </div>
+        {trust.fewData && (
+          <p className="rounded-m bg-tertiary px-4 py-2 text-body-s">
+            <strong>{overviewCopy.fewData}</strong>
+            {overviewCopy.fewDataNote(trust.created)}
+          </p>
+        )}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
+          <StatTile
+            label={overviewCopy.hit}
+            value={trust.hitRate === null ? overviewCopy.none : formatPercent(trust.hitRate, 1)}
+            note={overviewCopy.hitNote(trust.rejected, trust.created)}
+          />
+          <StatTile
+            label={overviewCopy.rescued}
+            value={formatNumber(trust.rescued)}
+            note={overviewCopy.rescuedNote(trust.ignoredSeen)}
+          />
+        </div>
+      </section>
+
+      {!empty && (
+        <>
+          <SavedChart buckets={ledger.buckets} bucket={range.bucket} period={period} />
+          <SourcesPie bySource={ledger.bySource} />
+        </>
+      )}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-6">
         <section
@@ -139,10 +298,10 @@ export function Overview({ data, period }: { data: StatsData; period: StatsPerio
                 : formatSeconds(overview.meanLatencyMs)}
             </HoodRow>
             <HoodRow label={overviewCopy.rejected}>
-              {countWithShare(overview.rejected, timeSaved.postIts)}
+              {countWithShare(overview.rejected, trust.created)}
             </HoodRow>
             <HoodRow label={overviewCopy.shouldBeOnBoard} last>
-              {countWithShare(overview.shouldBeOnBoard, timeSaved.postIts)}
+              {countWithShare(overview.shouldBeOnBoard, trust.created)}
             </HoodRow>
           </dl>
         </section>

@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import { cx } from "@/lib/cx";
 
-/** A Stats tile (PRD 0002 req. 23, 37): label, big number, one line under it. */
+/** A Stats tile (PRD 0002 req. 23, 37; PRD 0004 req. 16): label, big number, one line under it. */
 export function StatTile({
   label,
   value,
@@ -9,7 +10,7 @@ export function StatTile({
 }: {
   label: string;
   value: string;
-  note: string;
+  note: ReactNode;
   /** The first tile: black with a lime number. */
   dark?: boolean;
 }) {

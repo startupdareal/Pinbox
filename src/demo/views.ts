@@ -28,15 +28,7 @@ import {
   type StatsPeriod,
 } from "@/lib/stats";
 import type { SyncStatusData } from "@/lib/sync-status";
-import {
-  charsNotRead,
-  groupLedger,
-  noteTime,
-  summarizeLedger,
-  summarizeTimeSaved,
-  type LedgerEntry,
-  type TimeSavedGroup,
-} from "@/lib/time-saved";
+import { groupLedger, noteTime, summarizeLedger, type LedgerEntry } from "@/lib/time-saved";
 import {
   boardCategory,
   switchedOffCategories,
@@ -423,17 +415,6 @@ export function statsData(
     return day >= range.from && day <= range.to;
   };
 
-  const groups = new Map<string, TimeSavedGroup>();
-  for (const note of world.notes) {
-    if (!inRange(note.createdAt)) continue;
-    const day = localDay(note.createdAt, timeZone);
-    const key = `${day}|${note.llmCategory}`;
-    const group = groups.get(key) ?? { day, category: note.llmCategory, count: 0, charsNotRead: 0 };
-    group.count += 1;
-    group.charsNotRead += charsNotRead(note.llmCategory, note);
-    groups.set(key, group);
-  }
-
   const calls = world.llmCalls.filter((c) => inRange(c.at));
   const classify = calls.filter((c) => c.purpose === "CLASSIFY");
   const classifyThreads = new Set(classify.map((c) => c.threadId)).size;
@@ -458,7 +439,6 @@ export function statsData(
       ? null
       : connection.model || connection.deployment || llmProviderLabel[connection.provider];
 
-  const groupList = [...groups.values()];
   const counts = new Map<string, PeriodNoteCount>();
   live.forEach((note, i) => {
     if (!inPeriod(entries[i].day)) return;
@@ -486,7 +466,6 @@ export function statsData(
     rejections: summarizeRejections(rejections, createdByCategory(countList)),
     overview: {
       range,
-      timeSaved: summarizeTimeSaved(groupList, range),
       ledger,
       coverage: summarizeCoverage(countList, shown, dates),
       trust: summarizeTrust({ counts: countList, rejected, rescued, ignored: ledger.ignored }),

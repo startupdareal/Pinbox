@@ -85,28 +85,14 @@ function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
     rejections: rejections(),
     overview: {
       range: { from: days[0], to: days[6], bucket: "day", days: 7 },
-      timeSaved: {
-        totalMinutes: 292,
-        bySource: {
-          SKIPPED: 94,
-          NEEDS_REPLY: 90,
-          NEEDS_ACTION: 50,
-          DEADLINE: 30,
-          GOOD_TO_KNOW: 28,
-        },
-        buckets: days.map((start, i) => ({ start, minutes: [20, 35, 60, 41, 50, 46, 40][i] })),
-        postIts: 52,
-        skipped: 942,
-        charsNotRead: 231_400,
-      },
       // The design's sample week (PRD 0004 §4.3).
       ledger: {
         avoided: 198,
         triage: 94.2,
         total: 292.2,
-        without: 330,
-        with: 38,
-        reduction: 1 - 38 / 330,
+        without: 304,
+        with: 12,
+        reduction: 1 - 12 / 304,
         pages: 115,
         ignored: 942,
         emails: 1006,
@@ -128,17 +114,17 @@ function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
           NEEDS_REPLY: { postIts: 18, resolved: 15 },
           NEEDS_ACTION: { postIts: 14, resolved: 11 },
           DEADLINE: { postIts: 9, resolved: 8 },
-          GOOD_TO_KNOW: { postIts: 21, resolved: 6 },
+          GOOD_TO_KNOW: { postIts: 11, resolved: 6 },
         },
         shown: ["NEEDS_REPLY", "NEEDS_ACTION", "DEADLINE", "GOOD_TO_KNOW"],
-        postIts: 62,
+        postIts: 52,
         resolved: 40,
-        dates: 7,
+        dates: 12,
       },
       trust: {
-        created: 64,
+        created: 55,
         rejected: 3,
-        hitRate: 1 - 3 / 64,
+        hitRate: 1 - 3 / 55,
         rescued: 1,
         ignoredSeen: 943,
         fewData: false,
@@ -158,12 +144,12 @@ function renderStats(props: Partial<Parameters<typeof StatsScreen>[0]> = {}) {
   return render(<StatsScreen period="7" initialTab="visao-geral" data={data()} {...props} />);
 }
 
-describe("Stats page header (PRD 0002 req. 20–22)", () => {
+describe("Stats page header (PRD 0002 req. 20–22; PRD 0004 req. 15)", () => {
   it("has the title, the subtitle and 7 dias chosen", () => {
     renderStats();
     expect(screen.getByRole("heading", { level: 1, name: "Stats for nerds" })).toBeInTheDocument();
     expect(
-      screen.getByText("Quanto tempo o Pinbox economizou para você, e como a gente calcula isso."),
+      screen.getByText("O que o Pinbox fez por você no período, e como a gente calcula."),
     ).toBeInTheDocument();
     const period = screen.getByRole("radiogroup", { name: "Período" });
     expect(within(period).getByRole("radio", { name: "7 dias" })).toBeChecked();
@@ -207,19 +193,45 @@ describe("Stats page header (PRD 0002 req. 20–22)", () => {
 });
 
 describe("Visão geral (req. 23–27)", () => {
-  it("shows the four tiles", () => {
+  it("shows the four Time tiles in order, under a heading for screen readers (D84)", () => {
     renderStats();
-    const tiles = screen.getByRole("region", { name: "Resumo do período" });
-    expect(tiles).toHaveTextContent("Tempo economizado4h 52min≈ 42 min por dia");
-    expect(tiles).toHaveTextContent("E-mails lidos pelo Pinbox994942 foram para Ignorados");
-    expect(tiles).toHaveTextContent("Viraram post-it525,2% dos e-mails");
-    expect(tiles).toHaveTextContent("Caracteres que você não leu231 milem post-its e Ignorados");
+    const time = screen.getByRole("region", { name: "Tempo de volta no período" });
+    expect(screen.getByRole("heading", { name: "Tempo de volta no período" })).toHaveClass(
+      "sr-only",
+    );
+    const tiles = [...time.querySelectorAll(":scope > div > div")].map((t) => t.textContent);
+    expect(tiles).toEqual([
+      "Tempo de volta4h 52min≈ 42 min por dia",
+      "Leitura evitada3h 18min≈ 115 páginas que você não leu",
+      "Ruído filtrado942e-mails que você não precisou abrir, de 1.006 lidos · 1h 34min de triagem",
+      "Com e sem Pinbox96%menos tempo nos e-mails: 5h 04min sem Pinbox · 12 min com",
+    ]);
+    // The triage time is bold, so tile 2 + tile 3 = tile 1 can be checked (req. 16).
+    expect(within(time).getByText("1h 34min de triagem").tagName).toBe("STRONG");
+    expect(time).toHaveTextContent("2 post-its sem dados de tempo ficaram de fora.");
+    expect(screen.queryByText("E-mails lidos pelo Pinbox")).not.toBeInTheDocument();
+  });
+
+  it("shows '—' when 'sem Pinbox' is under a minute, and hides the no-time-data note at 0", () => {
+    const d = data();
+    d.overview.ledger = { ...d.overview.ledger, reduction: null, without: 0.5, noTimeData: 0 };
+    render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    const time = screen.getByRole("region", { name: "Tempo de volta no período" });
+    expect(time).toHaveTextContent("Com e sem Pinbox—Poucos e-mails para comparar");
+    expect(time).not.toHaveTextContent("sem dados de tempo");
+  });
+
+  it("says one post-it without time data in the singular", () => {
+    const d = data();
+    d.overview.ledger = { ...d.overview.ledger, noTimeData: 1 };
+    render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    expect(screen.getByText("1 post-it sem dados de tempo ficou de fora.")).toBeInTheDocument();
   });
 
   it("adds the weeks for 'Desde o início'", () => {
     const d = data();
     d.overview.range = { from: "2026-11-02", to: "2026-12-11", bucket: "week", days: 40 };
-    d.overview.timeSaved.buckets = [
+    d.overview.ledger.buckets = [
       "2026-11-02",
       "2026-11-09",
       "2026-11-16",
@@ -267,7 +279,7 @@ describe("Visão geral (req. 23–27)", () => {
   it("labels every 5th day for 30 dias, always the last", () => {
     const d = data();
     const start = Date.parse("2026-11-12T00:00:00Z");
-    d.overview.timeSaved.buckets = Array.from({ length: 30 }, (_, i) => ({
+    d.overview.ledger.buckets = Array.from({ length: 30 }, (_, i) => ({
       start: new Date(start + i * 86_400_000).toISOString().slice(0, 10),
       minutes: 5,
     }));
@@ -298,7 +310,7 @@ describe("Visão geral (req. 23–27)", () => {
 
   it("says so when nothing was saved, instead of an empty pie", () => {
     const d = data();
-    d.overview.timeSaved.bySource = {
+    d.overview.ledger.bySource = {
       SKIPPED: 0,
       NEEDS_REPLY: 0,
       NEEDS_ACTION: 0,
@@ -333,8 +345,8 @@ describe("Visão geral (req. 23–27)", () => {
       "Tokens enviados=1,4 mi",
       "Tokens recebidos=46 mil",
       "Tempo médio por conversa=2,4 s",
-      "Rejeitados (polegar para baixo)=3 (5,8%)",
-      'Marcados "Deveria estar no quadro"=1 (1,9%)',
+      "Rejeitados (polegar para baixo)=3 (5,5%)",
+      'Marcados "Deveria estar no quadro"=1 (1,8%)',
     ]);
   });
 
@@ -349,6 +361,175 @@ describe("Visão geral (req. 23–27)", () => {
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
     expect(hood).toHaveTextContent("ModeloNenhum conectado");
     expect(hood).toHaveTextContent("Tempo médio por conversa—");
+  });
+});
+
+describe("Visão geral: Coverage (PRD 0004 req. 17–18)", () => {
+  it("shows one tile per category with its square, count and resolved", () => {
+    renderStats();
+    const coverage = screen.getByRole("region", { name: "O que não passou batido" });
+    expect(coverage).toHaveTextContent(
+      "O que o Pinbox achou no meio dos seus e-mails neste período.",
+    );
+    expect(
+      within(coverage)
+        .getAllByRole("listitem")
+        .map((t) => t.textContent),
+    ).toEqual([
+      "Precisa responder18pessoas esperando sua resposta · 15 resolvidos",
+      "Precisa de ação14tarefas e pedidos para você fazer · 11 resolvidos",
+      "Prazos9datas que você poderia perder · 8 resolvidos",
+      "Para saber11novidades que valem a pena · 6 resolvidos",
+    ]);
+    // The color square is decoration: the label says the category.
+    const square = within(coverage).getAllByRole("listitem")[0].querySelector("[aria-hidden]");
+    expect(square).toHaveClass("bg-chart-reply");
+    expect(coverage).toHaveTextContent(
+      "12 datas entraram na agenda · 40 de 52 post-its resolvidos",
+    );
+    expect(within(coverage).getByRole("link", { name: "agenda" })).toHaveAttribute(
+      "href",
+      "/agenda",
+    );
+  });
+
+  it("hides a category switched off in Settings", () => {
+    const d = data();
+    d.overview.coverage = {
+      ...d.overview.coverage,
+      shown: ["NEEDS_REPLY", "NEEDS_ACTION", "DEADLINE"],
+    };
+    render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    const coverage = screen.getByRole("region", { name: "O que não passou batido" });
+    expect(within(coverage).getAllByRole("listitem")).toHaveLength(3);
+    expect(coverage).not.toHaveTextContent("Para saber");
+  });
+});
+
+describe("Visão geral: Trust (PRD 0004 req. 19–21)", () => {
+  it("shows the hit rate and the rescued, with no low-data strip from 30 post-its", () => {
+    renderStats();
+    const trust = screen.getByRole("region", { name: "Acerto da triagem" });
+    expect(trust).toHaveTextContent(
+      "Quantas vezes você precisou corrigir o Pinbox, segundo o que você marcou.",
+    );
+    expect(trust).toHaveTextContent("Post-its certeiros94,5%3 de 55 rejeitados");
+    expect(trust).toHaveTextContent(
+      "Ignorados resgatados1de 943 ignorados você marcou como importante",
+    );
+    expect(trust).not.toHaveTextContent("Poucos dados ainda");
+  });
+
+  it("shows '—', never 100%, with no post-it created, and the low-data strip", () => {
+    const d = data();
+    d.overview.trust = {
+      created: 0,
+      rejected: 0,
+      hitRate: null,
+      rescued: 0,
+      ignoredSeen: 0,
+      fewData: true,
+    };
+    render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    const trust = screen.getByRole("region", { name: "Acerto da triagem" });
+    expect(trust).toHaveTextContent("Post-its certeiros—0 de 0 rejeitados");
+    expect(trust).toHaveTextContent(
+      "Poucos dados ainda: 0 post-its no período. Os números podem variar bastante até juntar mais respostas.",
+    );
+    expect(within(trust).getByText("Poucos dados ainda:").tagName).toBe("STRONG");
+  });
+
+  it("has no axe violations with '—', the low-data strip and a hidden category", async () => {
+    const d = data();
+    d.overview.ledger = { ...d.overview.ledger, reduction: null, noTimeData: 1 };
+    d.overview.coverage = { ...d.overview.coverage, shown: ["NEEDS_REPLY", "DEADLINE"] };
+    d.overview.trust = { ...d.overview.trust, created: 12, hitRate: 0.75, fewData: true };
+    const { container } = render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    await expectNoAxeViolations(container);
+  });
+
+  it("'Ver onde a IA erra' opens Rejeitados, writes the tab to the URL and moves focus", async () => {
+    renderStats();
+    const button = screen.getByRole("button", { name: "Ver onde a IA erra" });
+    expect(button).toHaveClass("min-h-11");
+    await userEvent.click(button);
+    const tab = screen.getByRole("tab", { name: "Rejeitados" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(tab).toHaveFocus();
+    expect(window.location.search).toBe("?aba=rejeitados");
+  });
+
+  it("reaches 'Ver onde a IA erra' with the keyboard", async () => {
+    renderStats();
+    const button = screen.getByRole("button", { name: "Ver onde a IA erra" });
+    act(() => button.focus());
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("tab", { name: "Rejeitados" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});
+
+describe("Visão geral: no emails read in the period (PRD 0004 req. 22)", () => {
+  function emptyData() {
+    const d = data();
+    const zero = { SKIPPED: 0, NEEDS_REPLY: 0, NEEDS_ACTION: 0, DEADLINE: 0, GOOD_TO_KNOW: 0 };
+    d.overview.ledger = {
+      avoided: 0,
+      triage: 0,
+      total: 0,
+      without: 0,
+      with: 0,
+      reduction: null,
+      pages: 0,
+      ignored: 0,
+      emails: 0,
+      noTimeData: 0,
+      bySource: zero,
+      buckets: days.map((start) => ({ start, minutes: 0 })),
+    };
+    d.overview.coverage = {
+      ...d.overview.coverage,
+      byCategory: {
+        NEEDS_REPLY: { postIts: 0, resolved: 0 },
+        NEEDS_ACTION: { postIts: 0, resolved: 0 },
+        DEADLINE: { postIts: 0, resolved: 0 },
+        GOOD_TO_KNOW: { postIts: 0, resolved: 0 },
+      },
+      postIts: 0,
+      resolved: 0,
+      dates: 0,
+    };
+    d.overview.trust = {
+      created: 0,
+      rejected: 0,
+      hitRate: null,
+      rescued: 0,
+      ignoredSeen: 0,
+      fewData: true,
+    };
+    return d;
+  }
+
+  it("says so, shows zeros and hides the chart and the pie", () => {
+    render(<StatsScreen period="7" initialTab="visao-geral" data={emptyData()} />);
+    expect(screen.getByText("Ainda não há e-mails lidos neste período.")).toBeInTheDocument();
+    const time = screen.getByRole("region", { name: "Tempo de volta no período" });
+    expect(time).toHaveTextContent("Tempo de volta0 min≈ 0 min por dia");
+    expect(time).toHaveTextContent("Com e sem Pinbox—Poucos e-mails para comparar");
+    expect(screen.getByRole("region", { name: "O que não passou batido" })).toHaveTextContent(
+      "0 datas entraram na agenda · 0 de 0 post-its resolvidos",
+    );
+    expect(screen.queryByRole("region", { name: /Minutos/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /De onde vem/ })).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = render(
+      <StatsScreen period="7" initialTab="visao-geral" data={emptyData()} />,
+    );
+    await expectNoAxeViolations(container);
   });
 });
 
