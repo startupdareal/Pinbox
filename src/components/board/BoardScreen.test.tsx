@@ -140,6 +140,21 @@ describe("BoardScreen (PRD req. 22–27, task 6.3)", () => {
     expect(screen.getByText("A fazer: preencher o formulário")).toBeInTheDocument();
   });
 
+  it("hides the filter of a type switched off in Settings", () => {
+    show({ hiddenCategories: ["GOOD_TO_KNOW", "DEADLINE"] });
+    expect(screen.queryByRole("button", { name: /^Para saber/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Prazos/ })).not.toBeInTheDocument();
+    expect(filter(/^Todas · 4$/)).toBeInTheDocument();
+    expect(filter(/^Precisa responder/)).toBeInTheDocument();
+    expect(filter(/^Resolvidos/)).toBeInTheDocument();
+  });
+
+  it("shows every note when the URL's filter is switched off", () => {
+    show({ initialFilter: "DEADLINE", hiddenCategories: ["DEADLINE"] });
+    expect(filter(/^Todas/)).toHaveAttribute("aria-pressed", "true");
+    expect(titles()).toHaveLength(4);
+  });
+
   it("searches as the user types, by person too, inside the active filter", async () => {
     show();
     const search = screen.getByRole("searchbox");

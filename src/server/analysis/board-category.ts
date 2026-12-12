@@ -44,6 +44,18 @@ const SWITCH: Record<Exclude<NoteCategory, "SKIPPED">, keyof CategorySwitches> =
   GOOD_TO_KNOW: "showGoodToKnow",
 };
 
+/**
+ * The board's categories whose Settings switch is off: their notes go to Skipped, and
+ * the board hides their filter button.
+ */
+export function switchedOffCategories(
+  switches: CategorySwitches,
+): Exclude<NoteCategory, "SKIPPED">[] {
+  return (Object.keys(SWITCH) as Exclude<NoteCategory, "SKIPPED">[]).filter(
+    (category) => !switches[SWITCH[category]],
+  );
+}
+
 /** Skip reasons that "Newsletters e promoções" brings onto the board as Good to know. */
 const NEWSLETTER_REASONS: ReadonlySet<SkipReason> = new Set(["NEWSLETTER", "PROMOTION"]);
 

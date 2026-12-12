@@ -11,6 +11,7 @@ import {
   boardFilters,
   filterLabel,
   showingNotes,
+  type BoardCategory,
   type BoardFilter,
   pageTitle,
 } from "@/lib/copy";
@@ -71,6 +72,8 @@ export type BoardScreenProps = {
   hasSummary: boolean;
   /** The window shown (`?dias=` or the saved one) and the saved one (PRD 0002 req. 7). */
   readWindow?: { active: ReadWindowDays; saved: ReadWindowDays };
+  /** Types switched off in Settings › "O que vira post-it": their filter is hidden. */
+  hiddenCategories?: readonly BoardCategory[];
   /** The card buttons (check, thumbs-down, "Reabrir"). Without them, notes have none. */
   feedback?: NoteFeedbackActions;
   /** Slots for 6.4–6.7: the daily summary card and the skipped strip. */
@@ -95,10 +98,14 @@ export function BoardScreen({
   waiting,
   hasSummary,
   readWindow,
+  hiddenCategories = [],
   feedback,
   summary,
   skipped,
 }: BoardScreenProps) {
+  const filters = boardFilters.filter(
+    ({ id }) => !(hiddenCategories as readonly string[]).includes(id),
+  );
   const router = useRouter();
   const toast = useToast();
   // Notes the user just resolved, rejected or reopened, shown so before the server answers
@@ -108,7 +115,9 @@ export function BoardScreen({
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusIndex = useRef<number | null>(null);
-  const [filter, setFilter] = useState<BoardFilter>(initialFilter);
+  const [picked, setFilter] = useState<BoardFilter>(initialFilter);
+  // A filter whose type was switched off (an old link, or another tab) shows everything.
+  const filter = filters.some(({ id }) => id === picked) ? picked : "ALL";
   const [query, setQuery] = useState("");
   const searchId = useId();
   const at = new Date(now);
@@ -272,7 +281,7 @@ export function BoardScreen({
         <>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div role="group" aria-label={boardCopy.filters} className="flex flex-wrap gap-2">
-              {boardFilters.map(({ id, label }) => {
+              {filters.map(({ id, label }) => {
                 const on = id === filter;
                 return (
                   <button

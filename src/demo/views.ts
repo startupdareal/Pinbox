@@ -24,7 +24,11 @@ import {
 } from "@/lib/stats";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
-import { boardCategory, switchesFrom } from "@/server/analysis/board-category";
+import {
+  boardCategory,
+  switchedOffCategories,
+  switchesFrom,
+} from "@/server/analysis/board-category";
 import { contactStatus } from "@/server/contacts/status";
 import type { AgendaData } from "@/server/queries/agenda";
 import type { BoardData } from "@/server/queries/board";
@@ -174,6 +178,7 @@ export function boardData(
     llm: { status: state.connection.status, lastError: null },
     waiting: 0,
     readWindow: { active, saved },
+    hiddenCategories: switchedOffCategories(switchesFrom(state.settings)),
   };
 }
 

@@ -6,10 +6,12 @@ import type {
   SkipReason,
 } from "@/generated/prisma/client";
 import type { BoardNote } from "@/lib/board";
+import type { BoardCategory } from "@/lib/copy";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
+import { switchedOffCategories, switchesFrom } from "../analysis/board-category";
 import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
 
@@ -150,6 +152,8 @@ export type BoardData = {
   waiting: number;
   /** The window the board shows (`?dias=`, else the saved one) and the saved one (D37). */
   readWindow: { active: ReadWindowDays; saved: ReadWindowDays };
+  /** Categories switched off in Settings › "O que vira post-it": no filter button. */
+  hiddenCategories: BoardCategory[];
 };
 
 /** Everything the board page shows (6.3). */
@@ -171,7 +175,15 @@ export async function loadBoard(
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },
-      select: { tiltNotes: true, dailySummaryTime: true },
+      select: {
+        tiltNotes: true,
+        dailySummaryTime: true,
+        showNeedsReply: true,
+        showNeedsAction: true,
+        showDeadlines: true,
+        showGoodToKnow: true,
+        showNewsletters: true,
+      },
     }),
     db.dailySummary.findFirst({
       where: { userId },
@@ -202,6 +214,7 @@ export async function loadBoard(
     llm: llm ?? { status: "NOT_CONFIGURED", lastError: null },
     waiting,
     readWindow: { active, saved },
+    hiddenCategories: switchedOffCategories(switchesFrom(settings)),
   };
 }
 
