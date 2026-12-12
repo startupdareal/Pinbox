@@ -15,6 +15,7 @@ import {
 } from "./actions";
 import { getState, getWorld, resetForTests } from "./store";
 import { READING_CPM, TRIAGE_SECONDS } from "@/lib/time-saved";
+import { boardWeek } from "@/lib/stats";
 import {
   agendaData,
   boardData,
@@ -163,6 +164,24 @@ describe("demo Stats: the ledger's rules (PRD 0004)", () => {
     expect(await run(demoNoteActions.undo(rejected.eventId))).toEqual({ ok: true });
     const undone = statsData(getWorld(), getState(), "30", NOW).overview;
     expect(undone.ledger.avoided).toBeCloseTo(before.ledger.avoided);
+  });
+});
+
+describe("demo board: the 7-day line (PRD 0004 req. 29, D83)", () => {
+  it("shows Stats' 7 dias: Tempo de volta, post-its created and rejected", async () => {
+    const week = () => boardWeek(statsData(getWorld(), getState(), "7", NOW).overview);
+    const before = week();
+    const stats = statsData(getWorld(), getState(), "7", NOW).overview;
+    expect(before).toEqual({
+      minutes: stats.ledger.total,
+      postIts: stats.trust.created,
+      rejected: stats.trust.rejected,
+    });
+    expect(before!.postIts).toBeGreaterThan(0);
+
+    const note = board().notes.find((n) => !n.resolved)!;
+    expect((await run(demoNoteActions.reject(note.id, ["WRONG_CATEGORY"]))).ok).toBe(true);
+    expect(week()!.rejected).toBe(before!.rejected + 1);
   });
 });
 

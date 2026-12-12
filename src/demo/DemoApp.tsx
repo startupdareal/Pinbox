@@ -36,7 +36,7 @@ import { pageTitle } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
 import { parseReadWindowParam } from "@/lib/read-window";
 import { routes } from "@/lib/routes";
-import { parseStatsPeriod, parseStatsTab } from "@/lib/stats";
+import { boardWeek, parseStatsPeriod, parseStatsTab } from "@/lib/stats";
 import { knownTimeZones, timeZoneOptions } from "@/lib/time-zones";
 import { buildIcs, icsFileName } from "@/server/calendar/ics";
 import {
@@ -219,6 +219,7 @@ function renderScreen(
               summaryTime={summaryTime}
               now={now}
               timeZone={timeZone}
+              week={boardWeek(statsData(world, state, "7", now).overview)}
             />
           }
         />

@@ -7,6 +7,7 @@ import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam } from "@/lib/board";
 import { parseReadWindowParam } from "@/lib/read-window";
 import { getBoardData } from "@/server/queries/board";
+import { getBoardWeek } from "@/server/queries/stats";
 import { markNoteDone, rejectBoardNote, reopenBoardNote, undoNoteFeedback } from "./actions";
 
 export const metadata: Metadata = { title: pageTitle.board };
@@ -14,7 +15,11 @@ export const metadata: Metadata = { title: pageTitle.board };
 /** Loads the board (request-time data, behind Suspense). */
 async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["searchParams"] }) {
   const params = await searchParams;
-  const data = await getBoardData(parseReadWindowParam(params.dias));
+  // The 7-day line reads Stats' cached "7 dias", whatever `?dias=` says (PRD 0004 req. 29).
+  const [data, week] = await Promise.all([
+    getBoardData(parseReadWindowParam(params.dias)),
+    getBoardWeek(),
+  ]);
   const { summary, summaryTime, skippedByReason, ...board } = data;
   const skippedCount = Object.values(skippedByReason).reduce((sum, n) => sum + n, 0);
   return (
@@ -37,6 +42,7 @@ async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["sea
           summaryTime={summaryTime}
           now={new Date(board.now)}
           timeZone={board.timeZone}
+          week={week}
         />
       }
     />
