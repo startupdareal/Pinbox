@@ -8,8 +8,9 @@ import type { ContactStatus } from "@/lib/copy";
 //   1. "Esperando por você"  an open Needs reply note
 //   2. "Prazo dd/mm"         an open Deadline note (the earliest due date)
 //   3. "Precisa de ação"     an open Needs action note
-//   4. "Sem contato"         no email either way in 30 days, after 3+ emails from the user
-//   5. "Em dia"              anything else
+//   4. "Aguardando resposta" the recipient of an open Aguardando post-it (PRD 0005 req. 32)
+//   5. "Sem contato"         no email either way in 30 days, after 3+ emails from the user
+//   6. "Em dia"              anything else
 //
 // The order follows the board's and the design's filters (Esperando, Prazos, Precisa de
 // ação). Only notes on the board count: skipped notes, notes marked done or expired, and
@@ -25,6 +26,7 @@ export const CONTACT_STATUS_ORDER: ContactStatusKind[] = [
   "WAITING_ON_YOU",
   "DEADLINE",
   "NEEDS_ACTION",
+  "AWAITING_REPLY",
   "OUT_OF_TOUCH",
   "UP_TO_DATE",
 ];
@@ -39,6 +41,8 @@ export type StatusInput = {
   notes: StatusNote[];
   lastEmailAt: Date;
   emailsFromUser: number;
+  /** They're the recipient of an open Aguardando post-it, waiting or due (not bounced). */
+  owesReply?: boolean;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -58,6 +62,8 @@ export function contactStatus(input: StatusInput, now: Date): ContactStatus {
   if (open.some((note) => note.category === "NEEDS_ACTION" || note.category === "DEADLINE")) {
     return { kind: "NEEDS_ACTION" };
   }
+
+  if (input.owesReply) return { kind: "AWAITING_REPLY" };
 
   const quietSince = now.getTime() - OUT_OF_TOUCH_DAYS * DAY_MS;
   if (input.lastEmailAt.getTime() < quietSince && input.emailsFromUser >= OUT_OF_TOUCH_MIN_EMAILS) {

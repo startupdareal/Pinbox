@@ -276,6 +276,8 @@ export function conversation(
     whyFlagged: output?.why_flagged ?? [],
     // The demo's threads aren't in anyone's Gmail: the button opens the inbox.
     gmailUrl: "https://mail.google.com/mail/u/0/#inbox",
+    // Aguardando post-its come to the demo in task 7.x.
+    awaiting: null,
   };
 }
 

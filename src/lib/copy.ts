@@ -195,6 +195,7 @@ export type ContactStatus =
   | { kind: "WAITING_ON_YOU" }
   | { kind: "NEEDS_ACTION" }
   | { kind: "DEADLINE"; dueDate: Date }
+  | { kind: "AWAITING_REPLY" }
   | { kind: "UP_TO_DATE" }
   | { kind: "OUT_OF_TOUCH" };
 
@@ -207,6 +208,8 @@ export function contactStatusLabel(status: ContactStatus): string {
       return "Precisa de ação";
     case "DEADLINE":
       return `Prazo ${formatDueDate(status.dueDate)}`;
+    case "AWAITING_REPLY":
+      return "Aguardando resposta";
     case "UP_TO_DATE":
       return "Em dia";
     case "OUT_OF_TOUCH":

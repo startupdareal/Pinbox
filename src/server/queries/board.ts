@@ -96,25 +96,7 @@ export async function loadBoardNotes(
       cardChars: true,
       timeEntries: { select: { newChars: true, cardChars: true, noTimeData: true } },
       // PRD 0005: the newest cycle, for an Aguardando post-it.
-      followUps: {
-        orderBy: { sentAt: "desc" },
-        take: 1,
-        select: {
-          outcome: true,
-          sentAt: true,
-          lastNudgeAt: true,
-          dueAt: true,
-          bouncedAt: true,
-          autoReplyAt: true,
-          closedAt: true,
-          waitFor: true,
-          recipientName: true,
-          recipientCompany: true,
-          recipientEmail: true,
-          nudgesInThread: true,
-          nudgesOffChannel: true,
-        },
-      },
+      followUps: LATEST_CYCLE,
       thread: {
         select: {
           gmailThreadId: true,
@@ -171,6 +153,26 @@ export async function loadBoardNotes(
   });
 }
 
+/** The newest cycle of a note, as `boardAwaiting` reads it (board and conversation page). */
+export const LATEST_CYCLE = {
+  orderBy: { sentAt: "desc" },
+  take: 1,
+  select: {
+    outcome: true,
+    sentAt: true,
+    lastNudgeAt: true,
+    dueAt: true,
+    bouncedAt: true,
+    autoReplyAt: true,
+    waitFor: true,
+    recipientName: true,
+    recipientCompany: true,
+    recipientEmail: true,
+    nudgesInThread: true,
+    nudgesOffChannel: true,
+  },
+} as const;
+
 type CycleRow = {
   outcome: BoardAwaiting["outcome"];
   sentAt: Date;
@@ -187,7 +189,7 @@ type CycleRow = {
 };
 
 /** The post-it's cycle as the page gets it; the state only while it's open (req. 11). */
-function boardAwaiting(
+export function boardAwaiting(
   cycle: CycleRow,
   open: boolean,
   now: Date,

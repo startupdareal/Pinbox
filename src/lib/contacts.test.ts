@@ -48,6 +48,7 @@ describe("contactsView", () => {
       WAITING_ON_YOU: 1,
       DEADLINE: 1,
       NEEDS_ACTION: 0,
+      AWAITING_REPLY: 0,
       OUT_OF_TOUCH: 0,
       UP_TO_DATE: 1,
     });

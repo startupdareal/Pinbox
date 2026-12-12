@@ -190,3 +190,94 @@ describe("loadContacts (task 8.3)", () => {
     expect(month.map((r) => r.email)).toContain("lena@x.com");
   });
 });
+
+describe("Aguardando resposta (PRD 0005 req. 32, D113)", () => {
+  /** An Aguardando post-it to `recipient`, on a thread whose last message is `lastAt`. */
+  async function awaiting(
+    recipient: string,
+    lastAt: Date,
+    opts: { outcome?: "OPEN" | "BOUNCED"; title?: string; contactId?: string } = {},
+  ) {
+    seq += 1;
+    const t = await db.thread.create({
+      data: {
+        userId,
+        gmailThreadId: `g${seq}`,
+        subject: "S",
+        messageCount: 1,
+        firstMessageAt: lastAt,
+        lastMessageAt: lastAt,
+      },
+    });
+    if (opts.contactId) {
+      await db.threadContact.create({
+        data: { threadId: t.id, contactId: opts.contactId, lastSeenAt: lastAt },
+      });
+    }
+    const n = await db.note.create({
+      data: {
+        userId,
+        threadId: t.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title: opts.title ?? "Proposta",
+        summary: "…",
+        sortAt: lastAt,
+      },
+    });
+    await db.followUp.create({
+      data: {
+        userId,
+        noteId: n.id,
+        threadId: t.id,
+        sentAt: lastAt,
+        waitFor: "aprovação",
+        recipientEmail: recipient,
+        dueAt: lastAt,
+        outcome: opts.outcome ?? "OPEN",
+      },
+    });
+    return t;
+  }
+
+  it("marks the recipient, links the topic to that thread, even outside the window", async () => {
+    const tomas = await contact("tomas@northwind.com", {
+      lastEmailAt: new Date("2026-10-01T12:00:00Z"),
+    });
+    const old = await awaiting("Tomas@Northwind.com", new Date("2026-10-01T12:00:00Z"), {
+      title: "Proposta antiga",
+      contactId: tomas.id,
+    });
+    const [row] = await loadContacts(db, userId, now, TZ, WINDOW);
+    expect(row).toMatchObject({
+      email: "tomas@northwind.com",
+      status: { kind: "AWAITING_REPLY", label: "Aguardando resposta" },
+      openTopic: { title: "Proposta antiga", threadId: old.id },
+    });
+  });
+
+  it("lets a higher status win, and leaves out bounced ones and other people", async () => {
+    const lena = await contact("lena@northwind.com");
+    const dana = await contact("dana@northwind.com");
+    await thread([lena.id], { category: "NEEDS_ACTION", title: "Formulário", sortAt: now });
+    await awaiting("lena@northwind.com", now, { contactId: lena.id });
+    await awaiting("dana@northwind.com", now, { outcome: "BOUNCED", contactId: dana.id });
+    const rows = await loadContacts(db, userId, now, TZ, WINDOW);
+    const byEmail = new Map(rows.map((r) => [r.email, r]));
+    expect(byEmail.get("lena@northwind.com")?.status.kind).toBe("NEEDS_ACTION");
+    expect(byEmail.get("lena@northwind.com")?.openTopic?.title).toBe("Formulário");
+    expect(byEmail.get("dana@northwind.com")?.status.kind).toBe("UP_TO_DATE");
+    // Dana's only open note is an Aguardando one she doesn't owe: no topic.
+    expect(byEmail.get("dana@northwind.com")?.openTopic).toBeNull();
+  });
+
+  it("drops them with the switch off", async () => {
+    const tomas = await contact("tomas@northwind.com", {
+      lastEmailAt: new Date("2026-10-01T12:00:00Z"),
+    });
+    await awaiting("tomas@northwind.com", new Date("2026-10-01T12:00:00Z"), {
+      contactId: tomas.id,
+    });
+    expect(await loadContacts(db, userId, now, TZ, WINDOW, false)).toEqual([]);
+  });
+});

@@ -93,3 +93,61 @@ export function nudgeCountLine(
 export function nudgedOffChannel(days: number): string {
   return `Prazo reiniciado. A gente avisa de novo em ${days} ${days === 1 ? "dia útil" : "dias úteis"}.`;
 }
+
+/** The conversation page (req. 31, D118). */
+export const conversationAwaitingCopy = {
+  asked: "O que você pediu",
+  askedOn: (date: string) => `Você pediu em ${date}.`,
+} as const;
+
+/**
+ * The dashed box's first line (req. 31, D118): "Você enviou em 03/12 · sem resposta há 6
+ * dias · cobrado 2 vezes (fora do e-mail)". Bounced: "· não foi entregue".
+ */
+export function conversationSentLine(
+  awaiting: {
+    state: AwaitingState | null;
+    sentAt: Date;
+    nudgesInThread: number;
+    nudgesOffChannel: number;
+  },
+  now: Date,
+  timeZone: string,
+): string {
+  const parts = [`Você enviou em ${formatDayMonth(awaiting.sentAt, timeZone, now)}`];
+  if (awaiting.state === "UNDELIVERED") {
+    parts.push("não foi entregue");
+  } else if (awaiting.state) {
+    const days = calendarDaysSince(awaiting.sentAt, now, timeZone);
+    if (days > 0) parts.push(`sem resposta há ${days} ${days === 1 ? "dia" : "dias"}`);
+    const nudges = awaiting.nudgesInThread + awaiting.nudgesOffChannel;
+    if (nudges > 0) {
+      const times = nudges === 1 ? "cobrado 1 vez" : `cobrado ${nudges} vezes`;
+      parts.push(`${times}${awaiting.nudgesOffChannel > 0 ? " (fora do e-mail)" : ""}`);
+    }
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * "Por que está no seu quadro" for an open Aguardando post-it (D118): from rules, no AI.
+ * The design's third reason needs another thread, so it's left out.
+ */
+export function awaitingReasons(
+  awaiting: { state: AwaitingState | null; autoReplyAt: Date | null },
+  followUpDays: number,
+  now: Date,
+  timeZone: string,
+): string[] {
+  const reasons = ["Você fez uma pergunta direta e ninguém respondeu"];
+  if (awaiting.state === "DUE") {
+    reasons.push(
+      `Já passou o prazo de espera de ${followUpDays} ${followUpDays === 1 ? "dia útil" : "dias úteis"}`,
+    );
+  }
+  if (awaiting.autoReplyAt) {
+    reasons.push(awaitingCopy.autoReply(formatDayMonth(awaiting.autoReplyAt, timeZone, now)));
+  }
+  if (awaiting.state === "UNDELIVERED") reasons.push("O e-mail não foi entregue");
+  return reasons;
+}

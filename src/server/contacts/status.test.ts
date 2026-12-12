@@ -92,3 +92,16 @@ describe("contactStatus (PRD req. 38)", () => {
     });
   });
 });
+
+describe("Aguardando resposta (PRD 0005 req. 32)", () => {
+  const owes = (
+    notes: StatusNote[],
+    contact: { lastEmailAt: Date; emailsFromUser: number } = recent,
+  ) => contactLabel(contactStatus({ notes, ...contact, owesReply: true }, now));
+
+  it("comes after Precisa de ação and before Sem contato", () => {
+    expect(owes([])).toBe("Aguardando resposta");
+    expect(owes([note("NEEDS_ACTION")])).toBe("Precisa de ação");
+    expect(owes([], { lastEmailAt: daysAgo(31), emailsFromUser: 3 })).toBe("Aguardando resposta");
+  });
+});

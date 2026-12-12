@@ -18,13 +18,36 @@ import { getDb } from "../db";
 const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
 
 export async function loadContacts(
-  db: Pick<PrismaClient, "contact">,
+  db: Pick<PrismaClient, "contact" | "followUp">,
   userId: string,
   now: Date,
   timeZone: string,
   /** The saved reading window's start (D40). */
   windowStart: Date,
+  /** Settings › "Aguardando resposta" (PRD 0005 req. 34): off, they leave Contacts. */
+  showAwaiting = true,
 ): Promise<ContactRow[]> {
+  // PRD 0005 req. 32, D113: who owes the user a reply, whatever the window. Not bounced:
+  // the email never reached them.
+  const owed = showAwaiting
+    ? await db.followUp.findMany({
+        where: {
+          userId,
+          outcome: "OPEN",
+          closedAt: null,
+          note: { status: "OPEN", category: "AWAITING_REPLY" },
+        },
+        orderBy: { sentAt: "desc" },
+        select: { recipientEmail: true, threadId: true, note: { select: { title: true } } },
+      })
+    : [];
+  const owedBy = new Map<string, { title: string; threadId: string }>();
+  for (const cycle of owed) {
+    const key = cycle.recipientEmail.trim().toLowerCase();
+    // Newest first: the first one seen is the topic.
+    if (!owedBy.has(key)) owedBy.set(key, { title: cycle.note.title, threadId: cycle.threadId });
+  }
+
   const contacts = await db.contact.findMany({
     where: { userId },
     orderBy: [{ lastEmailAt: "desc" }, { email: "asc" }],
@@ -56,14 +79,35 @@ export async function loadContacts(
     const notes = threads.flatMap(({ thread }) =>
       thread.note ? [{ ...thread.note, threadId: thread.id }] : [],
     );
+    const awaiting = owedBy.get(contact.email.trim().toLowerCase());
     const status = contactStatus(
-      { notes, lastEmailAt: contact.lastEmailAt, emailsFromUser: contact.emailsFromUser },
+      {
+        notes,
+        lastEmailAt: contact.lastEmailAt,
+        emailsFromUser: contact.emailsFromUser,
+        owesReply: awaiting !== undefined,
+      },
       now,
     );
-    if (threads.length === 0 && status.kind !== "OUT_OF_TOUCH") return [];
-    const topic = notes
-      .filter((note) => note.status === "OPEN" && note.category !== "SKIPPED")
-      .sort((a, b) => b.sortAt.getTime() - a.sortAt.getTime())[0];
+    if (
+      threads.length === 0 &&
+      status.kind !== "OUT_OF_TOUCH" &&
+      status.kind !== "AWAITING_REPLY"
+    ) {
+      return [];
+    }
+    // An Aguardando post-it is the topic only for the one who owes the reply.
+    const topic =
+      status.kind === "AWAITING_REPLY"
+        ? awaiting
+        : notes
+            .filter(
+              (note) =>
+                note.status === "OPEN" &&
+                note.category !== "SKIPPED" &&
+                note.category !== "AWAITING_REPLY",
+            )
+            .sort((a, b) => b.sortAt.getTime() - a.sortAt.getTime())[0];
     const row: ContactRow = {
       id: contact.id,
       name: contact.name,
@@ -82,7 +126,10 @@ export async function getContactsData(): Promise<{ contacts: ContactRow[] }> {
   const user = await requireUser();
   const db = getDb();
   const [settings, days] = await Promise.all([
-    db.settings.findUnique({ where: { userId: user.id }, select: { timeZone: true } }),
+    db.settings.findUnique({
+      where: { userId: user.id },
+      select: { timeZone: true, showAwaitingReply: true },
+    }),
     savedReadWindowDays(db, user.id),
   ]);
   const now = new Date();
@@ -92,6 +139,7 @@ export async function getContactsData(): Promise<{ contacts: ContactRow[] }> {
     now,
     settings?.timeZone ?? DEFAULT_TIME_ZONE,
     readWindowStart(now, days),
+    settings?.showAwaitingReply ?? true,
   );
   return { contacts };
 }

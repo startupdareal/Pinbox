@@ -5,7 +5,7 @@ import { normalizeSearch } from "./board";
 // page as the user types, like the board's (D23).
 
 export type ContactStatusKind =
-  "WAITING_ON_YOU" | "DEADLINE" | "NEEDS_ACTION" | "OUT_OF_TOUCH" | "UP_TO_DATE";
+  "WAITING_ON_YOU" | "DEADLINE" | "NEEDS_ACTION" | "AWAITING_REPLY" | "OUT_OF_TOUCH" | "UP_TO_DATE";
 
 export type ContactRow = {
   id: string;
@@ -28,6 +28,8 @@ export const contactFilters: { id: ContactFilter; label: string }[] = [
   { id: "WAITING_ON_YOU", label: "Esperando por você" },
   { id: "DEADLINE", label: "Prazos" },
   { id: "NEEDS_ACTION", label: "Precisa de ação" },
+  // PRD 0005 req. 32: they owe the user a reply.
+  { id: "AWAITING_REPLY", label: "Aguardando resposta" },
   { id: "OUT_OF_TOUCH", label: "Sem contato" },
   { id: "UP_TO_DATE", label: "Em dia" },
 ];

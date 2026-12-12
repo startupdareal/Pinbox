@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  awaitingReasons,
   awaitingTag,
+  conversationSentLine,
   nudgeCountLine,
   nudgedOffChannel,
   recipientLine,
@@ -64,5 +66,43 @@ describe("the footer (req. 25)", () => {
 
   it("says when the next reminder comes", () => {
     expect(nudgedOffChannel(3)).toBe("Prazo reiniciado. A gente avisa de novo em 3 dias úteis.");
+  });
+});
+
+describe("the conversation page (req. 31, D118)", () => {
+  const sentAt = new Date("2026-12-03T13:00:00Z");
+  const base = { sentAt, nudgesInThread: 0, nudgesOffChannel: 0 };
+
+  it("says when it was sent, how long without a reply and the follow-ups", () => {
+    expect(conversationSentLine({ ...base, state: "DUE" }, NOW, TZ)).toBe(
+      "Você enviou em 03/12 · sem resposta há 7 dias",
+    );
+    expect(
+      conversationSentLine(
+        { ...base, state: "WAITING", nudgesInThread: 1, nudgesOffChannel: 1 },
+        NOW,
+        TZ,
+      ),
+    ).toBe("Você enviou em 03/12 · sem resposta há 7 dias · cobrado 2 vezes (fora do e-mail)");
+    expect(conversationSentLine({ ...base, state: "UNDELIVERED" }, NOW, TZ)).toBe(
+      "Você enviou em 03/12 · não foi entregue",
+    );
+    expect(conversationSentLine({ ...base, state: null }, NOW, TZ)).toBe("Você enviou em 03/12");
+  });
+
+  it("gives the reasons from rules", () => {
+    expect(awaitingReasons({ state: "WAITING", autoReplyAt: null }, 3, NOW, TZ)).toEqual([
+      "Você fez uma pergunta direta e ninguém respondeu",
+    ]);
+    expect(
+      awaitingReasons({ state: "DUE", autoReplyAt: new Date("2026-12-04T13:00:00Z") }, 3, NOW, TZ),
+    ).toEqual([
+      "Você fez uma pergunta direta e ninguém respondeu",
+      "Já passou o prazo de espera de 3 dias úteis",
+      "Resposta automática em 04/12",
+    ]);
+    expect(awaitingReasons({ state: "UNDELIVERED", autoReplyAt: null }, 3, NOW, TZ)).toContain(
+      "O e-mail não foi entregue",
+    );
   });
 });

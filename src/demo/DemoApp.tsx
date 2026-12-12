@@ -435,6 +435,10 @@ function renderScreen(
               showGoodToKnow: settings.showGoodToKnow,
               showNewsletters: settings.showNewsletters,
             }}
+            awaiting={{
+              showAwaitingReply: settings.showAwaitingReply,
+              followUpAfterBusinessDays: settings.followUpAfterBusinessDays,
+            }}
             saveAction={demoSaveSettings}
           />
           <ScheduleSection

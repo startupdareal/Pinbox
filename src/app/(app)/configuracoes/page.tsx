@@ -71,6 +71,10 @@ async function AutosavedSections() {
           showGoodToKnow: settings.showGoodToKnow,
           showNewsletters: settings.showNewsletters,
         }}
+        awaiting={{
+          showAwaitingReply: settings.showAwaitingReply,
+          followUpAfterBusinessDays: settings.followUpAfterBusinessDays,
+        }}
         saveAction={saveSettings}
       />
       <ScheduleSection

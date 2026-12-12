@@ -86,6 +86,7 @@ describe("ContactsScreen (PRD req. 37–40)", () => {
       "Esperando por você · 1",
       "Prazos · 1",
       "Precisa de ação · 0",
+      "Aguardando resposta · 0",
       "Sem contato · 0",
       "Em dia · 1",
     ]);
@@ -116,5 +117,36 @@ describe("ContactsScreen (PRD req. 37–40)", () => {
     render(<ContactsScreen contacts={[]} />);
     expect(screen.getByText(/Nenhum contato ainda/)).toBeInTheDocument();
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("Aguardando resposta (PRD 0005 req. 32)", () => {
+  const tomas: ContactRow = {
+    id: "c4",
+    name: "Tomás Ibarra",
+    email: "tomas@northwind.example",
+    company: "Northwind",
+    lastEmail: "03/12",
+    threads: 2,
+    openTopic: { title: "Proposta de renovação", threadId: "t9" },
+    status: { kind: "AWAITING_REPLY", label: "Aguardando resposta" },
+  };
+
+  it("shows a white chip with a border, its filter, and links the topic", async () => {
+    const { container } = render(<ContactsScreen contacts={[...contacts, tomas]} />);
+    const filters = within(screen.getByRole("group"));
+    await userEvent.click(filters.getByRole("button", { name: "Aguardando resposta · 1" }));
+    expect(rowNames()).toHaveLength(1);
+    expect(rowNames()[0]).toContain("Tomás Ibarra");
+    const row = within(rows()[0]);
+    expect(row.getByText("Aguardando resposta", { selector: "span" })).toHaveClass(
+      "border",
+      "border-black",
+    );
+    expect(row.getByRole("link", { name: "Proposta de renovação" })).toHaveAttribute(
+      "href",
+      "/conversa/t9",
+    );
+    await expectNoAxeViolations(container);
   });
 });
