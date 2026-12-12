@@ -21,12 +21,12 @@ export type ToastOptions = {
   icon?: "hourglass";
   /** e.g. { label: "Desfazer", onClick } after "Concluído" (6.6). */
   action?: { label: string; onClick: () => void };
-  /** Milliseconds before it hides. Default 6 s (D45). */
+  /** Milliseconds before it hides. Default 3 s (D45). */
   duration?: number;
 };
 
 /** How long a toast stays, paused while hovered or focused (PRD 0002 req. 14, D45). */
-export const TOAST_DURATION_MS = 6000;
+export const TOAST_DURATION_MS = 3000;
 
 type ToastItem = ToastOptions & { id: number };
 

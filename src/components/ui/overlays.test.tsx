@@ -211,7 +211,7 @@ describe("Toast", () => {
   });
 
   // With fake timers, user-event waits on timers that never fire; fireEvent doesn't wait.
-  it("hides itself after 6 seconds (D45)", () => {
+  it("hides itself after 3 seconds (D45)", () => {
     vi.useFakeTimers();
     render(
       <ToastProvider>
@@ -221,7 +221,7 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(screen.getByText("Salvo")).toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(5900));
+    act(() => vi.advanceTimersByTime(2900));
     expect(screen.getByText("Salvo")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(200));
     expect(screen.queryByText("Salvo")).not.toBeInTheDocument();

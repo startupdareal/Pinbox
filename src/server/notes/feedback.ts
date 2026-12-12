@@ -16,7 +16,7 @@ import type { NoteOverride, PrismaClient, RejectReason } from "@/generated/prism
 // "Desfazer" puts the note back as it was and deletes the event: an undone click isn't
 // feedback. Only the user's own notes and events are touched.
 
-/** How long after the click "Desfazer" still works. The toast shows for 8 s. */
+/** How long after the click "Desfazer" still works. The toast shows for 3 s. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
 export type FeedbackDb = Pick<PrismaClient, "note" | "feedbackEvent" | "$transaction">;
