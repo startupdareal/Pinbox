@@ -2,13 +2,13 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import type { ActionKind, NoteCategory, PrismaClient } from "@/generated/prisma/client";
-import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import { boardAwaiting, DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
 import { awaitingReasons } from "@/lib/awaiting-copy";
 import type { BoardAwaiting } from "@/lib/board";
 import { gmailThreadUrl } from "@/lib/gmail-link";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
-import { boardAwaiting, LATEST_CYCLE } from "./board";
+import { LATEST_CYCLE } from "./board";
 import { loadSyncStatus } from "./sync-status";
 
 // The conversation page, /conversa/<threadId> (PRD req. 32–35; task 7.1): the stored

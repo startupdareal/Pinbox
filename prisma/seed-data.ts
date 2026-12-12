@@ -116,8 +116,29 @@ export type SeedThread = {
   note: SeedNote | null;
 };
 
+/**
+ * A waiting cycle of an "Aguardando resposta" thread (PRD 0005). Only the public demo adds
+ * them (src/demo/more-data.ts); `pnpm db:seed` has none, so its board has no such notes.
+ */
+export type SeedFollowUp = {
+  gmailThreadId: string;
+  /** The user's email that asked for something. */
+  sentAt: Date;
+  waitFor: string;
+  recipient: Person;
+  /** Follow-ups already made, oldest first. */
+  nudges: { at: Date; offChannel: boolean }[];
+  /** The demo's fixed "Cobrar" text: the real app writes it each time and never stores it. */
+  nudgeText: string;
+  /** An automatic reply ("estou fora"): the post-it keeps waiting (PRD 0005 req. 15). */
+  autoReplyAt?: Date;
+  /** When the reply came: the cycle is ANSWERED and its note resolved. */
+  answeredAt?: Date;
+};
+
 export type SeedData = {
   threads: SeedThread[];
+  followUps: SeedFollowUp[];
   /** Contacts not reachable from a thread, e.g. "Sem contato" (no email in 30 days). */
   extraContacts: { person: Person; lastEmailAt: Date; emailsFromUser: number }[];
   companies: Record<string, string>;
@@ -182,6 +203,8 @@ export type SeedExtension = (kit: SeedKit) => {
   pins?: { gmailThreadId: string; score: number }[];
   /** The daily summary's text, from every thread (the seed's own text counts only its notes). */
   dailySummary?: (threads: readonly SeedThread[]) => string;
+  /** "Aguardando resposta" cycles of threads it added. */
+  followUps?: SeedFollowUp[];
 };
 
 /** "2026-12-14" in São Paulo, for dates inside the LLM output. */
@@ -855,6 +878,7 @@ export function buildSeed(now: Date, extend?: SeedExtension): SeedData {
 
   return {
     threads,
+    followUps: extra?.followUps ?? [],
     extraContacts: [{ person: people.carlos, lastEmailAt: ago(45 * DAY), emailsFromUser: 4 }],
     companies: Object.fromEntries(
       [...Object.values(people), ...(extra?.people ?? [])]

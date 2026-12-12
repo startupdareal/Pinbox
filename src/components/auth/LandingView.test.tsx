@@ -49,6 +49,13 @@ describe("LandingView", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent?.replace(/^ · /, ""));
     expect(items(can)).toEqual([...CAN]);
+    // v5 (PRD 0005 req. 40): the sent emails, for "Aguardando resposta"; NEVER is unchanged.
+    expect(items(can)).toEqual([
+      "Ler e-mails para resumi-los",
+      "Ver remetentes e destinatários para montar os contatos",
+      "Ler os e-mails que você enviou para saber quem ainda não respondeu",
+    ]);
+    expect(NEVER).toHaveLength(3);
     expect(items(never)).toEqual([...NEVER]);
     const trust = screen.getByRole("region", { name: "Seus e-mails continuam seus." });
     expect(trust).toHaveTextContent("Permissão pedida: somente leitura do Gmail (gmail.readonly)");

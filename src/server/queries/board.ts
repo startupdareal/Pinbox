@@ -6,8 +6,8 @@ import type {
   PrismaClient,
   SkipReason,
 } from "@/generated/prisma/client";
-import { awaitingState, waitingSince } from "@/lib/awaiting";
-import type { BoardAwaiting, BoardNote } from "@/lib/board";
+import { awaitingSortAt, boardAwaiting } from "@/lib/awaiting";
+import type { BoardNote } from "@/lib/board";
 import type { BoardNoteCategory } from "@/lib/copy";
 import { gmailThreadUrl } from "@/lib/gmail-link";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
@@ -172,63 +172,6 @@ export const LATEST_CYCLE = {
     nudgesOffChannel: true,
   },
 } as const;
-
-type CycleRow = {
-  outcome: BoardAwaiting["outcome"];
-  sentAt: Date;
-  lastNudgeAt: Date | null;
-  dueAt: Date;
-  bouncedAt: Date | null;
-  autoReplyAt: Date | null;
-  waitFor: string;
-  recipientName: string | null;
-  recipientCompany: string | null;
-  recipientEmail: string;
-  nudgesInThread: number;
-  nudgesOffChannel: number;
-};
-
-/** The post-it's cycle as the page gets it; the state only while it's open (req. 11). */
-export function boardAwaiting(
-  cycle: CycleRow,
-  open: boolean,
-  now: Date,
-  { gmailUrl }: { gmailUrl: string },
-): BoardAwaiting {
-  const iso = (d: Date | null) => d?.toISOString() ?? null;
-  return {
-    state: open ? awaitingState(cycle, now) : null,
-    outcome: cycle.outcome,
-    sentAt: cycle.sentAt.toISOString(),
-    lastNudgeAt: iso(cycle.lastNudgeAt),
-    dueAt: cycle.dueAt.toISOString(),
-    bouncedAt: iso(cycle.bouncedAt),
-    autoReplyAt: iso(cycle.autoReplyAt),
-    waitFor: cycle.waitFor,
-    recipient: {
-      name: cycle.recipientName,
-      email: cycle.recipientEmail,
-      company: cycle.recipientCompany,
-    },
-    nudgesInThread: cycle.nudgesInThread,
-    nudgesOffChannel: cycle.nudgesOffChannel,
-    gmailUrl,
-  };
-}
-
-/**
- * Where the post-it sorts (req. 26): Hora de cobrar by `dueAt`, Não foi entregue by the
- * bounce, a waiting one by the last send. Every key is in the past, so "newest first"
- * puts the ones that just became due at the top.
- */
-function awaitingSortAt(awaiting: BoardAwaiting): Date {
-  if (awaiting.state === "UNDELIVERED" && awaiting.bouncedAt) return new Date(awaiting.bouncedAt);
-  if (awaiting.state === "DUE") return new Date(awaiting.dueAt);
-  return waitingSince({
-    sentAt: new Date(awaiting.sentAt),
-    lastNudgeAt: awaiting.lastNudgeAt ? new Date(awaiting.lastNudgeAt) : null,
-  });
-}
 
 /** Open skipped notes by reason; every reason present, zero when none. */
 export async function countSkipped(

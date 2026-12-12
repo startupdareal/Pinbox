@@ -62,6 +62,8 @@ export type NudgeActions = {
     noteId: string,
   ) => Promise<{ ok: true; nudgeId: string; businessDays: number } | { ok: false }>;
   undoOffChannel: (nudgeId: string) => Promise<{ ok: boolean }>;
+  /** "Copiar e abrir no Gmail" opens this; the demo passes one that opens nothing (req. 41). */
+  openTab?: (url: string) => void;
 };
 
 /** Where a note is after a click, before the server's answer: "GONE" is rejected. */
@@ -430,6 +432,7 @@ export function BoardScreen({
           note={nudging}
           onClose={() => setNudging(null)}
           write={nudge.write}
+          openTab={nudge.openTab}
           onCopied={() => toast.show({ message: nudgeDialogCopy.copied })}
           onOffChannel={(noteId) => void nudgedElsewhere(noteId)}
         />

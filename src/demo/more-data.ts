@@ -5,12 +5,24 @@
 //   inspection, internet, building rules, home insurance);
 // - the board gets a few more notes from the last 7 days;
 // - eight weeks of resolved, expired and rejected notes, and skipped mail, so every Stats
-//   period has data. Stats counts all of them, whatever their status.
+//   period has data. Stats counts all of them, whatever their status;
+// - "Aguardando resposta" (PRD 0005 req. 41): the design's three post-its (Tomás, Lena and
+//   Acme) and a few answered cycles in the history, so "Conversas que você fechou" has
+//   numbers. The "Cobrar" texts are fixed here; the real app writes them each time.
 
 import type { NoteCategory, NoteStatus, RejectReason, SkipReason } from "@/generated/prisma/enums";
-import type { Person, SeedExtension, SeedThread } from "../../prisma/seed-data";
+import type {
+  Person,
+  SeedExtension,
+  SeedFollowUp,
+  SeedMessage,
+  SeedThread,
+} from "../../prisma/seed-data";
 
 const people = {
+  tomas: { name: "Tomás Ibarra", email: "tomas@northwind.example", company: "Northwind" },
+  lena: { name: "Lena Fischer", email: "lena@fischer-design.example", company: "Fischer Design" },
+  acme: { name: "Acme Financeiro", email: "financeiro@acme.example", company: "Acme" },
   bruno: { name: "Bruno Tavares", email: "bruno@mudancarapida.example", company: "Mudança Rápida" },
   fernanda: {
     name: "Fernanda Lima",
@@ -372,6 +384,130 @@ export const demoMoreData: SeedExtension = (kit) => {
     }),
   );
 
+  // ─── Aguardando resposta (PRD 0005 req. 41) ───────────────────────────────
+
+  const followUps: SeedFollowUp[] = [];
+  /** A thread the user's email ends (or a follow-up of theirs), and its waiting cycle. */
+  const awaiting = (
+    subject: string,
+    messages: SeedMessage[],
+    fields: {
+      title: string;
+      summary: string;
+      gists: string[];
+      sentAt: Date;
+      waitFor: string;
+      recipient: Person;
+      nudges?: { at: Date; offChannel: boolean }[];
+      nudgeText: string;
+      autoReplyAt?: Date;
+      answeredAt?: Date;
+    },
+  ) => {
+    const n = note("AWAITING_REPLY", {
+      title: fields.title,
+      summary: fields.summary,
+      messages,
+      gists: fields.gists,
+      // The conversation page writes these from rules (D118).
+      why: [],
+      status: fields.answeredAt ? "DONE" : "OPEN",
+    });
+    const gmailThreadId = add(subject, messages, n);
+    followUps.push({
+      gmailThreadId,
+      sentAt: fields.sentAt,
+      waitFor: fields.waitFor,
+      recipient: fields.recipient,
+      nudges: fields.nudges ?? [],
+      nudgeText: fields.nudgeText,
+      autoReplyAt: fields.autoReplyAt,
+      answeredAt: fields.answeredAt,
+    });
+  };
+
+  // Hora de cobrar: sent 6 days ago, more than any 3 business days.
+  const tomasSent = localTime(-6, "10:00");
+  const tomas = conversation({
+    other: people.tomas,
+    count: 2,
+    lastAt: tomasSent,
+    lastFrom: "me",
+    spacing: DAY,
+  });
+  awaiting("Proposta de renovação — Northwind", tomas, {
+    title: "Proposta de renovação enviada à Northwind",
+    summary: `Você mandou a proposta para o Tomás em ${dayMonth(tomasSent)} e perguntou se ele aprova o novo valor.`,
+    gists: ["Pediu a proposta de renovação.", "Você mandou a proposta com o novo valor."],
+    sentAt: tomasSent,
+    waitFor: "aprovação da proposta",
+    recipient: people.tomas,
+    nudgeText: `Oi, Tomás. Passando para saber se você conseguiu ver a proposta de renovação que enviei em ${dayMonth(tomasSent)}. Se precisar de algum ajuste no valor, me avise. Obrigado!`,
+  });
+
+  // Aguardando: sent yesterday.
+  const lenaSent = localTime(-1, "15:00");
+  const lena = conversation({ other: people.lena, count: 1, lastAt: lenaSent, lastFrom: "me" });
+  awaiting("Orçamento da nova identidade visual", lena, {
+    title: "Orçamento pedido à Fischer Design",
+    summary: "Você pediu à Lena o orçamento da nova identidade visual e o prazo de entrega.",
+    gists: ["Você pediu o orçamento e o prazo de entrega."],
+    sentAt: lenaSent,
+    waitFor: "orçamento e prazo",
+    recipient: people.lena,
+    nudgeText: `Oi, Lena. Tudo bem? Queria saber se já dá para me passar o orçamento da nova identidade visual e o prazo de entrega que pedi em ${dayMonth(lenaSent)}. Obrigado!`,
+  });
+
+  // Hora de cobrar after one follow-up in the thread; an automatic reply came in between.
+  const acmeSent = localTime(-9, "14:00");
+  const acmeNudge = localTime(-6, "09:00");
+  const acme = conversation({ other: people.acme, count: 3, lastAt: acmeNudge, lastFrom: "me" });
+  acme[0].sentAt = acmeSent;
+  acme[1].sentAt = new Date(acmeSent.getTime() + 5 * 60_000);
+  awaiting("Reembolso da viagem a Curitiba — comprovantes", acme, {
+    title: "Reembolso pedido ao Acme Financeiro",
+    summary: "Você enviou os comprovantes da viagem e pediu o reembolso de R$ 620.",
+    gists: [
+      "Você enviou os comprovantes e pediu o reembolso.",
+      "Resposta automática: o pedido entrou na fila.",
+      "Você perguntou de novo quando o reembolso cai.",
+    ],
+    sentAt: acmeSent,
+    waitFor: "confirmação do reembolso",
+    recipient: people.acme,
+    nudges: [{ at: acmeNudge, offChannel: false }],
+    autoReplyAt: acme[1].sentAt,
+    nudgeText: `Olá. Escrevo de novo sobre o reembolso de R$ 620 da viagem, com os comprovantes que enviei em ${dayMonth(acmeSent)}. Vocês conseguem me dizer quando ele deve cair? Obrigado!`,
+  });
+
+  // Answered cycles, for Stats: some after a follow-up, one by another channel.
+  const answered: [Person, string, string, number, number[], boolean][] = [
+    [people.tiago, "Contrato do Cliente Beta assinado?", "o contrato assinado", 12, [5], false],
+    [people.renata, "Briefing da campanha do Cliente Gama", "o briefing revisado", 19, [], false],
+    [people.gustavo, "Orçamento da Agência Onda", "o orçamento final", 26, [4], true],
+    [people.diego, "Acesso ao painel de dados", "a liberação do acesso", 33, [], false],
+    [people.renata, "Cronograma do Cliente Gama", "o cronograma aprovado", 47, [3, 6], false],
+  ];
+  for (const [person, subject, waitFor, daysAgo, nudgeDays, offChannel] of answered) {
+    const sentAt = ago(daysAgo * DAY + 3 * HOUR);
+    const nudges = nudgeDays.map((d) => ({ at: new Date(sentAt.getTime() + d * DAY), offChannel }));
+    const last = nudges.at(-1)?.at ?? sentAt;
+    const answeredAt = new Date(last.getTime() + (1 + (daysAgo % 3)) * DAY);
+    const thread = conversation({ other: person, count: 2, lastAt: answeredAt, lastFrom: "other" });
+    thread[0].sentAt = sentAt;
+    awaiting(subject, thread, {
+      title: subject,
+      summary: `Você pediu ${waitFor}, e ${person.name.split(" ")[0]} já respondeu.`,
+      gists: ["Você fez o pedido.", "Respondeu."],
+      sentAt,
+      waitFor,
+      recipient: person,
+      nudges,
+      nudgeText: "",
+      answeredAt,
+    });
+  }
+
   // ─── Eight weeks of history, for every Stats period ───────────────────────
 
   const crew: Person[] = [
@@ -500,15 +636,27 @@ export const demoMoreData: SeedExtension = (kit) => {
   return {
     people: Object.values(people),
     pins,
-    dailySummary: (threads) => dailySummary(threads, ago(7 * DAY), pins.length),
+    dailySummary: (threads) => dailySummary(threads, ago(7 * DAY), pins.length, 2),
+    followUps,
   };
 };
 
 /** The board's open notes from the last 7 days, told in one paragraph. */
-function dailySummary(threads: readonly SeedThread[], since: Date, moving: number): string {
+function dailySummary(
+  threads: readonly SeedThread[],
+  since: Date,
+  moving: number,
+  /** Aguardando post-its in Hora de cobrar (Tomás and Acme), as the real summary says it. */
+  due: number,
+): string {
   const recent = threads.filter((t) => t.messages.at(-1)!.sentAt >= since);
   const open = recent.flatMap((t) =>
-    t.note && t.note.category !== "SKIPPED" && t.note.status === "OPEN" ? [t.note] : [],
+    t.note &&
+    t.note.category !== "SKIPPED" &&
+    t.note.category !== "AWAITING_REPLY" &&
+    t.note.status === "OPEN"
+      ? [t.note]
+      : [],
   );
   const of = (category: NoteCategory) => open.filter((n) => n.category === category).length;
   return [
@@ -518,5 +666,6 @@ function dailySummary(threads: readonly SeedThread[], since: Date, moving: numbe
     `${count(of("DEADLINE"), "prazo vence", "prazos vencem")} nas próximas semanas e algumas novidades valem a pena saber.`,
     `A mudança de janeiro já tem ${moving} e-mails no quadro dela.`,
     "Newsletters, recibos e notificações ficam em Ignorados.",
+    `E ${count(due, "pessoa ainda não respondeu", "pessoas ainda não responderam", true)} você.`,
   ].join(" ");
 }

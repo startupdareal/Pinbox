@@ -16,6 +16,8 @@ import { VideoSeekButton } from "./VideoSeekButton";
 export const CAN = [
   "Ler e-mails para resumi-los",
   "Ver remetentes e destinatários para montar os contatos",
+  // PRD 0005 req. 40, written like the other two (D121): still gmail.readonly.
+  "Ler os e-mails que você enviou para saber quem ainda não respondeu",
 ] as const;
 
 /** What it never does (PRD 0001 req. 6): send, reply, forward, delete, archive, move, label, mark read. */

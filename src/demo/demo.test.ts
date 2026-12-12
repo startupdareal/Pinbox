@@ -7,6 +7,7 @@ import {
   demoBoardName,
   demoCreateBoard,
   demoNoteActions,
+  demoNudgeActions,
   demoSaveConnection,
   demoSaveSettings,
   demoTestConnection,
@@ -85,11 +86,11 @@ describe("demo screens", () => {
     expect(data.notes.every((n) => n.category !== ("SKIPPED" as string))).toBe(true);
     expect(skippedItems(getWorld(), getState(), NOW).length).toBeGreaterThan(0);
     expect(contactRows(getWorld(), getState(), NOW).length).toBeGreaterThan(0);
-    const talk = conversation(getWorld(), getState(), data.notes[0].threadId);
+    const talk = conversation(getWorld(), getState(), data.notes[0].threadId, NOW);
     expect(talk?.title).toBe(data.notes[0].title);
     // The seed's timeline has full times; the page gets days.
     expect(talk?.timeline.every((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.date))).toBe(true);
-    expect(conversation(getWorld(), getState(), "nope")).toBeNull();
+    expect(conversation(getWorld(), getState(), "nope", NOW)).toBeNull();
   });
 
   it("fills the board, the Agenda and eight weeks of Stats", () => {
@@ -292,5 +293,136 @@ describe("demo names and routes", () => {
       boardId: "abc",
     });
     expect(sidebarSection(`${DEMO_BASE}/conversa/x`)).toEqual({ kind: "board" });
+  });
+});
+
+describe("demo: Aguardando resposta (PRD 0005 req. 41)", () => {
+  // NOW is Friday 11/12, 12:00 in São Paulo.
+  const awaitingNotes = () => board().notes.filter((n) => n.category === "AWAITING_REPLY");
+  const byTitle = (title: string) => {
+    const note = awaitingNotes().find((n) => n.title === title);
+    if (!note) throw new Error(`no post-it "${title}"`);
+    return note;
+  };
+  const TOMAS = "Proposta de renovação enviada à Northwind";
+  const LENA = "Orçamento pedido à Fischer Design";
+  const ACME = "Reembolso pedido ao Acme Financeiro";
+
+  it("puts the design's three post-its on the board, with dates from today", () => {
+    const tomas = byTitle(TOMAS);
+    expect(tomas.awaiting).toMatchObject({
+      state: "DUE",
+      waitFor: "aprovação da proposta",
+      recipient: { name: "Tomás Ibarra", company: "Northwind" },
+      nudgesInThread: 0,
+    });
+    // Sent six days before today.
+    expect(tomas.summary).toContain("em 05/12");
+    expect(byTitle(LENA).awaiting).toMatchObject({
+      state: "WAITING",
+      waitFor: "orçamento e prazo",
+    });
+    const acme = byTitle(ACME).awaiting!;
+    expect(acme).toMatchObject({ state: "DUE", nudgesInThread: 1, nudgesOffChannel: 0 });
+    expect(acme.autoReplyAt).not.toBeNull();
+    // A week later the dates move with today: Tomás is still the oldest, and still due.
+    resetForTests(new Date(NOW.getTime() + 7 * 86_400_000));
+    vi.setSystemTime(new Date(NOW.getTime() + 7 * 86_400_000));
+    expect(byTitle(TOMAS).summary).toContain("em 12/12");
+  });
+
+  it("writes the fixed text and opens no Gmail tab", async () => {
+    const tomas = byTitle(TOMAS);
+    const answer = await run(demoNudgeActions.write(tomas.id));
+    expect(answer).toEqual({
+      ok: true,
+      text: "Oi, Tomás. Passando para saber se você conseguiu ver a proposta de renovação que enviei em 05/12. Se precisar de algum ajuste no valor, me avise. Obrigado!",
+    });
+    // The dialog calls this instead of opening the thread (the demo's isn't in any Gmail).
+    expect(demoNudgeActions.openTab).toBeTypeOf("function");
+    expect(demoNudgeActions.openTab!(tomas.awaiting!.gmailUrl)).toBeUndefined();
+    // Only open cycles get a text.
+    expect(await run(demoNudgeActions.write(board().notes[0].id))).toEqual({ ok: false });
+  });
+
+  it("'Já cobrei por outro canal' starts the wait over, keeps it, and Desfazer undoes it", async () => {
+    const acme = byTitle(ACME);
+    const result = await run(demoNudgeActions.offChannel(acme.id));
+    expect(result).toMatchObject({ ok: true, businessDays: 3 });
+    expect(byTitle(ACME).awaiting).toMatchObject({
+      state: "WAITING",
+      nudgesInThread: 1,
+      nudgesOffChannel: 1,
+    });
+    // Kept with the visitor's other changes (localStorage in the browser).
+    expect(getState().nudges).toMatchObject([{ noteId: acme.id }]);
+    if (!result.ok) throw new Error("expected ok");
+    expect(await run(demoNudgeActions.undoOffChannel(result.nudgeId))).toEqual({ ok: true });
+    expect(byTitle(ACME).awaiting).toMatchObject({ state: "DUE", nudgesOffChannel: 0 });
+  });
+
+  it("✓ closes the cycle into Resolvidos and 👎 counts in the Aguardando row; both undo", async () => {
+    const tomas = byTitle(TOMAS);
+    const done = await run(demoNoteActions.done(tomas.id));
+    expect(byTitle(TOMAS)).toMatchObject({
+      resolved: true,
+      awaiting: { state: null, outcome: "CLOSED_BY_USER" },
+    });
+    // A closed cycle takes no follow-up.
+    expect(await run(demoNudgeActions.offChannel(tomas.id))).toEqual({ ok: false });
+    if (!done.ok) throw new Error("expected ok");
+    await run(demoNoteActions.undo(done.eventId));
+    expect(byTitle(TOMAS).awaiting).toMatchObject({ state: "DUE", outcome: "OPEN" });
+
+    const lena = byTitle(LENA);
+    await run(demoNoteActions.reject(lena.id, ["WRONG_CATEGORY"]));
+    expect(awaitingNotes().some((n) => n.id === lena.id)).toBe(false);
+    const { rejections } = statsData(getWorld(), getState(), "7", new Date());
+    expect(rejections.byCategory.AWAITING_REPLY.rejected).toBe(1);
+    expect(rejections.matrix.AWAITING_REPLY.WRONG_CATEGORY).toBe(1);
+  });
+
+  it("shows who owes a reply in Contacts, and the conversation page from rules", () => {
+    const rows = contactRows(getWorld(), getState(), NOW);
+    const tomas = rows.find((r) => r.email === "tomas@northwind.example")!;
+    expect(tomas.status.kind).toBe("AWAITING_REPLY");
+    expect(tomas.openTopic?.title).toBe(TOMAS);
+
+    const acme = byTitle(ACME);
+    const page = conversation(getWorld(), getState(), acme.threadId, NOW)!;
+    expect(page.awaiting).toMatchObject({ noteId: acme.id, state: "DUE", nudgesInThread: 1 });
+    expect(page.whyFlagged.some((r) => r.startsWith("Resposta automática em"))).toBe(true);
+  });
+
+  it("follows the Stats rules: cycles in created, the fifth tile and the closed row", () => {
+    const { overview } = statsData(getWorld(), getState(), "30", NOW);
+    expect(overview.coverage.awaiting).not.toBeNull();
+    const closed = overview.closed!;
+    expect(closed.started).toBe(overview.coverage.awaiting!.started);
+    expect(closed.answered).toBeGreaterThan(0);
+    expect(closed.answered).toBeLessThanOrEqual(closed.started);
+    expect(closed.nudgesWorked).toBeLessThanOrEqual(closed.nudgesMade);
+    expect(closed.meanAnswerDays).toBeGreaterThan(0);
+    // "created" counts the cycles, and Rejeitados divides by the same number (D108).
+    const { rejections } = statsData(getWorld(), getState(), "30", NOW);
+    expect(rejections.byCategory.AWAITING_REPLY.postIts).toBe(closed.started);
+    expect(rejections.postIts).toBe(overview.trust.created);
+    // Aguardando notes write no time (req. 10): the pie has no slice for them.
+    expect(Object.keys(overview.ledger.bySource)).not.toContain("AWAITING_REPLY");
+  });
+
+  it("says in the summary that two people haven't replied", () => {
+    expect(getWorld().dailySummary.text).toContain("E duas pessoas ainda não responderam você.");
+  });
+
+  it("hides them all when the switch is off", async () => {
+    await run(demoSaveSettings({ showAwaitingReply: false }));
+    expect(awaitingNotes()).toHaveLength(0);
+    expect(board().hiddenCategories).toContain("AWAITING_REPLY");
+    const tomas = contactRows(getWorld(), getState(), NOW).find(
+      (r) => r.email === "tomas@northwind.example",
+    );
+    expect(tomas?.status.kind).not.toBe("AWAITING_REPLY");
+    expect(statsData(getWorld(), getState(), "7", NOW).overview.closed).toBeNull();
   });
 });

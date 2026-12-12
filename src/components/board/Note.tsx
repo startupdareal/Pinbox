@@ -250,7 +250,8 @@ function AwaitingNote({
         styles.AWAITING_REPLY.note,
       )}
     >
-      <div className="flex items-center justify-between gap-2">
+      {/* The tag and the date wrap on narrow cards: "Sem resposta há N dias" is long. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <Tag tone={tagStyle.tone} className={tagStyle.className}>
           {tag}
         </Tag>

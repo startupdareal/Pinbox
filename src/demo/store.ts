@@ -30,6 +30,8 @@ export type DemoState = {
   feedback: DemoFeedback[];
   /** Agenda events marked "Não é um compromisso". */
   hiddenEvents: string[];
+  /** "Já cobrei por outro canal" clicks on Aguardando post-its (PRD 0005 req. 41). */
+  nudges: { id: string; noteId: string; at: string }[];
   boards: DemoBoard[];
   settings: SettingsView;
   connection: SavedConnection;
@@ -49,6 +51,7 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
     notes: {},
     feedback: [],
     hiddenEvents: [],
+    nudges: [],
     boards: [
       {
         ...source.board,

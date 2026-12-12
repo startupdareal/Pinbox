@@ -78,6 +78,7 @@ export function ConversationNudge({
         note={open ? target : null}
         onClose={() => setOpen(false)}
         write={actions.write}
+        openTab={actions.openTab}
         onCopied={() => toast.show({ message: nudgeDialogCopy.copied })}
         onOffChannel={(noteId) => void offChannel(noteId)}
       />

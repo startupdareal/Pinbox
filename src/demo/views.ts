@@ -10,7 +10,16 @@ import {
   type AgendaEvent,
   type AgendaParams,
 } from "@/lib/agenda";
-import type { BoardNote } from "@/lib/board";
+import {
+  awaitingSortAt,
+  boardAwaiting,
+  DEFAULT_FOLLOW_UP_DAYS,
+  dueAtFor,
+  isFollowUpDays,
+  type CycleRow,
+} from "@/lib/awaiting";
+import { awaitingReasons } from "@/lib/awaiting-copy";
+import type { BoardAwaiting, BoardNote } from "@/lib/board";
 import type { ContactRow } from "@/lib/contacts";
 import {
   agendaCategory,
@@ -50,6 +59,7 @@ import type { StatsData } from "@/server/queries/stats";
 import type { DemoBoard, DemoState } from "./store";
 import {
   DEMO_EMAIL,
+  type DemoCycle,
   type DemoEvent,
   type DemoNote,
   type DemoThread,
@@ -82,20 +92,121 @@ export function liveNotes(world: DemoWorld, state: DemoState): LiveNote[] {
 
 const threadById = (world: DemoWorld) => new Map(world.threads.map((t) => [t.id, t]));
 
+// ─── "Aguardando resposta" (PRD 0005 req. 41) ───────────────────────────────
+
+/** "Avisar para cobrar depois de", as saved. */
+const followUpDays = (state: DemoState) => {
+  const days = state.settings.followUpAfterBusinessDays;
+  return isFollowUpDays(days) ? days : DEFAULT_FOLLOW_UP_DAYS;
+};
+
+/** A cycle as it stands now: the seed, the visitor's follow-ups, and the note's ✓ or 👎. */
+export type LiveCycle = CycleRow & {
+  id: string;
+  noteId: string;
+  threadId: string;
+  nudges: { at: Date; offChannel: boolean }[];
+  answeredAt: Date | null;
+  closedAt: Date | null;
+  nudgeText: string;
+};
+
+export function liveCycle(cycle: DemoCycle, note: LiveNote, state: DemoState): LiveCycle {
+  const nudges = [
+    ...cycle.nudges,
+    ...state.nudges
+      .filter((n) => n.noteId === cycle.noteId)
+      .map((n) => ({ at: new Date(n.at), offChannel: true })),
+  ].sort((a, b) => +a.at - +b.at);
+  const lastNudgeAt = nudges.at(-1)?.at ?? null;
+  // The ✓ closes the cycle (CLOSED_BY_USER) and 👎 rejects it, as feedback.ts does.
+  const closedClick =
+    cycle.outcome === "OPEN" && note.status === "DONE"
+      ? state.feedback.findLast((f) => f.threadId === note.threadId && f.kind === "DONE")
+      : undefined;
+  const outcome =
+    cycle.outcome !== "OPEN"
+      ? cycle.outcome
+      : note.status === "DONE"
+        ? "CLOSED_BY_USER"
+        : note.status === "REJECTED"
+          ? "REJECTED"
+          : "OPEN";
+  return {
+    id: cycle.id,
+    noteId: cycle.noteId,
+    threadId: cycle.threadId,
+    outcome,
+    sentAt: cycle.sentAt,
+    lastNudgeAt,
+    dueAt: dueAtFor(
+      { sentAt: cycle.sentAt, lastNudgeAt },
+      followUpDays(state),
+      state.settings.timeZone,
+    ),
+    bouncedAt: null,
+    autoReplyAt: cycle.autoReplyAt,
+    waitFor: cycle.waitFor,
+    recipientName: cycle.recipient.name,
+    recipientCompany: cycle.recipient.company,
+    recipientEmail: cycle.recipient.email,
+    nudgesInThread: nudges.filter((n) => !n.offChannel).length,
+    nudgesOffChannel: nudges.filter((n) => n.offChannel).length,
+    nudges,
+    answeredAt: cycle.answeredAt,
+    closedAt: closedClick ? new Date(closedClick.at) : null,
+    nudgeText: cycle.nudgeText,
+  };
+}
+
+/** Every cycle with its note as it stands now. */
+export function liveCycles(world: DemoWorld, state: DemoState): LiveCycle[] {
+  const notes = new Map(liveNotes(world, state).map((n) => [n.id, n]));
+  return world.cycles.map((c) => liveCycle(c, notes.get(c.noteId)!, state));
+}
+
+/** The demo's threads aren't in anyone's Gmail: links open the inbox. */
+const DEMO_GMAIL_URL = "https://mail.google.com/mail/u/0/#inbox";
+
+function noteAwaiting(
+  world: DemoWorld,
+  state: DemoState,
+  note: LiveNote,
+  now: Date,
+): { cycle: LiveCycle; awaiting: BoardAwaiting } | null {
+  if (note.category !== "AWAITING_REPLY") return null;
+  const seed = world.cycles.find((c) => c.noteId === note.id);
+  if (!seed) return null;
+  const cycle = liveCycle(seed, note, state);
+  return {
+    cycle,
+    awaiting: boardAwaiting(cycle, note.status === "OPEN", now, { gmailUrl: DEMO_GMAIL_URL }),
+  };
+}
+
 /** The newest message not from the user: the note's sender. */
 function sender(thread: DemoThread) {
   return thread.messages.filter((m) => !m.isFromUser).at(-1)?.from ?? null;
 }
 
-function toBoardNote(world: DemoWorld, thread: DemoThread, note: LiveNote): BoardNote {
+function toBoardNote(
+  world: DemoWorld,
+  state: DemoState,
+  thread: DemoThread,
+  note: LiveNote,
+  now: Date,
+): BoardNote {
   const from = sender(thread);
-  const email = from?.email.toLowerCase() ?? "";
   const contacts = world.contacts.filter((c) => c.threadIds.includes(thread.id));
+  // Every Aguardando thread may have no inbound message: the first contact is the guard.
+  const email = from?.email.toLowerCase() ?? contacts[0]?.email ?? "";
   const contact = contacts.find((c) => c.email === email);
+  const awaiting = noteAwaiting(world, state, note, now)?.awaiting ?? null;
   return {
     id: note.id,
     threadId: note.threadId,
-    category: note.category as BoardCategory,
+    category: note.category as BoardNote["category"],
+    awaiting,
     resolved: note.status === "DONE",
     // One entry per demo note until the demo gets its own ledger (task 7.2).
     time: noteTime(
@@ -113,7 +224,7 @@ function toBoardNote(world: DemoWorld, thread: DemoThread, note: LiveNote): Boar
     summary: note.summary,
     task: note.task,
     dueDate: note.dueDate,
-    sortAt: note.sortAt.toISOString(),
+    sortAt: (awaiting ? awaitingSortAt(awaiting) : note.sortAt).toISOString(),
     messageCount: thread.messages.length,
     sender: { name: from?.name ?? contact?.name ?? null, email, company: contact?.company ?? null },
     people: contacts.flatMap((c) => (c.name ? [c.name, c.email] : [c.email])),
@@ -121,26 +232,41 @@ function toBoardNote(world: DemoWorld, thread: DemoThread, note: LiveNote): Boar
   };
 }
 
-/** loadBoardNotes: open notes on the board (and resolved ones for the main board). */
+/**
+ * loadBoardNotes: open notes on the board (and resolved ones for the main board). An open
+ * Aguardando post-it ignores the reading window; a resolved one counts it from when its
+ * cycle closed or got its reply (PRD 0005 req. 12, D103). Switched off, they're hidden.
+ */
 function boardNotes(
   world: DemoWorld,
   state: DemoState,
+  now: Date,
   options: { windowStart: Date; withResolved: boolean; pins?: readonly string[] },
 ): BoardNote[] {
   const threads = threadById(world);
+  const showAwaiting = state.settings.showAwaitingReply;
+  const inWindow = (note: LiveNote) => {
+    if (note.category !== "AWAITING_REPLY") {
+      return threads.get(note.threadId)!.lastMessageAt >= options.windowStart;
+    }
+    if (!showAwaiting) return false;
+    if (note.status === "OPEN") return true;
+    const cycle = noteAwaiting(world, state, note, now)?.cycle;
+    const ended = cycle?.closedAt ?? cycle?.answeredAt ?? null;
+    return ended !== null && ended >= options.windowStart;
+  };
   return liveNotes(world, state)
     .filter((note) => {
-      const thread = threads.get(note.threadId)!;
       const shown = note.status === "OPEN" || (options.withResolved && note.status === "DONE");
       return (
         shown &&
         note.category !== "SKIPPED" &&
-        thread.lastMessageAt >= options.windowStart &&
-        (!options.pins || options.pins.includes(thread.id))
+        inWindow(note) &&
+        (!options.pins || options.pins.includes(note.threadId))
       );
     })
-    .sort((a, b) => +b.sortAt - +a.sortAt || b.id.localeCompare(a.id))
-    .map((note) => toBoardNote(world, threads.get(note.threadId)!, note));
+    .map((note) => toBoardNote(world, state, threads.get(note.threadId)!, note, now))
+    .sort((a, b) => b.sortAt.localeCompare(a.sortAt) || b.id.localeCompare(a.id));
 }
 
 export function syncStatus(world: DemoWorld, state: DemoState): SyncStatusData {
@@ -185,7 +311,7 @@ export function boardData(
   }
   const sync = syncStatus(world, state);
   return {
-    notes: boardNotes(world, state, { windowStart, withResolved: true }),
+    notes: boardNotes(world, state, now, { windowStart, withResolved: true }),
     sync,
     timeZone: sync.timeZone,
     tilt: state.settings.tiltNotes,
@@ -199,7 +325,10 @@ export function boardData(
     llm: { status: state.connection.status, lastError: null },
     waiting: 0,
     readWindow: { active, saved },
-    hiddenCategories: switchedOffCategories(switchesFrom(state.settings)),
+    hiddenCategories: [
+      ...switchedOffCategories(switchesFrom(state.settings)),
+      ...(state.settings.showAwaitingReply ? [] : (["AWAITING_REPLY"] as const)),
+    ],
   };
 }
 
@@ -227,12 +356,14 @@ export function conversation(
   world: DemoWorld,
   state: DemoState,
   threadId: string,
+  now: Date,
 ): ConversationData | null {
   const thread = world.threads.find((t) => t.id === threadId);
   const seedNote = thread && world.notes.find((n) => n.id === thread.noteId);
   if (!thread || !seedNote) return null;
   const note = liveNote(seedNote, state);
   const timeZone = state.settings.timeZone;
+  const awaiting = noteAwaiting(world, state, note, now);
 
   const people = new Map<string, { name: string | null; email: string }>();
   for (const message of thread.messages) {
@@ -275,11 +406,18 @@ export function conversation(
         fromUser: isUser(t.from),
       }))
       .sort((a, b) => a.date.localeCompare(b.date)),
-    whyFlagged: output?.why_flagged ?? [],
-    // The demo's threads aren't in anyone's Gmail: the button opens the inbox.
-    gmailUrl: "https://mail.google.com/mail/u/0/#inbox",
-    // Aguardando post-its come to the demo in task 7.x.
-    awaiting: null,
+    // An open Aguardando post-it says why from rules (PRD 0005 D118).
+    whyFlagged:
+      awaiting && note.status === "OPEN"
+        ? awaitingReasons(
+            { state: awaiting.awaiting.state, autoReplyAt: awaiting.cycle.autoReplyAt },
+            followUpDays(state),
+            now,
+            timeZone,
+          )
+        : (output?.why_flagged ?? []),
+    gmailUrl: DEMO_GMAIL_URL,
+    awaiting: awaiting && { ...awaiting.awaiting, noteId: note.id },
   };
 }
 
@@ -287,7 +425,19 @@ export function contactRows(world: DemoWorld, state: DemoState, now: Date): Cont
   const timeZone = state.settings.timeZone;
   const windowStart = readWindowStart(now, state.settings.readWindowDays);
   const threads = threadById(world);
-  const notes = new Map(liveNotes(world, state).map((n) => [n.threadId, n]));
+  const live = liveNotes(world, state);
+  const notes = new Map(live.map((n) => [n.threadId, n]));
+  // PRD 0005 req. 32, D113: who owes the user a reply, whatever the window.
+  const owedBy = new Map<string, { title: string; threadId: string }>();
+  if (state.settings.showAwaitingReply) {
+    const byId = new Map(live.map((n) => [n.id, n]));
+    for (const cycle of liveCycles(world, state).sort((a, b) => +b.sentAt - +a.sentAt)) {
+      const note = byId.get(cycle.noteId)!;
+      if (cycle.outcome !== "OPEN" || note.status !== "OPEN") continue;
+      const key = cycle.recipientEmail.toLowerCase();
+      if (!owedBy.has(key)) owedBy.set(key, { title: note.title, threadId: note.threadId });
+    }
+  }
   return [...world.contacts]
     .sort((a, b) => +b.lastEmailAt - +a.lastEmailAt || a.email.localeCompare(b.email))
     .flatMap((contact) => {
@@ -298,18 +448,35 @@ export function contactRows(world: DemoWorld, state: DemoState, now: Date): Cont
         const note = notes.get(id);
         return note ? [{ ...note, dueDate: note.dueDate ? new Date(note.dueDate) : null }] : [];
       });
+      const awaiting = owedBy.get(contact.email.toLowerCase());
       const status = contactStatus(
         {
           notes: contactNotes,
           lastEmailAt: contact.lastEmailAt,
           emailsFromUser: contact.emailsFromUser,
+          owesReply: awaiting !== undefined,
         },
         now,
       );
-      if (inWindow.length === 0 && status.kind !== "OUT_OF_TOUCH") return [];
-      const topic = contactNotes
-        .filter((n) => n.status === "OPEN" && n.category !== "SKIPPED")
-        .sort((a, b) => +b.sortAt - +a.sortAt)[0];
+      if (
+        inWindow.length === 0 &&
+        status.kind !== "OUT_OF_TOUCH" &&
+        status.kind !== "AWAITING_REPLY"
+      ) {
+        return [];
+      }
+      // An Aguardando post-it is the topic only for the one who owes the reply.
+      const topic =
+        status.kind === "AWAITING_REPLY"
+          ? awaiting
+          : contactNotes
+              .filter(
+                (n) =>
+                  n.status === "OPEN" &&
+                  n.category !== "SKIPPED" &&
+                  n.category !== "AWAITING_REPLY",
+              )
+              .sort((a, b) => +b.sortAt - +a.sortAt)[0];
       return [
         {
           id: contact.id,
@@ -402,7 +569,8 @@ export function statsData(
   const today = localDay(now, timeZone);
   // The demo's ledger: one entry per note, dated by its thread's last message (PRD 0004
   // req. 2, 14), placed by the note's current category and status (D75).
-  const live = liveNotes(world, state);
+  // Aguardando post-its write no entry (PRD 0005 req. 10): only notes from received mail.
+  const live = liveNotes(world, state).filter((note) => note.llmCategory !== "AWAITING_REPLY");
   const entries: LedgerEntry[] = live.map((note) => ({
     day: localDay(note.sortAt, timeZone),
     category: note.category,
@@ -463,8 +631,15 @@ export function statsData(
   const ledger = summarizeLedger(groupLedger(entries), range);
   const rejected = rejections.length;
   const rescued = feedback.filter((f) => f.kind === "SHOULD_BE_ON_BOARD").length;
-  // The demo's cycles come in task 7.x; the same rules run over them.
-  const cycles = awaitingTotals([], [], range);
+  // The same rules as the SQL over the demo's cycles (PRD 0005 req. 35–39).
+  const allCycles = liveCycles(world, state);
+  const cycles = awaitingTotals(
+    allCycles.map((c) => ({ ...c, sentDay: localDay(c.sentAt, timeZone) })),
+    allCycles.flatMap((c) =>
+      c.nudges.map((n) => ({ followUpId: c.id, at: n.at, day: localDay(n.at, timeZone) })),
+    ),
+    range,
+  );
   const showAwaiting = state.settings.showAwaitingReply;
   return {
     timeZone,
@@ -504,7 +679,7 @@ export function customBoardNotes(
   now: Date,
 ): BoardNote[] {
   if (board.buildState !== "READY") return [];
-  return boardNotes(world, state, {
+  return boardNotes(world, state, now, {
     windowStart: readWindowStart(now, state.settings.readWindowDays),
     withResolved: false,
     pins: board.pins,

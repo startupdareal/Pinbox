@@ -3,7 +3,7 @@
 // applied to the visitor's saved changes instead of the database.
 
 import type { NoteCategory, RejectReason } from "@/generated/prisma/enums";
-import type { NoteFeedbackActions } from "@/components/board/BoardScreen";
+import type { NoteFeedbackActions, NudgeActions } from "@/components/board/BoardScreen";
 import type { BoardActionHandlers } from "@/components/boards/BoardActions";
 import type { ConnectionAction } from "@/components/settings/LlmConnectionSection";
 import type { AgendaActions } from "@/components/agenda/AgendaScreen";
@@ -20,7 +20,7 @@ import { REJECT_REASONS } from "@/lib/reject";
 import { settingsPatchSchema } from "@/lib/settings";
 import type { ConnectionField, ConnectionResult } from "@/server/llm/connection";
 import { getState, getWorld, updateState, type DemoBoard, type DemoState } from "./store";
-import { liveNote, matchGoal } from "./views";
+import { liveCycle, liveNote, matchGoal } from "./views";
 import type { DemoFeedback } from "./world";
 
 /** How long "Desfazer" works, as on the server. */
@@ -138,6 +138,47 @@ export const demoNoteActions: NoteFeedbackActions & {
       return next;
     });
     return { ok: true, eventId };
+  },
+};
+
+/** An open Aguardando post-it with an open cycle, as the server checks it (off-channel.ts). */
+function openCycle(noteId: string) {
+  const note = current(noteId);
+  const seed = getWorld().cycles.find((c) => c.noteId === noteId);
+  if (!note || !seed || note.status !== "OPEN" || note.category !== "AWAITING_REPLY") return null;
+  const cycle = liveCycle(seed, note, getState());
+  return cycle.outcome === "OPEN" ? cycle : null;
+}
+
+/**
+ * "Cobrar" in the demo (PRD 0005 req. 41): the fixed text after a short pause, as if it were
+ * being written; "Copiar e abrir no Gmail" copies and shows the snackbar, opening nothing.
+ */
+export const demoNudgeActions: NudgeActions = {
+  async write(noteId) {
+    await pause(900);
+    const cycle = openCycle(noteId);
+    return cycle ? { ok: true, text: cycle.nudgeText } : { ok: false };
+  },
+  async offChannel(noteId) {
+    await pause();
+    if (!openCycle(noteId)) return { ok: false };
+    const nudgeId = newId();
+    updateState((state) => ({
+      ...state,
+      nudges: [...state.nudges, { id: nudgeId, noteId, at: new Date().toISOString() }],
+    }));
+    return { ok: true, nudgeId, businessDays: getState().settings.followUpAfterBusinessDays };
+  },
+  async undoOffChannel(nudgeId) {
+    await pause();
+    const nudge = getState().nudges.find((n) => n.id === nudgeId);
+    if (!nudge || Date.now() - new Date(nudge.at).getTime() > UNDO_WINDOW_MS) return { ok: false };
+    updateState((state) => ({ ...state, nudges: state.nudges.filter((n) => n.id !== nudgeId) }));
+    return { ok: true };
+  },
+  openTab() {
+    // The demo's threads are in no one's Gmail.
   },
 };
 
