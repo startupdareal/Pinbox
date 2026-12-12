@@ -48,33 +48,65 @@ function ArrowIcon() {
 }
 
 /**
- * The "Entrar com Google" submit button, as drawn on the design's Login screen: dark
- * fill, the "G" on a white tile. Kept in one component so it can be adjusted in one
- * place if Google's branding review asks for its standard button.
+ * Where a Google button sits, which decides its look:
+ * - `login`: the current sign-in card (dark, 72 px, the "G" on a white tile, an arrow);
+ * - `hero`: the landing page's hero (dark, 64 px, the "G" on a white tile);
+ * - `light`: the landing page's final black band (white, 64 px, the "G" on a gray tile);
+ * - `header`: the landing page's header (small and black, 44 px, no "G": D63).
+ */
+export type GoogleButtonVariant = "login" | "hero" | "light" | "header";
+
+const variantClasses: Record<GoogleButtonVariant, string> = {
+  login: cx(
+    "h-18 w-full gap-4 bg-black pr-8 pl-4 text-subtitle-s font-bold text-white shadow-card-hover",
+    "hover:bg-black/85",
+    // The button sits on lime: a white ring is invisible there, so keep it black.
+    "focus-visible:outline-black",
+  ),
+  hero: cx(
+    "h-16 gap-4 bg-black pr-7 pl-3 text-body-l font-bold text-white shadow-card-hover",
+    "hover:bg-black/85",
+  ),
+  light: cx("h-16 gap-4 bg-white pr-7 pl-3 text-body-l font-bold text-black", "hover:bg-gray-300"),
+  header: cx("h-11 px-4 text-button-l text-white bg-black", "hover:bg-black/85"),
+};
+
+const tileClasses: Partial<Record<GoogleButtonVariant, string>> = {
+  login: "size-11 bg-white",
+  hero: "size-10 bg-white",
+  light: "size-10 bg-gray-400",
+};
+
+/**
+ * A submit button for the Google sign-in form. Kept in one component so it can be
+ * adjusted in one place if Google's branding review asks for its standard button. Every
+ * variant but `header` shows Google's full-color "G" (PRD 0001 req. 7).
  */
 export function GoogleSignInButton({
   className,
   children = "Entrar com Google",
+  variant = "login",
   ...props
-}: Omit<ComponentProps<"button">, "type">) {
+}: Omit<ComponentProps<"button">, "type"> & { variant?: GoogleButtonVariant }) {
+  const tile = tileClasses[variant];
   return (
     <button
       type="submit"
       className={cx(
-        "flex h-18 w-full items-center justify-center gap-4 rounded-m bg-black pr-8 pl-4",
-        "text-subtitle-s font-bold text-white shadow-card-hover transition-colors duration-200",
-        "hover:bg-black/85 disabled:cursor-wait disabled:opacity-80",
-        // The button sits on lime: a white ring is invisible there, so keep it black.
-        "focus-visible:outline-black",
+        "flex items-center justify-center rounded-m transition-colors duration-200",
+        "disabled:cursor-wait disabled:opacity-80",
+        variantClasses[variant],
         className,
       )}
       {...props}
     >
-      <span className="flex size-11 flex-none items-center justify-center rounded-s bg-white">
-        <GoogleGLogo />
-      </span>
+      {tile && (
+        <span className={cx("flex flex-none items-center justify-center rounded-s", tile)}>
+          <GoogleGLogo size={variant === "login" ? 24 : 22} />
+        </span>
+      )}
       <span className="min-w-0">{children}</span>
-      <ArrowIcon />
+      {variant === "login" && <ArrowIcon />}
     </button>
   );
 }

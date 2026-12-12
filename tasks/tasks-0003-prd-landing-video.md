@@ -78,9 +78,15 @@ Each one is the simplest reasonable option, or the owner's answer from the PRD r
     - Tests: `src/proxy.test.ts` (matcher skips `/video/*`).
     - Relevant files: `src/proxy.test.ts`.
 
-- [ ] 2.0 Button labels
-  - [ ] 2.1 `GoogleSignInButton` and `PendingGoogleButton`: pass "Continuar com o Google" (hero, final band) and "Entrar com o Google" (header); "Tentar de novo" and "Abrindo o Google…" stay. A white variant for the final band and a small black variant without the G for the header (D63).
-  - [ ] 2.2 Tests for each label, the pending label and the retry label.
+- [x] 2.0 Button labels
+  - [x] 2.1 `GoogleSignInButton` and `PendingGoogleButton`: pass "Continuar com o Google" (hero, final band) and "Entrar com o Google" (header); "Tentar de novo" and "Abrindo o Google…" stay. A white variant for the final band and a small black variant without the G for the header (D63).
+    - Done: `GoogleSignInButton` gains `variant`: `login` (default, today's 72 px sign-in card button, classes unchanged), `hero` (64 px, black, G on a white tile), `light` (64 px, white, G on a gray tile, for the final black band) and `header` (44 px, 12 px radius, 16 px bold, black, no G: D63). The arrow stays only on `login`. `PendingGoogleButton` and `LoginCta` pass `variant` and `className` through; `LoginCta` takes `label` (default "Entrar com Google") and exports `RETRY_LABEL`, which always wins after a failed attempt. Nothing uses the new variants yet, so `/entrar` renders the same button (checked in the live HTML). Each form still submits `signInWithGoogle`.
+    - Tests: existing auth tests, the guards (141) and the full unit + ui run (1392) pass; label and variant tests come in 2.2.
+    - Relevant files: `src/components/auth/GoogleSignInButton.tsx`, `PendingGoogleButton.tsx`, `LoginCta.tsx`.
+  - [x] 2.2 Tests for each label, the pending label and the retry label.
+    - Done: new `GoogleSignInButton.test.tsx` (14 cases): `login`, `hero` and `light` show the full-color G, hidden from screen readers; `header` has no G and the PRD's size (D63); hero black and light white at 64 px; the arrow only on `login`; a caller's class is added. Through `LoginCta`: "Continuar com o Google" (hero, light) and "Entrar com o Google" (header) each submit the form; the default label is unchanged; after `gmail-declined` or `failed` the button says "Tentar de novo" whatever label is passed; while the action is pending it says "Abrindo o Google…", is disabled and `aria-busy`, and keeps its look. Checked the tests catch a regression: with the retry label ignored and a G on the header button, 3 cases failed; both files were restored and pass.
+    - Tests: `src/components/auth/GoogleSignInButton.test.tsx`.
+    - Relevant files: `src/components/auth/GoogleSignInButton.test.tsx`.
 
 - [ ] 3.0 `LandingView`: the static sections
   - [ ] 3.1 Header (logo, small "Entrar com o Google"; no "Leva menos de 1 minuto") and hero (eyebrow, H1 with the lime "controle" and no orphan "inbox.", subtitle with the orange underline, two buttons, note). Notices from `LoginCta` directly above the buttons (req. 7).

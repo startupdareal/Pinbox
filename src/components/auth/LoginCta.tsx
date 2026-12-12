@@ -1,7 +1,11 @@
 import type { LoginProblem } from "@/lib/login-errors";
+import type { GoogleButtonVariant } from "./GoogleSignInButton";
 import { PendingGoogleButton } from "./PendingGoogleButton";
 
 export type SignInAction = (formData: FormData) => void | Promise<void>;
+
+/** The sign-in button's label after a declined permission or a failed attempt. */
+export const RETRY_LABEL = "Tentar de novo";
 
 const notices: Record<LoginProblem, { title: string; text: string }> = {
   // PRD req. 5: explain that Pinbox needs read-only access to work, with a retry button.
@@ -20,11 +24,19 @@ export function LoginCta({
   action,
   problem,
   disconnected = false,
+  label = "Entrar com Google",
+  variant,
+  className,
 }: {
   action: SignInAction;
   problem: LoginProblem | null;
   /** Just used "Desconectar Gmail" (10.2). */
   disconnected?: boolean;
+  /** The button's label; after a failed attempt it is always "Tentar de novo". */
+  label?: string;
+  variant?: GoogleButtonVariant;
+  /** For the button, e.g. its width. */
+  className?: string;
 }) {
   const notice = problem ? notices[problem] : null;
   return (
@@ -46,7 +58,11 @@ export function LoginCta({
         </div>
       )}
       <form action={action}>
-        <PendingGoogleButton label={notice ? "Tentar de novo" : "Entrar com Google"} />
+        <PendingGoogleButton
+          label={notice ? RETRY_LABEL : label}
+          variant={variant}
+          className={className}
+        />
       </form>
     </>
   );
