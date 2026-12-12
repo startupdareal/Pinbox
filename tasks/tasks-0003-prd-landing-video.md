@@ -1,0 +1,110 @@
+# Tasks: Pinbox v3 — landing page with the launch video
+
+Source: [`0003-prd-landing-video.md`](0003-prd-landing-video.md) · Builds on [`tasks-0001-prd-pinbox-mvp.md`](tasks-0001-prd-pinbox-mvp.md) and [`tasks-0002-prd-pinbox-v2.md`](tasks-0002-prd-pinbox-v2.md) (D1–D53 still apply unless changed below) · Same stack.
+
+How we work: one sub-task at a time. After each one: run the tests and `pnpm build`, check it off here with a "Done:" note, stop and report. Commit when a parent task is complete. Before using a Next.js API, read its guide in `node_modules/next/dist/docs/` (AGENTS.md): for this work, `app/api-reference/file-conventions/public-folder.md`, `app/api-reference/config/next-config-js/headers.md` and the metadata guide.
+
+Hard rules: sign-in, scopes and the session don't change, and every Google button submits the existing `signInWithGoogle` action; the Gmail read-only guard and the Calendar guard keep passing; the video never autoplays and sound starts only after a click; native `<video>` only (no player library, no third-party embed); no secrets in commits.
+
+## Relevant Files
+
+### Static files and config
+
+- `public/video/pinbox-reel.mp4`, `pinbox-reel-poster.jpg`, `pinbox-reel.pt-BR.vtt`: already in the repo (checked: 55.0 s, 1280×720, H.264 + AAC, 4.2 MB, `faststart`).
+- `next.config.ts`: a `headers()` rule for a long cache on `/video/:path*` (Next serves `public/` with `max-age=0` by default).
+- `src/proxy.ts`: no change expected. Its matcher already skips paths with a file extension, so `/video/*` needs no session. A test pins this.
+- `tests/assets/landing-video.test.ts` (new): the three files exist.
+
+### Page and components
+
+- `src/app/entrar/page.tsx`: renders `LandingView` instead of `LoginView`; adds the meta description. The redirect, `?error=` notices, "disconnected" status and the static shell + `<Suspense>` pattern stay.
+- `src/components/auth/LandingView.tsx` (new, server; replaces `LoginView.tsx`): header, hero, "Soa familiar?", three steps, trust with the permissions block, final band. Takes `cta` as `LoginView` does today.
+- `src/components/auth/LoginCta.tsx`: the notices move directly above the hero buttons; button label from a prop.
+- `src/components/auth/LandingVideoProvider.tsx` (new, client): the `<video>` ref and `play(at?, { scroll? })`.
+- `src/components/auth/LandingVideo.tsx` (new, client): frame, overlay, captions track, sticky notes, chapters, transcript.
+- `src/components/auth/VideoSeekButton.tsx` (new, client): "Ver em 55 segundos" and the three "Ver no vídeo" links.
+- `src/components/auth/landing-video.ts` (new): chapters, step times and the transcript, in one place (not a client module, so the server page can read them: `page-metadata.test.ts` rule).
+- `src/components/auth/GoogleSignInButton.tsx`, `PendingGoogleButton.tsx`: the new labels (both already take one: `children` and `label`).
+- `src/components/auth/LoginView.tsx` (+ test): removed once `LandingView` covers it; `CAN` and `NEVER` move with it.
+- `src/app/globals.css`: tokens only if a size repeats (D67).
+
+### Tests
+
+- `src/components/auth/LandingView.test.tsx` (replaces `LoginView.test.tsx`): H1, permissions block with every `CAN`/`NEVER` item, notices above the buttons, every Google button submits the form, pending label, axe on the whole page.
+- `src/components/auth/LandingVideo.test.tsx` (new): stubs `HTMLMediaElement` `play`, `pause`, `currentTime`, `readyState`.
+- `src/proxy.test.ts`: `/video/pinbox-reel.mp4` is not sent to sign-in.
+
+## Decisions (Open Questions and review points)
+
+Each one is the simplest reasonable option, or the owner's answer from the PRD review (2026-12-12). Change any of them before we reach the task that uses it.
+
+| #   | Question | Decision |
+| --- | --- | --- |
+| D54 | "Até 90%", "4h 52min" and "142 e-mails → 6 post-its" (OQ 1, CONAR) | **Kept as in the design for now** (owner). Not labeled "Exemplo". **Waiting for the owner** before a public launch. |
+| D55 | Landing page at `/` (OQ 2) | **Waiting for the owner.** Today's behavior stays: `/` redirects to `/quadro`, then to `/entrar` when signed out. |
+| D56 | "Ver a demonstração" link (OQ 3) | **Waiting for the owner.** Not built (PRD non-goal). |
+| D57 | 1080p video (OQ 4) | Only the 720p file, one `src`. No second `<source>`. |
+| D58 | "Nada muda no seu Gmail sem a sua confirmação" (OQ 5) | **Waiting for the owner.** The design's wording stays. |
+| D59 | "Seu primeiro quadro fica pronto em minutos" and "Sem cadastro" while a new user must still connect an AI before any post-it appears (D2) | **Kept as written** (owner). The landing page doesn't mention the AI setup; the board's "Conecte uma IA" card handles it after sign-in. |
+| D60 | "Você escolhe a IA. Use o provedor que preferir, ou um modelo rodando na sua própria máquina." A hosted Pinbox server can't reach a model on the visitor's computer | **Removed** (owner): the item says "**Você escolhe a IA.** Use o provedor que preferir." |
+| D61 | "As datas entram sozinhas na sua agenda", "monta sua agenda" and the narration's "viram compromissos na agenda" | **Kept.** "Agenda" means Pinbox's own Agenda, a calendar of its own that never connects to Google Calendar (owner; v2 hard rule and the Calendar guard). No copy change. |
+| D62 | `pinbox.app` in the narration and the browser mock-up | A **mock** domain, not owned (owner). Nothing on the page links to it or prints it as text; it stays only inside the video and poster. |
+| D63 | Google "G" on the small black header button (PRD §6 says every Google button keeps the full-color G; req. 5 and the design show none) | **No G on the header button** (owner: the current color scheme is fine). The hero and final-band buttons keep the full-color G (`GoogleGLogo`). |
+| D64 | Hero "Ver em 55 segundos" vs. overlay "Veja em 55 segundos · com som" | **"Ver"** everywhere (owner): the overlay says "Ver em 55 segundos · com som". The `aria-label` stays "Assistir ao vídeo do Pinbox, 55 segundos, com som". |
+| D65 | Transcript source (req. 13 names both the design and the `.vtt`) | The `.vtt` cues are the source, grouped into the four paragraphs the design shows, kept in `landing-video.ts`. A test checks every cue's text appears in the transcript, so the two can't drift. |
+| D66 | Video cache (Tech. §7) | `Cache-Control: public, max-age=31536000, immutable` on `/video/:path*` via `headers()` in `next.config.ts`. A changed video gets a new file name (PRD). |
+| D67 | Sizes without a token (76 px H1, 22 px subtitle, 112 px play circle, 20 px frame radius…) | Arbitrary Tailwind values in the component where a size appears once; a new token only if it repeats on the page. |
+| D68 | Chapter and step times vs. the captions | Kept as in the PRD (checked against the `.vtt`: "Conheça o Pinbox" cue at 15.4 s, outro "Pinbox." at 48.15 s). Times live in one table in `landing-video.ts`. |
+
+### Changes to D1–D53
+
+| #   | What v3 changes |
+| --- | --- |
+| —   | None. The landing page only changes `/entrar`'s content. |
+
+## Tasks
+
+- [x] 1.0 Static files: served without a session, cached, and tested
+  - [x] 1.1 Read `public-folder.md` and `headers.md`. Add the `headers()` rule for `/video/:path*` (D66).
+    - Done: `next.config.ts` gains `headers()` with one rule: `/video/:path*` gets `Cache-Control: public, max-age=31536000, immutable` (the guide: Next serves `public/` with `max-age=0`, and headers are checked before `public/` files). Checked on the dev server signed out: the MP4, poster and `.vtt` answer 200 with the header and the right types (`video/mp4`, `image/jpeg`, `text/vtt`); a range request answers 206, so seeking works; `/entrar` keeps `no-store`.
+    - Tests: `tests/config/video-cache.test.ts` (only `/video/:path*` sets `Cache-Control`, with the year-long value).
+    - Relevant files: `next.config.ts`, `tests/config/video-cache.test.ts`.
+  - [x] 1.2 `tests/assets/landing-video.test.ts`: the three files exist (and the `.vtt` starts with `WEBVTT`).
+    - Done: one case per file checks it exists, isn't empty and is the kind it claims: the MP4 has `ftyp` at byte 4, the poster starts with the JPEG marker `FF D8 FF`, the captions start with `WEBVTT` (a BOM allowed). A fourth case proves the check reports a missing or mislabeled file; a renamed poster also made the real case fail with "is missing" (tried on a throwaway copy of the test, then removed).
+    - Tests: `tests/assets/landing-video.test.ts` (unit project).
+    - Relevant files: `tests/assets/landing-video.test.ts`.
+  - [x] 1.3 `src/proxy.test.ts`: `/video/pinbox-reel.mp4` passes without a session. Check in the browser that the MP4, poster and `.vtt` load signed out, and the cache header in `pnpm build && pnpm start`.
+    - Done: no proxy change was needed: its matcher already skips any path ending in a file extension. The matcher test now lists the three video files among the paths it skips. In the browser pane, signed out (`/entrar` rendered, no redirect), with `fetch(…, { credentials: "omit" })` and a real `<video>` + `<track>`: all three files 200; the video loads its metadata (55 s, 1280×720), the captions track loads 20 cues ("142 e-mails desde ontem." first), the poster decodes at 1280×720. On a production build (`next start` on port 3001, stopped afterwards): the three files carry `public, max-age=31536000, immutable` and their types, a range request answers 206, and `/entrar` stays `no-store`.
+    - Tests: `src/proxy.test.ts` (matcher skips `/video/*`).
+    - Relevant files: `src/proxy.test.ts`.
+
+- [ ] 2.0 Button labels
+  - [ ] 2.1 `GoogleSignInButton` and `PendingGoogleButton`: pass "Continuar com o Google" (hero, final band) and "Entrar com o Google" (header); "Tentar de novo" and "Abrindo o Google…" stay. A white variant for the final band and a small black variant without the G for the header (D63).
+  - [ ] 2.2 Tests for each label, the pending label and the retry label.
+
+- [ ] 3.0 `LandingView`: the static sections
+  - [ ] 3.1 Header (logo, small "Entrar com o Google"; no "Leva menos de 1 minuto") and hero (eyebrow, H1 with the lime "controle" and no orphan "inbox.", subtitle with the orange underline, two buttons, note). Notices from `LoginCta` directly above the buttons (req. 7).
+  - [ ] 3.2 "Soa familiar?" with the three cards.
+  - [ ] 3.3 "Do caos ao quadro em três passos" as an ordered list (step links come in 4.0).
+  - [ ] 3.4 Trust section with the four items (D60) and the permissions block that reuses `CAN` and `NEVER` (req. 19).
+  - [ ] 3.5 Final black band with the white "Continuar com o Google" button.
+  - [ ] 3.6 `page.tsx` renders `LandingView`; meta description; title stays "Entrar com Google · Pinbox". Remove `LoginView` once nothing uses it.
+
+- [ ] 4.0 Video, client side
+  - [ ] 4.1 `landing-video.ts`: chapters, step times, transcript paragraphs (D65, D68).
+  - [ ] 4.2 `LandingVideoProvider` with `play(at?, { scroll? })`: waits for `loadedmetadata` when `readyState < 1`, sets `muted = false`, catches a rejected `play()` and shows the overlay again; smooth scroll, instant with reduced motion.
+  - [ ] 4.3 `LandingVideo`: frame, native `<video>` (`preload="metadata"`, `playsInline`, captions `<track>`), overlay button (play / "Assistir de novo"), `controls` only after the first play.
+  - [ ] 4.4 Sticky notes (decoration, `aria-hidden`, no rotation with reduced motion, hidden below `nav`).
+  - [ ] 4.5 Chapters `nav` with `aria-current` from `timeupdate`, re-rendering only when the chapter changes.
+  - [ ] 4.6 Transcript `<details>` with the rotating chevron.
+  - [ ] 4.7 `VideoSeekButton`: "Ver em 55 segundos" (0 s) and the three step links (18, 23.6, 32 s), scrolling the video into view.
+
+- [ ] 5.0 Responsive, reduced motion, metadata and accessibility
+  - [ ] 5.1 Below `nav`: H1 at `heading-h2`, stacked full-width hero buttons, no sticky notes, edge-to-edge video with 16 px padding, one-column cards and steps, wrapping chapters.
+  - [ ] 5.2 Focus ring (purple `#8443D8`, 3 px, 3 px offset) on every control; heading order (one H1, H2 per section, H3 for steps).
+  - [ ] 5.3 axe on the whole page; keyboard-only pass.
+
+- [ ] 6.0 Tests and the manual check
+  - [ ] 6.1 `LandingView.test.tsx` (replacing `LoginView.test.tsx`): H1, every `CAN`/`NEVER` item, notices above the buttons, every Google button submits the form, pending label, axe.
+  - [ ] 6.2 `LandingVideo.test.tsx`: overlay before and after play, `controls` after the first play, each chapter seeks, `aria-current` follows the time, "Assistir de novo" on `ended`, "Ver em 55 segundos" seeks to 0, each step link seeks, a rejected `play()` brings the overlay back, `<track>` points at the `.vtt`, transcript holds every cue (D65).
+  - [ ] 6.3 Full checks (typecheck, lint, format, unit + ui, db, guards, build), then a manual check in the browser signed out: play with sound, chapters, captions, transcript, step links, keyboard only, phone width.

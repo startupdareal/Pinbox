@@ -7,6 +7,16 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/", destination: "/quadro", permanent: false }];
   },
+  // The landing page's video, poster and captions (PRD 0003, D66). Next serves public/ with
+  // max-age=0, so set a year: a changed video gets a new file name, never a new body.
+  async headers() {
+    return [
+      {
+        source: "/video/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
   partialPrefetching: true,
   logging: {
     // The dev server logs every request URL. Auth.js URLs carry one-time OAuth codes and
