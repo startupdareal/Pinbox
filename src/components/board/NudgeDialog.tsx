@@ -142,7 +142,13 @@ export function NudgeDialog({
                 {nudgeDialogCopy.open}
               </Button>
             ) : (
-              <Button disabled={state.status !== "ready"} onClick={copyAndOpen}>
+              // aria-disabled, not disabled: it stays in the tab order while the text
+              // is written (D116); the click does nothing until then.
+              <Button
+                aria-disabled={state.status !== "ready" || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:bg-gray-500 aria-disabled:text-black"
+                onClick={copyAndOpen}
+              >
                 {nudgeDialogCopy.copyAndOpen}
               </Button>
             )}

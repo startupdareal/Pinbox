@@ -41,7 +41,7 @@ describe("NudgeDialog (PRD 0005 req. 27)", () => {
     );
     expect(props.write).toHaveBeenCalledWith(target.id);
     expect(await within(dialog()).findByText(TEXT)).toBeInTheDocument();
-    expect(primary).toBeEnabled();
+    expect(primary).not.toHaveAttribute("aria-disabled");
     await expectNoAxeViolations(container);
 
     await userEvent.click(primary);
@@ -51,11 +51,14 @@ describe("NudgeDialog (PRD 0005 req. 27)", () => {
     expect(props.onClose).toHaveBeenCalled();
   });
 
-  it("keeps the button off until the text is ready", () => {
-    show({ write: vi.fn(() => new Promise<never>(() => {})) });
-    expect(
-      within(dialog()).getByRole("button", { name: "Copiar e abrir no Gmail" }),
-    ).toBeDisabled();
+  it("keeps the button off until the text is ready, but reachable by Tab (D116)", async () => {
+    const { props } = show({ write: vi.fn(() => new Promise<never>(() => {})) });
+    const primary = within(dialog()).getByRole("button", { name: "Copiar e abrir no Gmail" });
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect(primary).not.toHaveAttribute("disabled");
+    await userEvent.click(primary);
+    expect(props.copyText).not.toHaveBeenCalled();
+    expect(props.openTab).not.toHaveBeenCalled();
   });
 
   it("asks to copy by hand when the clipboard refuses, with the tab already open", async () => {
@@ -68,6 +71,15 @@ describe("NudgeDialog (PRD 0005 req. 27)", () => {
     expect(props.openTab).toHaveBeenCalledWith(target.gmailUrl);
     expect(props.onClose).not.toHaveBeenCalled();
     expect(props.onCopied).not.toHaveBeenCalled();
+  });
+
+  it("has no axe violations while writing and after a failure (task 8.1)", async () => {
+    const loading = show({ write: vi.fn(() => new Promise<never>(() => {})) });
+    await expectNoAxeViolations(loading.container);
+    loading.unmount();
+    const failed = show({ write: vi.fn(async () => ({ ok: false as const })) });
+    await within(dialog()).findByRole("button", { name: "Abrir no Gmail" });
+    await expectNoAxeViolations(failed.container);
   });
 
   it("offers Abrir no Gmail when the text can't be written", async () => {

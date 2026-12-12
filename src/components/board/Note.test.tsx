@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { expectNoAxeViolations } from "../../../tests/axe";
 import type { BoardNote } from "@/lib/board";
 import { MAX_TILT, Note, noteTilt, senderLine } from "./Note";
 
@@ -254,5 +255,26 @@ describe("the Aguardando post-it (PRD 0005 req. 11, 25)", () => {
     );
     expect(within(article()).getByText("Sem resposta")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Cobrar/ })).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations in each state: waiting, due, undelivered and resolved", async () => {
+    for (const [overrides, resolved] of [
+      [{ state: "WAITING" }, false],
+      [{ state: "DUE" }, false],
+      [{ state: "UNDELIVERED", outcome: "BOUNCED", bouncedAt: "2026-12-09T12:00:00.000Z" }, false],
+      [{ state: null, outcome: "CLOSED_BY_USER" }, true],
+    ] as const) {
+      const { container, unmount } = render(
+        <Note
+          note={{ ...awaiting(overrides), resolved }}
+          now={NOW}
+          timeZone={TZ}
+          tilt={false}
+          onNudge={() => {}}
+        />,
+      );
+      await expectNoAxeViolations(container);
+      unmount();
+    }
   });
 });

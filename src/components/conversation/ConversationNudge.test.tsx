@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoAxeViolations } from "../../../tests/axe";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -20,12 +21,12 @@ function show(due = true) {
     offChannel: vi.fn(async () => ({ ok: true as const, nudgeId: "u1", businessDays: 5 })),
     undoOffChannel: vi.fn(async () => ({ ok: true })),
   };
-  render(
+  const { container } = render(
     <ToastProvider>
       <ConversationNudge target={target} due={due} actions={actions} />
     </ToastProvider>,
   );
-  return actions;
+  return Object.assign(actions, { container });
 }
 
 describe("ConversationNudge (PRD 0005 req. 31)", () => {
@@ -51,5 +52,13 @@ describe("ConversationNudge (PRD 0005 req. 31)", () => {
       await screen.findByText("Prazo reiniciado. A gente avisa de novo em 5 dias úteis."),
     ).toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("has no axe violations, closed and with the dialog open (task 8.1)", async () => {
+    const { container } = show(true);
+    await expectNoAxeViolations(container);
+    await userEvent.click(screen.getByRole("button", { name: /^Cobrar resposta/ }));
+    await screen.findByText("Oi, Tomás!");
+    await expectNoAxeViolations(document.body);
   });
 });
