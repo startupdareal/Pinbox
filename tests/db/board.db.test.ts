@@ -139,8 +139,7 @@ describe("loadBoardNotes (task 6.1)", () => {
       ]),
       failed: false,
       resolved: false,
-      threadChars: 0,
-      cardChars: 0,
+      time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     });
   });
 
@@ -304,7 +303,22 @@ describe("loadBoardNotes: Resolvidos (PRD 0002 req. 13)", () => {
   it("adds resolved notes for the main board only, with their lengths", async () => {
     const open = await boardNote({ at: "2026-12-09T10:00:00Z" });
     const done = await boardNote({ status: "DONE", at: "2026-12-08T10:00:00Z" });
-    await db.note.update({ where: { id: done.id }, data: { threadChars: 7200, cardChars: 180 } });
+    await db.note.update({ where: { id: done.id }, data: { cardChars: 180 } });
+    // Its ledger (PRD 0004 req. 13): two analyses, each with its own card, and a flagged one.
+    await db.timeSavedEntry.createMany({
+      data: [
+        { userId, noteId: done.id, day: new Date("2026-12-07"), newChars: 6000, cardChars: 150 },
+        { userId, noteId: done.id, day: new Date("2026-12-08"), newChars: 1200, cardChars: 180 },
+        {
+          userId,
+          noteId: done.id,
+          day: new Date("2026-12-08"),
+          newChars: 0,
+          cardChars: 40,
+          noTimeData: true,
+        },
+      ],
+    });
     await boardNote({ status: "REJECTED" });
     await boardNote({ status: "EXPIRED" });
 
@@ -314,7 +328,11 @@ describe("loadBoardNotes: Resolvidos (PRD 0002 req. 13)", () => {
       [open.id, false],
       [done.id, true],
     ]);
-    expect(withResolved[1]).toMatchObject({ threadChars: 7200, cardChars: 180 });
+    expect(withResolved[1].time).toEqual({
+      conversationChars: 7200,
+      savedChars: 5850 + 1020,
+      cardChars: 180,
+    });
   });
 });
 

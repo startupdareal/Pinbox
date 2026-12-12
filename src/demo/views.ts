@@ -23,7 +23,7 @@ import {
   type StatsPeriod,
 } from "@/lib/stats";
 import type { SyncStatusData } from "@/lib/sync-status";
-import { charsNotRead, summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
+import { charsNotRead, noteTime, summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
 import {
   boardCategory,
   switchedOffCategories,
@@ -85,8 +85,17 @@ function toBoardNote(world: DemoWorld, thread: DemoThread, note: LiveNote): Boar
     threadId: note.threadId,
     category: note.category as BoardCategory,
     resolved: note.status === "DONE",
-    threadChars: note.threadChars,
-    cardChars: note.cardChars,
+    // One entry per demo note until the demo gets its own ledger (task 7.2).
+    time: noteTime(
+      [
+        {
+          newChars: note.threadChars,
+          cardChars: note.cardChars,
+          noTimeData: note.threadChars <= 0,
+        },
+      ],
+      note.cardChars,
+    ),
     actionKind: note.actionKind,
     title: note.title,
     summary: note.summary,

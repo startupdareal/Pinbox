@@ -41,8 +41,7 @@ function note(overrides: Partial<BoardNote>): BoardNote {
     people: ["Ana Ribeiro", "ana@example.com"],
     failed: false,
     resolved: false,
-    threadChars: 0,
-    cardChars: 0,
+    time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     ...overrides,
   };
 }
@@ -294,8 +293,7 @@ describe("the card's buttons (PRD 0002 req. 11–17; tasks 5.3–5.6)", () => {
 
   const measured = note({
     title: "Contrato revisado",
-    threadChars: 7200,
-    cardChars: 180,
+    time: { conversationChars: 7200, savedChars: 7020, cardChars: 180 },
     sortAt: "2026-12-01T09:00:00.000Z",
   });
 

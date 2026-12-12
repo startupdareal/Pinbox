@@ -7,6 +7,7 @@
 import type { ActionKind } from "@/generated/prisma/enums";
 import { boardFilters, type BoardCategory, type BoardFilter } from "./copy";
 import { routes } from "./routes";
+import type { NoteTime } from "./time-saved";
 
 /** One note on the board, as the page gets it. Dates are ISO strings (serializable). */
 export type BoardNote = {
@@ -15,9 +16,8 @@ export type BoardNote = {
   category: BoardCategory;
   /** Marked done: shown under "Resolvidos" only. */
   resolved: boolean;
-  /** For the time-saved snackbar (PRD 0002 req. 14); 0 when unknown (D36). */
-  threadChars: number;
-  cardChars: number;
+  /** For the time-saved snackbar: the note's ledger entries added up (PRD 0004 req. 13, D85). */
+  time: NoteTime;
   actionKind: ActionKind | null;
   title: string;
   summary: string;

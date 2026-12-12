@@ -28,8 +28,7 @@ function note(overrides: Partial<BoardNote> = {}): BoardNote {
     people: ["Ana Ribeiro", "ana@example.com"],
     failed: false,
     resolved: false,
-    threadChars: 0,
-    cardChars: 0,
+    time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     ...overrides,
   };
 }

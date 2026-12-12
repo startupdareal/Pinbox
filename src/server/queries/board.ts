@@ -14,6 +14,7 @@ import { getDb } from "../db";
 import { switchedOffCategories, switchesFrom } from "../analysis/board-category";
 import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
+import { noteTime } from "@/lib/time-saved";
 
 // The board's notes (task 6.1): every open note that isn't skipped, newest first, with
 // what a note shows (PRD req. 25) and the people search looks at (req. 27). Filters and
@@ -53,8 +54,8 @@ export async function loadBoardNotes(
       dueDate: true,
       sortAt: true,
       status: true,
-      threadChars: true,
       cardChars: true,
+      timeEntries: { select: { newChars: true, cardChars: true, noTimeData: true } },
       thread: {
         select: {
           messageCount: true,
@@ -84,8 +85,7 @@ export async function loadBoardNotes(
       threadId: note.threadId,
       category: note.category as BoardNote["category"],
       resolved: note.status === "DONE",
-      threadChars: note.threadChars,
-      cardChars: note.cardChars,
+      time: noteTime(note.timeEntries, note.cardChars),
       actionKind: note.actionKind,
       title: note.title,
       summary: note.summary,

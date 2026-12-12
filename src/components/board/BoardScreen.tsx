@@ -171,7 +171,7 @@ export function BoardScreen({
     if (!feedback) return;
     const eventId = await run(note, "DONE", () => feedback.done(note.id));
     if (!eventId) return;
-    const snackbar = resolvedSnackbar(note);
+    const snackbar = resolvedSnackbar(note.time);
     toast.show({
       message: snackbar.title,
       detail: snackbar.detail ?? undefined,
