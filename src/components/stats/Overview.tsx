@@ -3,6 +3,8 @@
 // Stats › "Visão geral" (PRD 0002 req. 23–27; PRD 0004 §4.2–4.6): Time (four tiles),
 // Coverage ("O que não passou batido"), Trust ("Acerto da triagem"), the bar chart, the pie,
 // "Como a gente calcula" and "Por baixo do capô". Every number comes from the ledger.
+// v5 (PRD 0005 req. 35–36): Coverage's fifth tile, "Aguardando resposta", and the row
+// "Conversas que você fechou"; both hidden when the switch is off.
 
 import Link from "next/link";
 import type { BoardCategory } from "@/lib/copy";
@@ -53,6 +55,22 @@ export const overviewCopy = {
     GOOD_TO_KNOW: "novidades que valem a pena",
   } satisfies Record<BoardCategory, string>,
   resolved: (n: number) => ` · ${formatNumber(n)} ${n === 1 ? "resolvido" : "resolvidos"}`,
+  awaiting: "Aguardando resposta",
+  awaitingLine: (answered: number) =>
+    `de quem você esperava retorno · ${formatNumber(answered)} já ${answered === 1 ? "respondeu" : "responderam"}`,
+  closed: "Conversas que você fechou",
+  closedSub: "E-mails que você enviou e que esperavam retorno, neste período.",
+  answers: "Respostas recebidas",
+  answersNote: "conversas que tiveram retorno",
+  nudges: "Cobranças que funcionaram",
+  nudgesNote: (worked: number, made: number) =>
+    `${formatNumber(worked)} de ${formatNumber(made)} tiveram resposta em até 7 dias`,
+  nudgesFewNote: "tiveram resposta em até 7 dias",
+  answerTime: "Tempo de resposta",
+  answerTimeNote: "em média, para responderem você",
+  days: (days: number) =>
+    `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(days)} ${days === 1 ? "dia" : "dias"}`,
+  outOf: (part: number, whole: number) => `${formatNumber(part)} de ${formatNumber(whole)}`,
   datesBefore: (n: number) =>
     `${formatNumber(n)} ${n === 1 ? "data entrou" : "datas entraram"} na `,
   agenda: "agenda",
@@ -187,7 +205,7 @@ export function Overview({
           </h2>
           <p className="text-body-s">{overviewCopy.coverageSub}</p>
         </div>
-        <ul className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
           {REJECTION_CATEGORIES.filter((c) => coverage.shown.includes(c)).map((category) => (
             <li key={category} className="flex flex-col gap-1 rounded-m bg-gray-300 p-6">
               <span className="flex items-center gap-2 text-body-s font-medium">
@@ -206,6 +224,20 @@ export function Overview({
               </span>
             </li>
           ))}
+          {coverage.awaiting && (
+            <li className="flex flex-col gap-1 rounded-m bg-gray-300 p-6">
+              <span className="flex items-center gap-2 text-body-s font-medium">
+                <span aria-hidden="true" className="size-4 flex-none rounded-[4px] bg-black" />
+                {overviewCopy.awaiting}
+              </span>
+              <span className="font-display text-heading-h3">
+                {formatNumber(coverage.awaiting.started)}
+              </span>
+              <span className="text-body-s">
+                {overviewCopy.awaitingLine(coverage.awaiting.answered)}
+              </span>
+            </li>
+          )}
         </ul>
         <p className="text-body-s">
           {overviewCopy.datesBefore(coverage.dates)}
@@ -215,6 +247,8 @@ export function Overview({
           {overviewCopy.datesAfter(coverage.resolved, coverage.postIts)}
         </p>
       </section>
+
+      {overview.closed && <ClosedConversations closed={overview.closed} />}
 
       <section aria-labelledby="stats-trust" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -326,5 +360,48 @@ function HoodRow({
         {children}
       </dd>
     </div>
+  );
+}
+
+/** "Conversas que você fechou" (PRD 0005 req. 36). */
+function ClosedConversations({ closed }: { closed: NonNullable<StatsData["overview"]["closed"]> }) {
+  return (
+    <section aria-labelledby="stats-closed" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 id="stats-closed" className="text-heading-h6 font-semibold">
+          {overviewCopy.closed}
+        </h2>
+        <p className="text-body-s">{overviewCopy.closedSub}</p>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
+        <StatTile
+          label={overviewCopy.answers}
+          value={overviewCopy.outOf(closed.answered, closed.started)}
+          note={overviewCopy.answersNote}
+        />
+        <StatTile
+          label={overviewCopy.nudges}
+          value={
+            closed.fewNudges
+              ? overviewCopy.outOf(closed.nudgesWorked, closed.nudgesMade)
+              : `${Math.round((closed.nudgesWorked / closed.nudgesMade) * 100)}%`
+          }
+          note={
+            closed.fewNudges
+              ? overviewCopy.nudgesFewNote
+              : overviewCopy.nudgesNote(closed.nudgesWorked, closed.nudgesMade)
+          }
+        />
+        <StatTile
+          label={overviewCopy.answerTime}
+          value={
+            closed.meanAnswerDays === null
+              ? overviewCopy.none
+              : overviewCopy.days(closed.meanAnswerDays)
+          }
+          note={overviewCopy.answerTimeNote}
+        />
+      </div>
+    </section>
   );
 }

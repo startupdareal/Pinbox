@@ -2,9 +2,10 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { FeedbackKind, NoteCategory } from "@/generated/prisma/client";
 import { markDone, rejectNote } from "@/server/notes/feedback";
 import { localDay } from "@/lib/local-day";
+import { awaitingTotals } from "@/lib/stats";
 import { groupLedger, summarizeLedger, type LedgerEntry } from "@/lib/time-saved";
 import { dayToDate } from "@/server/notes/time-entries";
-import { ledgerGroups, loadStats } from "@/server/queries/stats";
+import { awaitingTotalsSql, ledgerGroups, loadStats } from "@/server/queries/stats";
 import { createTestDb, resetTestDb } from "./test-db";
 
 // Stats for nerds (PRD 0002 §4.5; task 6.2), and from v4 the time-saved ledger (PRD 0004 §4,
@@ -517,5 +518,191 @@ describe("loadStats: the first day with data (PRD 0004 req. 10, D79–D80)", () 
     await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
     const week = await loadStats(db, userId, "7", TZ, NOW);
     expect(week.overview.range).toMatchObject({ from: "2026-12-05", days: 2 });
+  });
+});
+
+describe("loadStats: Aguardando resposta (PRD 0005 req. 35–39, D96, D108)", () => {
+  type Outcome = "OPEN" | "ANSWERED" | "CLOSED_BY_USER" | "NO_ANSWER" | "BOUNCED" | "REJECTED";
+
+  /** One cycle on its own Aguardando note, with its follow-ups' rows (no text anywhere). */
+  async function cycle(
+    sentAt: string,
+    outcome: Outcome,
+    opts: { answeredAt?: string; nudges?: [string, boolean][]; owner?: string } = {},
+  ) {
+    const owner = opts.owner ?? userId;
+    const t = await thread(owner);
+    const n = await db.note.create({
+      data: {
+        userId: owner,
+        threadId: t.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title: "Proposta",
+        summary: "Resumo",
+        sortAt: new Date(sentAt),
+        status: outcome === "REJECTED" ? "REJECTED" : "OPEN",
+      },
+    });
+    const nudges = (opts.nudges ?? []).map(([at, offChannel]) => ({
+      at: new Date(at),
+      offChannel,
+    }));
+    const last = nudges.reduce<Date | null>((a, b) => (a && a > b.at ? a : b.at), null);
+    return db.followUp.create({
+      data: {
+        userId: owner,
+        noteId: n.id,
+        threadId: t.id,
+        sentAt: new Date(sentAt),
+        waitFor: "a proposta",
+        recipientEmail: "tomas@northwind.example",
+        dueAt: new Date(sentAt),
+        outcome,
+        answeredAt: opts.answeredAt ? new Date(opts.answeredAt) : null,
+        lastNudgeAt: last,
+        nudgesInThread: nudges.filter((x) => !x.offChannel).length,
+        nudgesOffChannel: nudges.filter((x) => x.offChannel).length,
+        nudges: { create: nudges },
+      },
+    });
+  }
+
+  async function seed() {
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com.br" } })).id;
+    await cycle("2026-12-05T12:00:00Z", "ANSWERED", {
+      answeredAt: "2026-12-09T12:00:00Z",
+      nudges: [
+        ["2026-12-06T12:00:00Z", false],
+        ["2026-12-08T12:00:00Z", true], // the one that worked
+      ],
+    });
+    await cycle("2026-12-06T12:00:00Z", "ANSWERED", { answeredAt: "2026-12-07T00:00:00Z" });
+    await cycle("2026-12-07T12:00:00Z", "CLOSED_BY_USER", {
+      nudges: [["2026-12-09T12:00:00Z", false]],
+    });
+    await cycle("2026-12-08T12:00:00Z", "OPEN", { nudges: [["2026-12-10T12:00:00Z", true]] });
+    await cycle("2026-12-09T12:00:00Z", "REJECTED");
+    await cycle("2026-12-10T12:00:00Z", "BOUNCED");
+    // Dec 4 at 23:30 in São Paulo: before the 7 days, though Dec 5 in UTC.
+    await cycle("2026-12-05T02:30:00Z", "ANSWERED", {
+      answeredAt: "2026-12-05T12:00:00Z",
+      nudges: [["2026-12-05T02:45:00Z", false]], // Dec 4 too
+    });
+    // An old cycle answered within the period: its follow-up of Dec 5 counts and worked.
+    await cycle("2026-11-20T12:00:00Z", "ANSWERED", {
+      answeredAt: "2026-12-06T12:00:00Z",
+      nudges: [["2026-12-05T12:00:00Z", false]],
+    });
+    await cycle("2026-12-08T12:00:00Z", "ANSWERED", {
+      owner: other,
+      answeredAt: "2026-12-09T12:00:00Z",
+    });
+  }
+
+  it("gives the same numbers in SQL as lib/stats.ts over the same rows (Tech. §7)", async () => {
+    await seed();
+    const rows = await db.followUp.findMany({
+      where: { userId },
+      include: { nudges: true },
+    });
+    const cycles = rows.map((r) => ({
+      id: r.id,
+      sentDay: localDay(r.sentAt, TZ),
+      sentAt: r.sentAt,
+      outcome: r.outcome,
+      lastNudgeAt: r.lastNudgeAt,
+      answeredAt: r.answeredAt,
+    }));
+    const nudges = rows.flatMap((r) =>
+      r.nudges.map((n) => ({ followUpId: r.id, at: n.at, day: localDay(n.at, TZ) })),
+    );
+    for (const range of [
+      { from: "2026-12-05", to: TODAY },
+      { from: "2026-11-12", to: TODAY },
+      { from: "2026-12-04", to: "2026-12-04" },
+    ]) {
+      const sql = await awaitingTotalsSql(db, userId, TZ, range);
+      const ts = awaitingTotals(cycles, nudges, range);
+      expect({ ...sql, answerMs: Math.round(sql.answerMs) }).toEqual({
+        ...ts,
+        answerMs: Math.round(ts.answerMs),
+      });
+    }
+    expect(await awaitingTotalsSql(db, userId, TZ, { from: "2026-12-05", to: TODAY })).toEqual({
+      started: 6,
+      answered: 2,
+      closedByUser: 1,
+      nudgesMade: 5,
+      nudgesWorked: 2,
+      // The sum: 1 day after the last follow-up, and 12 hours after the email.
+      answerMs: 1.5 * 86_400_000,
+      answerCount: 2,
+    });
+  });
+
+  it("shows the fifth tile, the row and the cycles in 'created' and Rejeitados", async () => {
+    await seed();
+    await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
+    await db.feedbackEvent.create({
+      data: {
+        userId,
+        kind: "REJECTED",
+        category: "AWAITING_REPLY",
+        reasons: ["WRONG_CATEGORY"],
+        createdAt: new Date("2026-12-09T15:00:00Z"),
+      },
+    });
+
+    const { overview, rejections } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.coverage.awaiting).toEqual({ started: 6, answered: 2 });
+    expect([overview.coverage.postIts, overview.coverage.resolved]).toEqual([1 + 6, 0 + 2 + 1]);
+    expect(overview.closed).toEqual({
+      started: 6,
+      answered: 2,
+      nudgesMade: 5,
+      nudgesWorked: 2,
+      fewNudges: false,
+      meanAnswerDays: 0.8, // (1 day + 12 hours) ÷ 2, one decimal
+    });
+    expect(overview.trust).toMatchObject({ created: 1 + 6, rejected: 1 });
+    expect(rejections.byCategory.AWAITING_REPLY).toEqual({ rejected: 1, postIts: 6 });
+    expect(rejections.matrix.AWAITING_REPLY.WRONG_CATEGORY).toBe(1);
+    // An Aguardando note never counts as a post-it of its own (D108).
+    expect(rejections.byCategory.NEEDS_REPLY.postIts).toBe(1);
+  });
+
+  it("counts a note that became Aguardando under Precisa responder in Time, never in the tiles (D107)", async () => {
+    const reply = await note("NEEDS_REPLY", "2026-12-09T12:00:00Z", 6000, 200);
+    const before = (await loadStats(db, userId, "7", TZ, NOW)).overview;
+    await db.note.update({ where: { id: reply.id }, data: { category: "AWAITING_REPLY" } });
+    const after = (await loadStats(db, userId, "7", TZ, NOW)).overview;
+    expect(after.ledger.total).toBeCloseTo(before.ledger.total);
+    expect(after.ledger.bySource.NEEDS_REPLY).toBeCloseTo(before.ledger.bySource.NEEDS_REPLY);
+    expect(after.ledger.bySource.NEEDS_REPLY).toBeGreaterThan(0);
+    expect(after.coverage.byCategory.NEEDS_REPLY.postIts).toBe(0);
+    expect(after.trust.created).toBe(0);
+  });
+
+  it("hides the tile and the row when the switch is off; 'created' still counts the cycles", async () => {
+    await db.settings.create({ data: { userId, showAwaitingReply: false } });
+    await cycle("2026-12-08T12:00:00Z", "OPEN");
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.coverage.awaiting).toBeNull();
+    expect(overview.closed).toBeNull();
+    expect(overview.trust.created).toBe(1);
+  });
+
+  it("has '—' and the low-data count with few or no answers", async () => {
+    await cycle("2026-12-08T12:00:00Z", "OPEN", { nudges: [["2026-12-10T12:00:00Z", false]] });
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.closed).toMatchObject({
+      started: 1,
+      answered: 0,
+      nudgesMade: 1,
+      nudgesWorked: 0,
+      fewNudges: true,
+      meanAnswerDays: null,
+    });
   });
 });

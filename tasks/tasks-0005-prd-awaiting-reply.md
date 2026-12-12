@@ -198,11 +198,15 @@ Each one is the simplest reasonable option that follows the PRD. Change any of t
   - [x] 5.3 Settings (req. 33–34, D117, D120): the switch with its dashed swatch and text, the radio group "Avisar para cobrar depois de" (44 px targets) only while on, the new subtitle, autosave. Tests + axe.
     - Done: "Aguardando resposta" is the last row of "O que vira post-it" (D120), dashed swatch, its description; while on, `SegmentedControl` "Avisar para cobrar depois de" with 2/3/5/7 dias úteis (44 px radios, D117). Both autosave, and go back on failure. New section subtitle. The demo passes its settings too. Tests in `NoteKindsSection.test.tsx` (axe).
 
-- [ ] 6.0 Stats
-  - [ ] 6.1 Queries and summaries (req. 35–39, D96, D107, D108): cycles started, answered, closed, nudges made and nudges that worked, mean answer time; the four tiles without `AWAITING_REPLY`; "created" with cycles; Rejeitados row = rejections ÷ cycles started. DB tests for each formula and the low-data cases, and the SQL = TypeScript comparison extended.
-  - [ ] 6.2 Coverage: the fifth tile (black square, hidden when off), the grid at `minmax(180px,1fr)`, the resolved line counting `ANSWERED` and `CLOSED_BY_USER`.
-  - [ ] 6.3 "Conversas que você fechou" (req. 36): heading, subtitle, three tiles, "3 de 4" under 5 follow-ups, "—" with no answers.
-  - [ ] 6.4 Trust and the board's 7-day line use the new "created"; the Rejeitados matrix row "Aguardando" and the header's second line.
+- [x] 6.0 Stats
+  - [x] 6.1 Queries and summaries (req. 35–39, D96, D107, D108): cycles started, answered, closed, nudges made and nudges that worked, mean answer time; the four tiles without `AWAITING_REPLY`; "created" with cycles; Rejeitados row = rejections ÷ cycles started. DB tests for each formula and the low-data cases, and the SQL = TypeScript comparison extended.
+    - Done: `awaitingTotalsSql` (queries/stats.ts) and its twin `awaitingTotals` (lib/stats.ts): cycles by their email's local day (started, answered, closed by the user, answer time from `max(sentAt, lastNudgeAt)`), follow-ups by their own day (made; worked = reply within 7 days with no later follow-up before it, D96). `summarizeCoverage` takes the totals (null when off), `summarizeTrust` adds `cyclesStarted` to "created" whatever the switch (D108), `summarizeRejections` has the `AWAITING_REPLY` row divided by the cycles started. Aguardando notes stay out of the four tiles and of "created"; their time counts under Precisa responder (D107, already in `ledgerSource`). Tests: `stats.test.ts` (the rules, the design's 8 de 11 / 12 de 17 / 2,1 dias and 1 de 12), `stats.db.test.ts` (SQL = TypeScript over three ranges with a time-zone edge, the wiring, D107, the switch, low data).
+  - [x] 6.2 Coverage: the fifth tile (black square, hidden when off), the grid at `minmax(180px,1fr)`, the resolved line counting `ANSWERED` and `CLOSED_BY_USER`.
+    - Done: Fifth tile "Aguardando resposta" with the black square and "de quem você esperava retorno · N já responderam", hidden when off; the grid at `minmax(180px,1fr)`; the line under it adds the cycles, with answered and closed ones resolved.
+  - [x] 6.3 "Conversas que você fechou" (req. 36): heading, subtitle, three tiles, "3 de 4" under 5 follow-ups, "—" with no answers.
+    - Done: `ClosedConversations` under Coverage: heading, subtitle and the three tiles at `minmax(240px,1fr)`; "3 de 4" with "tiveram resposta em até 7 dias" under 5 follow-ups; "—" without answers; hidden when off. Tests in `StatsScreen.test.tsx` (axe).
+  - [x] 6.4 Trust and the board's 7-day line use the new "created"; the Rejeitados matrix row "Aguardando" and the header's second line.
+    - Done: "Post-its certeiros" and the board's 7-day line read the same `trust.created`. Rejeitados: the "Aguardando" row and `ou "Eu não esperava resposta"` (12 px, regular) under "Categorizado errado", the reason that label replaces on those post-its (the first reason column). The demo runs the same rules over no cycles until 7.x.
 
 - [ ] 7.0 Login and demo
   - [ ] 7.1 `LandingView` `CAN`: the third item (req. 40, D121). Test.

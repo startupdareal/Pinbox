@@ -26,6 +26,8 @@ import {
   REJECTION_CATEGORIES,
   statsRange,
   summarizeCoverage,
+  awaitingTotals,
+  summarizeClosedConversations,
   summarizeRejections,
   summarizeTrust,
   type PeriodNoteCount,
@@ -461,16 +463,26 @@ export function statsData(
   const ledger = summarizeLedger(groupLedger(entries), range);
   const rejected = rejections.length;
   const rescued = feedback.filter((f) => f.kind === "SHOULD_BE_ON_BOARD").length;
+  // The demo's cycles come in task 7.x; the same rules run over them.
+  const cycles = awaitingTotals([], [], range);
+  const showAwaiting = state.settings.showAwaitingReply;
   return {
     timeZone,
     today,
     now: now.toISOString(),
-    rejections: summarizeRejections(rejections, createdByCategory(countList)),
+    rejections: summarizeRejections(rejections, createdByCategory(countList), cycles.started),
     overview: {
       range,
       ledger,
-      coverage: summarizeCoverage(countList, shown, dates),
-      trust: summarizeTrust({ counts: countList, rejected, rescued, ignored: ledger.ignored }),
+      coverage: summarizeCoverage(countList, shown, dates, showAwaiting ? cycles : null),
+      trust: summarizeTrust({
+        counts: countList,
+        rejected,
+        rescued,
+        ignored: ledger.ignored,
+        cyclesStarted: cycles.started,
+      }),
+      closed: showAwaiting ? summarizeClosedConversations(cycles) : null,
       model,
       tokensIn: calls.reduce((sum, c) => sum + c.tokensIn, 0),
       tokensOut: calls.reduce((sum, c) => sum + c.tokensOut, 0),

@@ -1,7 +1,12 @@
 // Stats for nerds (PRD 0002 §4.5, §4.7): the period, the tab and their URL (D52), and the
 // pt-BR number formats the page uses. Pure, so the page and the query agree on dates.
 
-import type { NoteCategory, NoteStatus, RejectReason } from "@/generated/prisma/enums";
+import type {
+  FollowUpOutcome,
+  NoteCategory,
+  NoteStatus,
+  RejectReason,
+} from "@/generated/prisma/enums";
 import { isBoardCategory, type BoardCategory } from "./copy";
 import { addDays, daysBetween, localDay, weekday } from "./local-day";
 import { REJECT_REASONS } from "./reject";
@@ -106,13 +111,17 @@ export function formatSeconds(ms: number): string {
 
 // ─── Rejeitados (req. 36–39) ────────────────────────────────────────────────
 
-/** The matrix's rows, in the board's order. */
+/** The four board categories, in the board's order (Coverage's tiles). */
 export const REJECTION_CATEGORIES = [
   "NEEDS_REPLY",
   "NEEDS_ACTION",
   "DEADLINE",
   "GOOD_TO_KNOW",
 ] as const satisfies readonly BoardCategory[];
+
+/** The Rejeitados matrix's rows: the four, then "Aguardando" (PRD 0005 req. 39). */
+export const REJECTION_ROWS = [...REJECTION_CATEGORIES, "AWAITING_REPLY"] as const;
+export type RejectionRow = (typeof REJECTION_ROWS)[number];
 
 export type RejectionEvent = {
   id: string;
@@ -133,13 +142,14 @@ export type StatsRejections = {
   /** Every rejection in the period, the old ones included. */
   total: number;
   legacy: number;
-  /** Post-its created in the period, for the rates. */
+  /** Post-its created in the period, for the rates (cycles started included, D108). */
   postIts: number;
   /** One rejection can have several reasons (req. 37). */
   reasonCounts: Record<RejectReason, number>;
   marks: number;
-  matrix: Record<BoardCategory, Record<RejectReason, number>>;
-  byCategory: Record<BoardCategory, { rejected: number; postIts: number }>;
+  matrix: Record<RejectionRow, Record<RejectReason, number>>;
+  /** "Aguardando": its rejections ÷ the cycles started (PRD 0005 req. 39). */
+  byCategory: Record<RejectionRow, { rejected: number; postIts: number }>;
   /** Newest first, at most 20 (req. 39). */
   recent: RejectionEvent[];
 };
@@ -150,25 +160,30 @@ const zeroReasons = () =>
 /**
  * The Rejeitados tab from the period's rejections (newest first) and the post-its created in
  * the period per current category, rejected ones included: the same `created` as "Post-its
- * certeiros" (PRD 0004 req. 20, 28; D43, D81).
+ * certeiros" (PRD 0004 req. 20, 28; D43, D81). "Aguardando" divides by the cycles started
+ * (PRD 0005 req. 39, D108).
  */
 export function summarizeRejections(
   events: readonly RejectionEvent[],
   created: Readonly<Record<BoardCategory, number>>,
+  cyclesStarted = 0,
 ): StatsRejections {
   const reasonCounts = zeroReasons();
-  const matrix = Object.fromEntries(REJECTION_CATEGORIES.map((c) => [c, zeroReasons()])) as Record<
-    BoardCategory,
+  const matrix = Object.fromEntries(REJECTION_ROWS.map((c) => [c, zeroReasons()])) as Record<
+    RejectionRow,
     Record<RejectReason, number>
   >;
   const byCategory = Object.fromEntries(
-    REJECTION_CATEGORIES.map((c) => [c, { rejected: 0, postIts: 0 }]),
-  ) as Record<BoardCategory, { rejected: number; postIts: number }>;
+    REJECTION_ROWS.map((c) => [c, { rejected: 0, postIts: 0 }]),
+  ) as Record<RejectionRow, { rejected: number; postIts: number }>;
 
   for (const c of REJECTION_CATEGORIES) byCategory[c].postIts = created[c];
+  byCategory.AWAITING_REPLY.postIts = cyclesStarted;
   for (const event of events) {
-    // 6.4 adds the "Aguardando" row; until then its rejections count only in the totals.
-    const row = isBoardCategory(event.category) ? event.category : null;
+    const row: RejectionRow | null =
+      isBoardCategory(event.category) || event.category === "AWAITING_REPLY"
+        ? event.category
+        : null;
     if (row) byCategory[row].rejected += 1;
     for (const reason of new Set(event.reasons)) {
       reasonCounts[reason] += 1;
@@ -179,7 +194,7 @@ export function summarizeRejections(
   return {
     total: events.length,
     legacy: events.filter((e) => e.legacy).length,
-    postIts: REJECTION_CATEGORIES.reduce((sum, c) => sum + byCategory[c].postIts, 0),
+    postIts: REJECTION_ROWS.reduce((sum, c) => sum + byCategory[c].postIts, 0),
     reasonCounts,
     marks: REJECT_REASONS.reduce((sum, r) => sum + reasonCounts[r], 0),
     matrix,
@@ -216,6 +231,12 @@ export type StatsCoverage = {
   resolved: number;
   /** "N datas entraram na agenda" (req. 18, D82). */
   dates: number;
+  /**
+   * The fifth tile (PRD 0005 req. 35): cycles started and how many got a reply. Null when
+   * the switch is off (hidden). Its cycles count in the line under the grid: answered and
+   * closed ones are resolved.
+   */
+  awaiting: { started: number; answered: number } | null;
 };
 
 export type StatsTrust = {
@@ -250,6 +271,8 @@ export function summarizeCoverage(
   counts: readonly PeriodNoteCount[],
   shown: readonly BoardCategory[],
   dates: number,
+  /** Null when "Aguardando resposta" is off. */
+  awaiting: AwaitingTotals | null = null,
 ): StatsCoverage {
   const byCategory = zeroByCategory(() => ({ postIts: 0, resolved: 0 }));
   for (const c of counts) {
@@ -262,9 +285,12 @@ export function summarizeCoverage(
   return {
     byCategory,
     shown: visible,
-    postIts: visible.reduce((sum, c) => sum + byCategory[c].postIts, 0),
-    resolved: visible.reduce((sum, c) => sum + byCategory[c].resolved, 0),
+    postIts: visible.reduce((sum, c) => sum + byCategory[c].postIts, 0) + (awaiting?.started ?? 0),
+    resolved:
+      visible.reduce((sum, c) => sum + byCategory[c].resolved, 0) +
+      (awaiting ? awaiting.answered + awaiting.closedByUser : 0),
     dates,
+    awaiting: awaiting && { started: awaiting.started, answered: awaiting.answered },
   };
 }
 
@@ -274,8 +300,12 @@ export function summarizeTrust(input: {
   rescued: number;
   /** Ignored entries in the period ("Ruído filtrado"). */
   ignored: number;
+  /** Cycles started in the period (PRD 0005 req. 38, D108). */
+  cyclesStarted?: number;
 }): StatsTrust {
-  const created = Object.values(createdByCategory(input.counts)).reduce((a, b) => a + b, 0);
+  const created =
+    Object.values(createdByCategory(input.counts)).reduce((a, b) => a + b, 0) +
+    (input.cyclesStarted ?? 0);
   return {
     created,
     rejected: input.rejected,
@@ -308,5 +338,116 @@ export function boardWeek(overview: {
     minutes: overview.ledger.total,
     postIts: overview.trust.created,
     rejected: overview.trust.rejected,
+  };
+}
+
+// ─── "Aguardando resposta" (PRD 0005 req. 35–39, D96) ───────────────────────
+
+/** A reply within this many days of a follow-up means the follow-up worked (req. 36). */
+export const NUDGE_WORKED_DAYS = 7;
+/** Below this many follow-ups, "Cobranças que funcionaram" shows "3 de 4" (req. 36). */
+export const LOW_DATA_NUDGES = 5;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The period's numbers; the SQL in queries/stats.ts gives the same (a DB test compares). */
+export type AwaitingTotals = {
+  /** Cycles whose email was sent in the period, rejected ones included (D108). */
+  started: number;
+  /** Of those, the ones that got a reply. */
+  answered: number;
+  closedByUser: number;
+  /** Follow-ups made in the period, in the thread or elsewhere. */
+  nudgesMade: number;
+  /** Of those, the ones followed by a reply within 7 days, with no other follow-up between. */
+  nudgesWorked: number;
+  /** Sum and count of `answeredAt − max(sentAt, lastNudgeAt)` over the answered ones, ms. */
+  answerMs: number;
+  answerCount: number;
+};
+
+export type AwaitingCycle = {
+  id: string;
+  /** Local day of `sentAt`. */
+  sentDay: string;
+  outcome: FollowUpOutcome;
+  sentAt: Date;
+  lastNudgeAt: Date | null;
+  answeredAt: Date | null;
+};
+
+export type AwaitingNudge = { followUpId: string; at: Date; /** Local day of `at`. */ day: string };
+
+const inRange = (day: string, range: Pick<StatsRange, "from" | "to">) =>
+  day >= range.from && day <= range.to;
+
+/**
+ * The period's cycle numbers from every cycle and follow-up of the user (D96): the TypeScript
+ * twin of the query, for the comparison test and for reading the rules.
+ */
+export function awaitingTotals(
+  cycles: readonly AwaitingCycle[],
+  nudges: readonly AwaitingNudge[],
+  range: Pick<StatsRange, "from" | "to">,
+): AwaitingTotals {
+  const totals: AwaitingTotals = {
+    started: 0,
+    answered: 0,
+    closedByUser: 0,
+    nudgesMade: 0,
+    nudgesWorked: 0,
+    answerMs: 0,
+    answerCount: 0,
+  };
+  const byId = new Map(cycles.map((c) => [c.id, c]));
+  for (const c of cycles) {
+    if (!inRange(c.sentDay, range)) continue;
+    totals.started += 1;
+    if (c.outcome === "CLOSED_BY_USER") totals.closedByUser += 1;
+    if (c.outcome !== "ANSWERED") continue;
+    totals.answered += 1;
+    if (c.answeredAt) {
+      const from = c.lastNudgeAt && c.lastNudgeAt > c.sentAt ? c.lastNudgeAt : c.sentAt;
+      totals.answerMs += c.answeredAt.getTime() - from.getTime();
+      totals.answerCount += 1;
+    }
+  }
+  for (const n of nudges) {
+    if (!inRange(n.day, range)) continue;
+    totals.nudgesMade += 1;
+    const answeredAt = byId.get(n.followUpId)?.answeredAt;
+    if (!answeredAt || answeredAt <= n.at) continue;
+    if (answeredAt.getTime() - n.at.getTime() > NUDGE_WORKED_DAYS * DAY_MS) continue;
+    const later = nudges.some(
+      (m) => m.followUpId === n.followUpId && m.at > n.at && m.at < answeredAt,
+    );
+    if (!later) totals.nudgesWorked += 1;
+  }
+  return totals;
+}
+
+/** "Conversas que você fechou" (req. 36). */
+export type StatsClosedConversations = {
+  started: number;
+  answered: number;
+  nudgesMade: number;
+  nudgesWorked: number;
+  /** Fewer than 5 follow-ups: "3 de 4" in place of the percentage. */
+  fewNudges: boolean;
+  /** Mean days to a reply, one decimal; null with no answers ("—"). */
+  meanAnswerDays: number | null;
+};
+
+export function summarizeClosedConversations(totals: AwaitingTotals): StatsClosedConversations {
+  return {
+    started: totals.started,
+    answered: totals.answered,
+    nudgesMade: totals.nudgesMade,
+    nudgesWorked: totals.nudgesWorked,
+    fewNudges: totals.nudgesMade < LOW_DATA_NUDGES,
+    meanAnswerDays:
+      totals.answerCount > 0
+        ? Math.round((totals.answerMs / totals.answerCount / DAY_MS) * 10) / 10
+        : null,
   };
 }
