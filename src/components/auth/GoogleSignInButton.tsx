@@ -28,41 +28,15 @@ export function GoogleGLogo({ size = 24 }: { size?: number }) {
   );
 }
 
-function ArrowIcon() {
-  return (
-    <svg
-      width="22"
-      height="22"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M5 12h14M13 6l6 6-6 6" />
-    </svg>
-  );
-}
-
 /**
  * Where a Google button sits, which decides its look:
- * - `login`: the current sign-in card (dark, 72 px, the "G" on a white tile, an arrow);
  * - `hero`: the landing page's hero (dark, 64 px, the "G" on a white tile);
  * - `light`: the landing page's final black band (white, 64 px, the "G" on a gray tile);
  * - `header`: the landing page's header (small and black, 44 px, no "G": D63).
  */
-export type GoogleButtonVariant = "login" | "hero" | "light" | "header";
+export type GoogleButtonVariant = "hero" | "light" | "header";
 
 const variantClasses: Record<GoogleButtonVariant, string> = {
-  login: cx(
-    "h-18 w-full gap-4 bg-black pr-8 pl-4 text-subtitle-s font-bold text-white shadow-card-hover",
-    "hover:bg-black/85",
-    // The button sits on lime: a white ring is invisible there, so keep it black.
-    "focus-visible:outline-black",
-  ),
   hero: cx(
     "h-16 gap-4 bg-black pr-7 pl-3 text-body-l font-bold text-white shadow-card-hover",
     "hover:bg-black/85",
@@ -72,7 +46,6 @@ const variantClasses: Record<GoogleButtonVariant, string> = {
 };
 
 const tileClasses: Partial<Record<GoogleButtonVariant, string>> = {
-  login: "size-11 bg-white",
   hero: "size-10 bg-white",
   light: "size-10 bg-gray-400",
 };
@@ -85,7 +58,7 @@ const tileClasses: Partial<Record<GoogleButtonVariant, string>> = {
 export function GoogleSignInButton({
   className,
   children = "Entrar com Google",
-  variant = "login",
+  variant = "hero",
   ...props
 }: Omit<ComponentProps<"button">, "type"> & { variant?: GoogleButtonVariant }) {
   const tile = tileClasses[variant];
@@ -102,11 +75,10 @@ export function GoogleSignInButton({
     >
       {tile && (
         <span className={cx("flex flex-none items-center justify-center rounded-s", tile)}>
-          <GoogleGLogo size={variant === "login" ? 24 : 22} />
+          <GoogleGLogo size={22} />
         </span>
       )}
       <span className="min-w-0">{children}</span>
-      {variant === "login" && <ArrowIcon />}
     </button>
   );
 }

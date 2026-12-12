@@ -1,0 +1,166 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { expectNoAxeViolations } from "../../../tests/axe";
+import { CAN, HEADER_LABEL, HERO_LABEL, LandingHeroCta, LandingView, NEVER } from "./LandingView";
+
+// The landing page at /entrar (PRD 0003). The video's behavior is in LandingVideo.test.
+
+function renderLanding(action = vi.fn(), cta?: React.ReactNode) {
+  const view = render(<LandingView action={action} cta={cta} />);
+  return { action, ...view };
+}
+
+function follows(later: Element, earlier: Element): boolean {
+  return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+describe("LandingView", () => {
+  it("has the new headline, and headings in order", () => {
+    renderLanding();
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveTextContent("Recupere o controle da sua inbox.");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Soa familiar?",
+      "Do caos ao quadro em três passos",
+      "Seus e-mails continuam seus.",
+      "Sua inbox não precisa ser um segundo emprego.",
+    ]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Continue com o Google",
+      "A IA lê por você",
+      "Você resolve e segue",
+    ]);
+  });
+
+  it("keeps the H1's last words together", () => {
+    renderLanding();
+    // "inbox." never sits alone on a line (req. 6).
+    expect(screen.getByText("sua inbox.")).toHaveClass("whitespace-nowrap");
+  });
+
+  it("says what Pinbox can and never does before sign-in (PRD 0001 req. 6)", () => {
+    renderLanding();
+    const can = screen.getByRole("list", { name: "O Pinbox pode" });
+    const never = screen.getByRole("list", { name: "O Pinbox nunca" });
+    const items = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent?.replace(/^ · /, ""));
+    expect(items(can)).toEqual([...CAN]);
+    expect(items(never)).toEqual([...NEVER]);
+    const trust = screen.getByRole("region", { name: "Seus e-mails continuam seus." });
+    expect(trust).toHaveTextContent("Permissão pedida: somente leitura do Gmail (gmail.readonly)");
+    expect(trust).toContainElement(can);
+  });
+
+  it("covers every action the PRD says Pinbox never takes", () => {
+    const text = NEVER.join(" ").toLowerCase();
+    for (const verb of [
+      "envia",
+      "responde",
+      "encaminha",
+      "exclui",
+      "arquiva",
+      "move",
+      "etiquetas",
+      "marca como lido",
+    ]) {
+      expect(text).toContain(verb);
+    }
+  });
+
+  it("shows the trust items as decided (D58, D60)", () => {
+    renderLanding();
+    const trust = screen.getByRole("region", { name: "Seus e-mails continuam seus." });
+    expect(trust).toHaveTextContent("Nada muda no seu Gmail sem a sua confirmação.");
+    expect(trust).toHaveTextContent("Você escolhe a IA. Use o provedor que preferir.");
+    expect(trust).not.toHaveTextContent("própria máquina");
+  });
+
+  it("has three Google buttons, labeled as designed, each submitting the form", async () => {
+    const { action } = renderLanding();
+    const header = within(screen.getByRole("banner")).getByRole("button", { name: HEADER_LABEL });
+    const others = screen.getAllByRole("button", { name: HERO_LABEL });
+    expect(others).toHaveLength(2); // hero and final band
+    for (const button of [header, ...others]) {
+      expect(button).toHaveAttribute("type", "submit");
+      await userEvent.click(button);
+    }
+    expect(action).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows Abrindo o Google… only on the button that was clicked", async () => {
+    const action = vi.fn(() => new Promise<void>(() => {}));
+    renderLanding(action);
+    await userEvent.click(screen.getByRole("button", { name: HEADER_LABEL }));
+    expect(await screen.findByRole("button", { name: "Abrindo o Google…" })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: HERO_LABEL })).toHaveLength(2);
+  });
+
+  it("puts a sign-in problem directly above the hero buttons (req. 7)", () => {
+    renderLanding(vi.fn(), <LandingHeroCta action={vi.fn()} problem="gmail-declined" />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("O Pinbox precisa ler seu Gmail");
+    const retry = screen.getByRole("button", { name: "Tentar de novo" });
+    const watch = screen.getByRole("button", { name: "Ver em 55 segundos" });
+    expect(retry).toHaveAttribute("type", "submit");
+    // In the hero, after the subtitle and before both buttons.
+    const hero = screen.getByRole("region", { name: "Recupere o controle da sua inbox." });
+    expect(hero).toContainElement(alert);
+    expect(follows(retry, alert) && follows(watch, alert)).toBe(true);
+    expect(follows(alert, screen.getByText(/que você passa nos e-mails/))).toBe(true);
+    // The final band keeps its own label.
+    expect(screen.getAllByRole("button", { name: HERO_LABEL })).toHaveLength(1);
+  });
+
+  it("says Gmail was disconnected, above the hero buttons (task 10.2)", () => {
+    renderLanding(vi.fn(), <LandingHeroCta action={vi.fn()} problem={null} disconnected />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Gmail desconectado");
+    expect(status).toHaveTextContent("está apagando os post-its");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(follows(screen.getAllByRole("button", { name: HERO_LABEL })[0], status)).toBe(true);
+  });
+
+  it("shows no notice without a problem", () => {
+    renderLanding();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("explains the three steps as an ordered list, each with a link into the video", () => {
+    renderLanding();
+    const steps = screen.getByRole("region", { name: "Do caos ao quadro em três passos" });
+    const list = within(steps).getByRole("list");
+    expect(list.tagName).toBe("OL");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Ver no vídeo · 0:18", "Ver no vídeo · 0:23", "Ver no vídeo · 0:32"]);
+  });
+
+  it("hides the decorative notes and icons from screen readers", () => {
+    renderLanding();
+    for (const text of ["142 e-mails → 6 post-its", "4h 52min economizadas no mês"]) {
+      expect(screen.getByText(text).closest("[aria-hidden='true']")).not.toBeNull();
+    }
+  });
+
+  it("drops the old tag and links nowhere, pinbox.app included (D62)", () => {
+    const { container } = renderLanding();
+    expect(screen.queryByText("Leva menos de 1 minuto")).toBeNull();
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = renderLanding(
+      vi.fn(),
+      <LandingHeroCta action={vi.fn()} problem="failed" />,
+    );
+    await expectNoAxeViolations(container);
+  });
+});

@@ -3,12 +3,15 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { routes } from "@/lib/routes";
 import { getCurrentUser } from "@/server/auth/session";
-import { LoginCta } from "@/components/auth/LoginCta";
-import { LoginView } from "@/components/auth/LoginView";
+import { LandingHeroCta, LandingView } from "@/components/auth/LandingView";
 import { cameFromDisconnect, DISCONNECTED_PARAM, loginProblem } from "@/lib/login-errors";
 import { signInWithGoogle } from "./actions";
 
-export const metadata: Metadata = { title: "Entrar com Google" };
+export const metadata: Metadata = {
+  title: "Entrar com Google",
+  description:
+    "Recupere o controle da sua inbox. O Pinbox lê seu Gmail e mostra só o que precisa de você, em post-its de duas linhas.",
+};
 
 /**
  * Sends signed-in users to their board, then reads ?error=… from the URL. Only known
@@ -23,7 +26,7 @@ async function CtaFromUrl({
   if (await getCurrentUser()) redirect(routes.board);
   const params = await searchParams;
   return (
-    <LoginCta
+    <LandingHeroCta
       action={signInWithGoogle}
       problem={loginProblem(params.error)}
       disconnected={cameFromDisconnect(params[DISCONNECTED_PARAM])}
@@ -31,14 +34,15 @@ async function CtaFromUrl({
   );
 }
 
-// Outside the (app) group: no sidebar before sign-in. The page is a static shell; only
-// the sign-in card waits for the URL (Cache Components), showing the plain form meanwhile.
+// Outside the (app) group: no sidebar before sign-in. The landing page is a static shell;
+// only the hero's sign-in form waits for the URL (Cache Components), showing the plain
+// form meanwhile.
 export default function LoginPage({ searchParams }: PageProps<"/entrar">) {
   return (
-    <LoginView
+    <LandingView
       action={signInWithGoogle}
       cta={
-        <Suspense fallback={<LoginCta action={signInWithGoogle} problem={null} />}>
+        <Suspense fallback={<LandingHeroCta action={signInWithGoogle} problem={null} />}>
           <CtaFromUrl searchParams={searchParams} />
         </Suspense>
       }

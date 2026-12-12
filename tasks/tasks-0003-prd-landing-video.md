@@ -48,7 +48,7 @@ Each one is the simplest reasonable option, or the owner's answer from the PRD r
 | D59 | "Seu primeiro quadro fica pronto em minutos" and "Sem cadastro" while a new user must still connect an AI before any post-it appears (D2) | **Kept as written** (owner). The landing page doesn't mention the AI setup; the board's "Conecte uma IA" card handles it after sign-in. |
 | D60 | "Você escolhe a IA. Use o provedor que preferir, ou um modelo rodando na sua própria máquina." A hosted Pinbox server can't reach a model on the visitor's computer | **Removed** (owner): the item says "**Você escolhe a IA.** Use o provedor que preferir." |
 | D61 | "As datas entram sozinhas na sua agenda", "monta sua agenda" and the narration's "viram compromissos na agenda" | **Kept.** "Agenda" means Pinbox's own Agenda, a calendar of its own that never connects to Google Calendar (owner; v2 hard rule and the Calendar guard). No copy change. |
-| D62 | `pinbox.app` in the narration and the browser mock-up | A **mock** domain, not owned (owner). Nothing on the page links to it or prints it as text; it stays only inside the video and poster. |
+| D62 | `pinbox.app` in the narration and the browser mock-up | A **mock** domain, not owned (owner). Nothing on the page links to it. It appears only where the narration says it: the video, its captions and the transcript (which must repeat the narration). |
 | D63 | Google "G" on the small black header button (PRD §6 says every Google button keeps the full-color G; req. 5 and the design show none) | **No G on the header button** (owner: the current color scheme is fine). The hero and final-band buttons keep the full-color G (`GoogleGLogo`). |
 | D64 | Hero "Ver em 55 segundos" vs. overlay "Veja em 55 segundos · com som" | **"Ver"** everywhere (owner): the overlay says "Ver em 55 segundos · com som". The `aria-label` stays "Assistir ao vídeo do Pinbox, 55 segundos, com som". |
 | D65 | Transcript source (req. 13 names both the design and the `.vtt`) | The `.vtt` cues are the source, grouped into the four paragraphs the design shows, kept in `landing-video.ts`. A test checks every cue's text appears in the transcript, so the two can't drift. |
@@ -88,29 +88,48 @@ Each one is the simplest reasonable option, or the owner's answer from the PRD r
     - Tests: `src/components/auth/GoogleSignInButton.test.tsx`.
     - Relevant files: `src/components/auth/GoogleSignInButton.test.tsx`.
 
-- [ ] 3.0 `LandingView`: the static sections
-  - [ ] 3.1 Header (logo, small "Entrar com o Google"; no "Leva menos de 1 minuto") and hero (eyebrow, H1 with the lime "controle" and no orphan "inbox.", subtitle with the orange underline, two buttons, note). Notices from `LoginCta` directly above the buttons (req. 7).
-  - [ ] 3.2 "Soa familiar?" with the three cards.
-  - [ ] 3.3 "Do caos ao quadro em três passos" as an ordered list (step links come in 4.0).
-  - [ ] 3.4 Trust section with the four items (D60) and the permissions block that reuses `CAN` and `NEVER` (req. 19).
-  - [ ] 3.5 Final black band with the white "Continuar com o Google" button.
-  - [ ] 3.6 `page.tsx` renders `LandingView`; meta description; title stays "Entrar com Google · Pinbox". Remove `LoginView` once nothing uses it.
+- [x] 3.0 `LandingView`: the static sections
+  - [x] 3.1 Header (logo, small "Entrar com o Google"; no "Leva menos de 1 minuto") and hero (eyebrow, H1 with the lime "controle" and no orphan "inbox.", subtitle with the orange underline, two buttons, note). Notices from `LoginCta` directly above the buttons (req. 7).
+    - Done: header with the logo and the small black header button (no G, no tag); hero with the eyebrow bar, the H1 (lime "controle", a line break after it from `nav` up, and "sua inbox." kept on one line), the subtitle with the 4 px orange underline, the two 64 px buttons and the note. `LoginCta` takes an `aside` (the hero's "Ver em 55 segundos") and puts its notices above both buttons, on cream with a black border so they stand out on white.
+  - [x] 3.2 "Soa familiar?" with the three cards.
+    - Done: three white cards on `#F9F9F9`, quote in `content-l`, a gray divider, then "**Com o Pinbox,**…".
+  - [x] 3.3 "Do caos ao quadro em três passos" as an ordered list (step links come in 4.0).
+    - Done: an `<ol>` of three steps, each with the 48 px lime number, an H3 and its text.
+  - [x] 3.4 Trust section with the four items (D60) and the permissions block that reuses `CAN` and `NEVER` (req. 19).
+    - Done: title and line on the left; the four check items in a two-column grid (the AI item without the local model, D60); under them the permissions block (1 px `#DDDDDD` top border, 14 px): "Permissão pedida: … (`gmail.readonly`)", then "Ele pode:" and "Ele nunca:" as inline lists of `CAN` and `NEVER` (one list item each, so screen readers still read them as lists).
+  - [x] 3.5 Final black band with the white "Continuar com o Google" button.
+    - Done: black band, white H2 with the lime "segundo emprego", the text, the white `light` button and the gray note.
+  - [x] 3.6 `page.tsx` renders `LandingView`; meta description; title stays "Entrar com Google · Pinbox". Remove `LoginView` once nothing uses it.
+    - Done: `page.tsx` renders `LandingView`, and its Suspense fallback and URL-reading part render `LandingHeroCta`; meta description added, title unchanged ("Entrar com Google · Pinbox"). `LoginView.tsx` and its test removed; `CAN` and `NEVER` moved to `LandingView.tsx`. The `login` button look (only `LoginView` used it) removed too, so `hero` is the default. `/entrar` still builds as a static shell with the form streamed in.
 
-- [ ] 4.0 Video, client side
-  - [ ] 4.1 `landing-video.ts`: chapters, step times, transcript paragraphs (D65, D68).
-  - [ ] 4.2 `LandingVideoProvider` with `play(at?, { scroll? })`: waits for `loadedmetadata` when `readyState < 1`, sets `muted = false`, catches a rejected `play()` and shows the overlay again; smooth scroll, instant with reduced motion.
-  - [ ] 4.3 `LandingVideo`: frame, native `<video>` (`preload="metadata"`, `playsInline`, captions `<track>`), overlay button (play / "Assistir de novo"), `controls` only after the first play.
-  - [ ] 4.4 Sticky notes (decoration, `aria-hidden`, no rotation with reduced motion, hidden below `nav`).
-  - [ ] 4.5 Chapters `nav` with `aria-current` from `timeupdate`, re-rendering only when the chapter changes.
-  - [ ] 4.6 Transcript `<details>` with the rotating chevron.
-  - [ ] 4.7 `VideoSeekButton`: "Ver em 55 segundos" (0 s) and the three step links (18, 23.6, 32 s), scrolling the video into view.
+- [x] 4.0 Video, client side
+  - [x] 4.1 `landing-video.ts`: chapters, step times, transcript paragraphs (D65, D68).
+    - Done: `landing-video.ts` holds the file paths, `CHAPTERS`, `chapterAt()` (50 ms slack after a seek), `STEP_SEEKS`, the overlay labels and `TRANSCRIPT` as cues grouped into the design's four paragraphs. The transcript follows the captions ("142 e-mails…"), not the design's spelled-out "Cento e quarenta e dois" (D65).
+  - [x] 4.2 `LandingVideoProvider` with `play(at?, { scroll? })`: waits for `loadedmetadata` when `readyState < 1`, sets `muted = false`, catches a rejected `play()` and shows the overlay again; smooth scroll, instant with reduced motion.
+    - Done: `LandingVideoProvider` keeps `started`, `ended` and `blocked`. `play()` scrolls first if asked (smooth, `instant` with reduced motion), sets `currentTime` now or on `loadedmetadata`, unmutes, and calls `play()` inside the click so sound is allowed; a rejected or throwing `play()` sets `blocked`, which shows the overlay; the `playing` event clears it.
+  - [x] 4.3 `LandingVideo`: frame, native `<video>` (`preload="metadata"`, `playsInline`, captions `<track>`), overlay button (play / "Assistir de novo"), `controls` only after the first play.
+    - Done: 1160 px frame, 20 px radius, the design's shadow; `<video>` with `src`, `poster`, `preload="metadata"`, `playsInline`, the captions track, `controls` only once started. The overlay is a `<button>` (lime circle, gradient, black label) with "Ver em 55 segundos · com som" or, after `ended`, "Assistir de novo", which restarts at 0. Its focus ring is drawn 8 px inside, because the frame clips anything outside it. The circle is 64 px on phones and 112 px from `nav` up.
+  - [x] 4.4 Sticky notes (decoration, `aria-hidden`, no rotation with reduced motion, hidden below `nav`).
+    - Done: lime note top left and cream note on the right, `aria-hidden`, `pointer-events-none`, `motion-reduce:rotate-0`, shown only from `nav` up.
+  - [x] 4.5 Chapters `nav` with `aria-current` from `timeupdate`, re-rendering only when the chapter changes.
+    - Done: five 40 px pills with a 44 px hit area in `<nav aria-label="Capítulos do vídeo">`; a click seeks and plays without scrolling; once started, the chapter at the current time is black with `aria-current="true"`. `timeupdate` sets the chapter index, and React skips a render when it is unchanged.
+  - [x] 4.6 Transcript `<details>` with the rotating chevron.
+    - Done: native `<details>`, summary "Ler a transcrição do vídeo" with a chevron that turns 90° (no transition with reduced motion), four paragraphs on `#F9F9F9`.
+  - [x] 4.7 `VideoSeekButton`: "Ver em 55 segundos" (0 s) and the three step links (18, 23.6, 32 s), scrolling the video into view.
+    - Done: `VideoSeekButton` calls `play(at, { scroll: true })`: "Ver em 55 segundos" at 0 and "Ver no vídeo · 0:18 / 0:23 / 0:32" at 18, 23.6 and 32 s, link-style with the play icon and the 2 px orange underline.
 
-- [ ] 5.0 Responsive, reduced motion, metadata and accessibility
-  - [ ] 5.1 Below `nav`: H1 at `heading-h2`, stacked full-width hero buttons, no sticky notes, edge-to-edge video with 16 px padding, one-column cards and steps, wrapping chapters.
-  - [ ] 5.2 Focus ring (purple `#8443D8`, 3 px, 3 px offset) on every control; heading order (one H1, H2 per section, H3 for steps).
-  - [ ] 5.3 axe on the whole page; keyboard-only pass.
+- [x] 5.0 Responsive, reduced motion, metadata and accessibility
+  - [x] 5.1 Below `nav`: H1 at `heading-h2`, stacked full-width hero buttons, no sticky notes, edge-to-edge video with 16 px padding, one-column cards and steps, wrapping chapters.
+    - Done, checked at 375 px: H1 50 px, stacked full-width buttons, no notes, video 343 px wide (16 px margins), one-column cards and steps, wrapping chapters, no sideways scrolling.
+  - [x] 5.2 Focus ring (purple `#8443D8`, 3 px, 3 px offset) on every control; heading order (one H1, H2 per section, H3 for steps).
+    - Done: the page sets `--focus-ring` to purple and every `:focus-visible` to 3 px with a 3 px offset (checked in the browser: `3px solid rgb(132, 67, 216)`). One H1, an H2 per section, H3 for the steps (tested).
+  - [x] 5.3 axe on the whole page; keyboard-only pass.
+    - Done: axe on the whole page (with an error notice showing) passes; keyboard: Tab reaches the header button, both hero buttons, the play overlay, the chapters, the transcript and the step links, each with the purple ring.
 
-- [ ] 6.0 Tests and the manual check
-  - [ ] 6.1 `LandingView.test.tsx` (replacing `LoginView.test.tsx`): H1, every `CAN`/`NEVER` item, notices above the buttons, every Google button submits the form, pending label, axe.
-  - [ ] 6.2 `LandingVideo.test.tsx`: overlay before and after play, `controls` after the first play, each chapter seeks, `aria-current` follows the time, "Assistir de novo" on `ended`, "Ver em 55 segundos" seeks to 0, each step link seeks, a rejected `play()` brings the overlay back, `<track>` points at the `.vtt`, transcript holds every cue (D65).
-  - [ ] 6.3 Full checks (typecheck, lint, format, unit + ui, db, guards, build), then a manual check in the browser signed out: play with sound, chapters, captions, transcript, step links, keyboard only, phone width.
+- [x] 6.0 Tests and the manual check
+  - [x] 6.1 `LandingView.test.tsx` (replacing `LoginView.test.tsx`): H1, every `CAN`/`NEVER` item, notices above the buttons, every Google button submits the form, pending label, axe.
+    - Done: `LandingView.test.tsx` (14 cases), replacing `LoginView.test.tsx`: one H1 and the heading order; "sua inbox." kept together; `CAN` and `NEVER` item by item and `gmail.readonly`; every forbidden action covered; the D58/D60 trust wording; three Google buttons with their labels, each submitting the form; the pending label only on the clicked button; error and "disconnected" notices in the hero, above both buttons; the steps' three video links; decoration hidden; no links anywhere (D62); axe.
+  - [x] 6.2 `LandingVideo.test.tsx`: overlay before and after play, `controls` after the first play, each chapter seeks, `aria-current` follows the time, "Assistir de novo" on `ended`, "Ver em 55 segundos" seeks to 0, each step link seeks, a rejected `play()` brings the overlay back, `<track>` points at the `.vtt`, transcript holds every cue (D65).
+    - Done: `LandingVideo.test.tsx` (19 cases) with `play`, `pause`, `currentTime`, `readyState` and `scrollIntoView` stubbed: the video's attributes and track; no play and no controls before a click; a click unmutes, hides the overlay, shows controls; each chapter seeks without scrolling; `aria-current` follows `timeupdate`; "Assistir de novo" on `ended` restarts at 0; "Ver em 55 segundos" scrolls to the middle and seeks to 0; each step link; instant scroll with reduced motion; the seek waits for `loadedmetadata` while `play()` runs at once; a refused `play()` brings the overlay back, and it clears on `playing`; the transcript. Plus `landing-video.test.ts` (unit): the transcript equals the `.vtt` cues in order, chapter times against the narration, ordered times inside 55 s, `chapterAt`. Checked the tests catch regressions: adding `autoPlay`, dropping the refused-play recovery or seeking before the metadata each failed a test; the files were restored.
+  - [x] 6.3 Full checks (typecheck, lint, format, unit + ui, db, guards, build), then a manual check in the browser signed out: play with sound, chapters, captions, transcript, step links, keyboard only, phone width.
+    - Done: typecheck, lint, unit + ui (1429), db (242, guards included) and `pnpm build` pass; Prettier is clean except the untracked kickoff files and `design-changes.md`, left as they are. In the browser, signed out, at 1440 px and 375 px: every section matches the design; a step link scrolled the video to the middle and played from 0:32 with sound and controls; "O quadro" took `aria-current` while it played; at the end "Assistir de novo" showed and restarted at 0:00; `?error=AccessDenied` put the notice above "Tentar de novo" and "Ver em 55 segundos"; no console errors from these loads. Smooth scrolling only runs while the browser pane is on screen (a hidden pane skips animations). Captions: the track loads its 20 cues (checked in 1.3); turning them on is in the native controls.

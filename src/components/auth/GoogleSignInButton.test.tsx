@@ -14,7 +14,7 @@ function gFills(button: HTMLElement) {
 }
 
 describe("GoogleSignInButton variants", () => {
-  it.each<GoogleButtonVariant>(["login", "hero", "light"])(
+  it.each<GoogleButtonVariant>(["hero", "light"])(
     "%s shows Google's full-color G, hidden from screen readers",
     (variant) => {
       render(<GoogleSignInButton variant={variant}>Continuar com o Google</GoogleSignInButton>);
@@ -42,18 +42,6 @@ describe("GoogleSignInButton variants", () => {
     );
     expect(screen.getByRole("button", { name: "Hero" })).toHaveClass("h-16", "bg-black");
     expect(screen.getByRole("button", { name: "Light" })).toHaveClass("h-16", "bg-white");
-  });
-
-  it("keeps the arrow only on the sign-in card's button", () => {
-    render(
-      <>
-        <GoogleSignInButton>Login</GoogleSignInButton>
-        <GoogleSignInButton variant="hero">Hero</GoogleSignInButton>
-      </>,
-    );
-    // The login button holds the G and the arrow; the hero button only the G.
-    expect(screen.getByRole("button", { name: "Login" }).querySelectorAll("svg")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Hero" }).querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("adds a caller's class, e.g. a width", () => {
