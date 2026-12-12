@@ -6,8 +6,10 @@ import type {
   PrismaClient,
   SkipReason,
 } from "@/generated/prisma/client";
-import type { BoardNote } from "@/lib/board";
-import type { BoardCategory } from "@/lib/copy";
+import { awaitingState, waitingSince } from "@/lib/awaiting";
+import type { BoardAwaiting, BoardNote } from "@/lib/board";
+import type { BoardNoteCategory } from "@/lib/copy";
+import { gmailThreadUrl } from "@/lib/gmail-link";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import type { SyncStatusData } from "@/lib/sync-status";
 import { requireUser } from "../auth/session";
@@ -69,6 +71,8 @@ export async function loadBoardNotes(
   withResolved = false,
   /** Settings › "Aguardando resposta" (PRD 0005 req. 34). */
   showAwaiting = true,
+  /** For the Aguardando post-its: the clock for their state, the account for Gmail links. */
+  { now = new Date(), accountEmail = null }: { now?: Date; accountEmail?: string | null } = {},
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
     where: {
@@ -91,8 +95,29 @@ export async function loadBoardNotes(
       status: true,
       cardChars: true,
       timeEntries: { select: { newChars: true, cardChars: true, noTimeData: true } },
+      // PRD 0005: the newest cycle, for an Aguardando post-it.
+      followUps: {
+        orderBy: { sentAt: "desc" },
+        take: 1,
+        select: {
+          outcome: true,
+          sentAt: true,
+          lastNudgeAt: true,
+          dueAt: true,
+          bouncedAt: true,
+          autoReplyAt: true,
+          closedAt: true,
+          waitFor: true,
+          recipientName: true,
+          recipientCompany: true,
+          recipientEmail: true,
+          nudgesInThread: true,
+          nudgesOffChannel: true,
+        },
+      },
       thread: {
         select: {
+          gmailThreadId: true,
           messageCount: true,
           analysisState: true,
           // The sender: the newest message not from the user.
@@ -115,10 +140,17 @@ export async function loadBoardNotes(
     // Every thread with a note has an inbound message (D10); the first contact is a guard.
     const email = from?.fromEmail.toLowerCase() ?? contacts[0]?.email ?? "";
     const contact = contacts.find((c) => c.email === email);
+    const awaiting =
+      note.category === "AWAITING_REPLY" && note.followUps[0]
+        ? boardAwaiting(note.followUps[0], note.status === "OPEN", now, {
+            gmailUrl: gmailThreadUrl(thread.gmailThreadId, accountEmail),
+          })
+        : null;
     return {
       id: note.id,
       threadId: note.threadId,
       category: note.category as BoardNote["category"],
+      awaiting,
       resolved: note.status === "DONE",
       time: noteTime(note.timeEntries, note.cardChars),
       actionKind: note.actionKind,
@@ -126,7 +158,7 @@ export async function loadBoardNotes(
       summary: note.summary,
       task: note.task,
       dueDate: note.dueDate?.toISOString().slice(0, 10) ?? null,
-      sortAt: note.sortAt.toISOString(),
+      sortAt: (awaiting ? awaitingSortAt(awaiting) : note.sortAt).toISOString(),
       messageCount: thread.messageCount,
       sender: {
         name: from?.fromName ?? contact?.name ?? null,
@@ -136,6 +168,63 @@ export async function loadBoardNotes(
       people: contacts.flatMap((c) => (c.name ? [c.name, c.email] : [c.email])),
       failed: thread.analysisState === "FAILED",
     };
+  });
+}
+
+type CycleRow = {
+  outcome: BoardAwaiting["outcome"];
+  sentAt: Date;
+  lastNudgeAt: Date | null;
+  dueAt: Date;
+  bouncedAt: Date | null;
+  autoReplyAt: Date | null;
+  waitFor: string;
+  recipientName: string | null;
+  recipientCompany: string | null;
+  recipientEmail: string;
+  nudgesInThread: number;
+  nudgesOffChannel: number;
+};
+
+/** The post-it's cycle as the page gets it; the state only while it's open (req. 11). */
+function boardAwaiting(
+  cycle: CycleRow,
+  open: boolean,
+  now: Date,
+  { gmailUrl }: { gmailUrl: string },
+): BoardAwaiting {
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  return {
+    state: open ? awaitingState(cycle, now) : null,
+    outcome: cycle.outcome,
+    sentAt: cycle.sentAt.toISOString(),
+    lastNudgeAt: iso(cycle.lastNudgeAt),
+    dueAt: cycle.dueAt.toISOString(),
+    bouncedAt: iso(cycle.bouncedAt),
+    autoReplyAt: iso(cycle.autoReplyAt),
+    waitFor: cycle.waitFor,
+    recipient: {
+      name: cycle.recipientName,
+      email: cycle.recipientEmail,
+      company: cycle.recipientCompany,
+    },
+    nudgesInThread: cycle.nudgesInThread,
+    nudgesOffChannel: cycle.nudgesOffChannel,
+    gmailUrl,
+  };
+}
+
+/**
+ * Where the post-it sorts (req. 26): Hora de cobrar by `dueAt`, Não foi entregue by the
+ * bounce, a waiting one by the last send. Every key is in the past, so "newest first"
+ * puts the ones that just became due at the top.
+ */
+function awaitingSortAt(awaiting: BoardAwaiting): Date {
+  if (awaiting.state === "UNDELIVERED" && awaiting.bouncedAt) return new Date(awaiting.bouncedAt);
+  if (awaiting.state === "DUE") return new Date(awaiting.dueAt);
+  return waitingSince({
+    sentAt: new Date(awaiting.sentAt),
+    lastNudgeAt: awaiting.lastNudgeAt ? new Date(awaiting.lastNudgeAt) : null,
   });
 }
 
@@ -188,7 +277,7 @@ export type BoardData = {
   /** The window the board shows (`?dias=`, else the saved one) and the saved one (D37). */
   readWindow: { active: ReadWindowDays; saved: ReadWindowDays };
   /** Categories switched off in Settings › "O que vira post-it": no filter button. */
-  hiddenCategories: BoardCategory[];
+  hiddenCategories: BoardNoteCategory[];
 };
 
 /** Everything the board page shows (6.3). */
@@ -205,11 +294,16 @@ export async function loadBoard(
   const saved = await savedReadWindowDays(db, userId);
   const active = requestedDays ?? saved;
   const windowStart = readWindowStart(now, active);
-  const showAwaiting =
-    (await db.settings.findUnique({ where: { userId }, select: { showAwaitingReply: true } }))
-      ?.showAwaitingReply ?? true;
+  const [awaitingSetting, account] = await Promise.all([
+    db.settings.findUnique({ where: { userId }, select: { showAwaitingReply: true } }),
+    db.googleAccount.findUnique({ where: { userId }, select: { email: true } }),
+  ]);
+  const showAwaiting = awaitingSetting?.showAwaitingReply ?? true;
   const [notes, sync, settings, summary, skippedByReason, llm, waiting] = await Promise.all([
-    loadBoardNotes(db, userId, undefined, windowStart, true, showAwaiting),
+    loadBoardNotes(db, userId, undefined, windowStart, true, showAwaiting, {
+      now,
+      accountEmail: account?.email ?? null,
+    }),
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },
@@ -252,7 +346,10 @@ export async function loadBoard(
     llm: llm ?? { status: "NOT_CONFIGURED", lastError: null },
     waiting,
     readWindow: { active, saved },
-    hiddenCategories: switchedOffCategories(switchesFrom(settings)),
+    hiddenCategories: [
+      ...switchedOffCategories(switchesFrom(settings)),
+      ...(showAwaiting ? [] : (["AWAITING_REPLY"] as const)),
+    ],
   };
 }
 

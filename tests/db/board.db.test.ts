@@ -140,6 +140,8 @@ describe("loadBoardNotes (task 6.1)", () => {
       failed: false,
       resolved: false,
       time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
+      // Only Aguardando post-its carry a cycle (PRD 0005).
+      awaiting: null,
     });
   });
 

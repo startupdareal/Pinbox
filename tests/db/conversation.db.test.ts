@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
-import { gmailThreadUrl, loadConversation } from "@/server/queries/conversation";
+import { loadConversation } from "@/server/queries/conversation";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -144,9 +144,11 @@ describe("loadConversation (task 7.1)", () => {
         { date: "2026-12-15", label: "Pedido assinado" },
       ],
       whyFlagged: ["Uma pergunta direta para você"],
-      gmailUrl: gmailThreadUrl(thread.gmailThreadId),
     });
-    expect(data?.gmailUrl).toBe(`https://mail.google.com/mail/u/0/#all/${thread.gmailThreadId}`);
+    // D91: opens the connected account, whichever one the browser has first.
+    expect(data?.gmailUrl).toBe(
+      `https://mail.google.com/mail/?authuser=${encodeURIComponent(ME)}#all/${thread.gmailThreadId}`,
+    );
   });
 
   it("lists everyone in the headers except the user, with companies", async () => {

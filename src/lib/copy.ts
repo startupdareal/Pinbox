@@ -83,8 +83,11 @@ export const agendaCategory = (category: NoteCategory, llmCategory: NoteCategory
     : isBoardCategory(llmCategory)
       ? llmCategory
       : "GOOD_TO_KNOW";
+/** A note on the board: the four incoming kinds, or an email waiting for a reply (PRD 0005). */
+export type BoardNoteCategory = BoardCategory | "AWAITING_REPLY";
+
 /** "Resolvidos" lists the notes marked done (PRD 0002 req. 13). */
-export type BoardFilter = "ALL" | BoardCategory | "RESOLVED";
+export type BoardFilter = "ALL" | BoardNoteCategory | "RESOLVED";
 
 /** Board filter buttons, in display order (PRD req. 24). */
 export const boardFilters: { id: BoardFilter; label: string }[] = [
@@ -93,6 +96,8 @@ export const boardFilters: { id: BoardFilter; label: string }[] = [
   { id: "NEEDS_ACTION", label: "Precisa de ação" },
   { id: "DEADLINE", label: "Prazos" },
   { id: "GOOD_TO_KNOW", label: "Para saber" },
+  // PRD 0005 req. 26: after Para saber, hidden when the switch is off.
+  { id: "AWAITING_REPLY", label: "Aguardando" },
   { id: "RESOLVED", label: "Resolvidos" },
 ];
 

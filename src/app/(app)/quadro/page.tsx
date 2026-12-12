@@ -4,11 +4,19 @@ import { Suspense } from "react";
 import { BoardScreen } from "@/components/board/BoardScreen";
 import { DailySummaryCard } from "@/components/board/DailySummaryCard";
 import { SkippedStrip } from "@/components/board/SkippedStrip";
-import { filterFromParam } from "@/lib/board";
+import { filterFromParam, onBoardCount } from "@/lib/board";
 import { parseReadWindowParam } from "@/lib/read-window";
 import { getBoardData } from "@/server/queries/board";
 import { getBoardWeek } from "@/server/queries/stats";
-import { markNoteDone, rejectBoardNote, reopenBoardNote, undoNoteFeedback } from "./actions";
+import {
+  markNoteDone,
+  markNudgedOffChannel,
+  rejectBoardNote,
+  reopenBoardNote,
+  undoNoteFeedback,
+  undoNudgedOffChannel,
+  writeNudge,
+} from "./actions";
 
 export const metadata: Metadata = { title: pageTitle.board };
 
@@ -33,11 +41,16 @@ async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["sea
         reopen: reopenBoardNote,
         undo: undoNoteFeedback,
       }}
+      nudge={{
+        write: writeNudge,
+        offChannel: markNudgedOffChannel,
+        undoOffChannel: undoNudgedOffChannel,
+      }}
       skipped={<SkippedStrip byReason={skippedByReason} />}
       summary={
         <DailySummaryCard
           summary={summary}
-          onBoard={board.notes.filter((note) => !note.resolved).length}
+          onBoard={onBoardCount(board.notes)}
           skipped={skippedCount}
           summaryTime={summaryTime}
           now={new Date(board.now)}

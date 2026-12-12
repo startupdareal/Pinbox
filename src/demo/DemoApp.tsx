@@ -31,7 +31,7 @@ import { StatsScreen } from "@/components/stats/StatsScreen";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
 import { parseAgendaParams } from "@/lib/agenda";
-import { filterFromParam } from "@/lib/board";
+import { filterFromParam, onBoardCount } from "@/lib/board";
 import { pageTitle } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
 import { parseReadWindowParam } from "@/lib/read-window";
@@ -214,7 +214,7 @@ function renderScreen(
           summary={
             <DailySummaryCard
               summary={summary}
-              onBoard={board.notes.filter((note) => !note.resolved).length}
+              onBoard={onBoardCount(board.notes)}
               skipped={skippedCount}
               summaryTime={summaryTime}
               now={now}

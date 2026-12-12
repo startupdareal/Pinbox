@@ -107,6 +107,7 @@ describe("BoardScreen (PRD req. 22–27, task 6.3)", () => {
       "Precisa de ação · 1",
       "Prazos · 1",
       "Para saber · 0",
+      "Aguardando · 0",
       "Resolvidos · 0",
     ]);
     expect(filter(/^Todas/)).toHaveAttribute("aria-pressed", "true");
@@ -504,5 +505,110 @@ describe("BoardScreen: reading window (PRD 0002 req. 7; task 3.4)", () => {
     expect(window.location.pathname + window.location.search).toBe("/quadro?filtro=prazos&dias=30");
     await user.click(screen.getByRole("radio", { name: "7 dias" }));
     expect(push).toHaveBeenLastCalledWith("/quadro?filtro=prazos", { scroll: false });
+  });
+});
+
+describe("Aguardando post-its on the board (PRD 0005 req. 4, 15, 26–28)", () => {
+  const cycle = (state: "WAITING" | "DUE") => ({
+    state,
+    outcome: "OPEN" as const,
+    sentAt: "2026-12-02T13:00:00.000Z",
+    lastNudgeAt: null,
+    dueAt: state === "DUE" ? "2026-12-05T13:00:00.000Z" : "2026-12-12T13:00:00.000Z",
+    bouncedAt: null,
+    autoReplyAt: null,
+    waitFor: "a proposta revisada",
+    recipient: { name: "Tomás Ibarra", email: "tomas@example.com", company: null },
+    nudgesInThread: 0,
+    nudgesOffChannel: 0,
+    gmailUrl: "https://mail.google.com/mail/u/0/#all/abc",
+  });
+  const due = note({
+    category: "AWAITING_REPLY",
+    title: "Proposta para a Northwind",
+    sortAt: "2026-12-05T13:00:00.000Z",
+    awaiting: cycle("DUE"),
+  });
+  const waiting = note({
+    category: "AWAITING_REPLY",
+    title: "Orçamento da gráfica",
+    sortAt: "2026-12-02T13:00:00.000Z",
+    awaiting: cycle("WAITING"),
+  });
+  const feedback = () =>
+    ({
+      done: vi.fn(async () => ({ ok: true as const, eventId: "e1" })),
+      reject: vi.fn(async () => ({ ok: true as const, eventId: "e2" })),
+      reopen: vi.fn(async () => ({ ok: true as const, eventId: "e3" })),
+      undo: vi.fn(async () => ({ ok: true })),
+    }) as const;
+  const nudge = () => ({
+    write: vi.fn(async () => ({ ok: true as const, text: "Oi, Tomás!" })),
+    offChannel: vi.fn(async () => ({ ok: true as const, nudgeId: "u1", businessDays: 3 })),
+    undoOffChannel: vi.fn(async () => ({ ok: true })),
+  });
+
+  afterEach(() => refresh.mockClear());
+
+  it("shows only the due one in Todas, and both under Aguardando", async () => {
+    const { container } = show({ notes: [...notes, due, waiting], nudge: nudge() });
+    expect(filter(/^Todas/)).toHaveTextContent("Todas · 5");
+    expect(filter(/^Aguardando/)).toHaveTextContent("Aguardando · 2");
+    expect(titles()).toContain("Proposta para a Northwind");
+    expect(titles()).not.toContain("Orçamento da gráfica");
+    await userEvent.click(filter(/^Aguardando/));
+    expect(titles()).toEqual(["Proposta para a Northwind", "Orçamento da gráfica"]);
+    expect(window.location.search).toBe("?filtro=aguardando");
+    await expectNoAxeViolations(container);
+  });
+
+  it("hides the filter when the switch is off, and says when nobody owes a reply", async () => {
+    const { unmount } = show({ hiddenCategories: ["AWAITING_REPLY"] });
+    expect(screen.queryByRole("button", { name: /^Aguardando/ })).toBeNull();
+    unmount();
+    show({ initialFilter: "AWAITING_REPLY" });
+    expect(screen.getByText("Ninguém deve resposta a você. Tudo em dia!")).toBeInTheDocument();
+  });
+
+  it("closes with its own words: no hourglass, no time saved", async () => {
+    const actions = feedback();
+    show({ notes: [due], feedback: actions });
+    const check = within(
+      screen.getByRole("article", { name: "Proposta para a Northwind" }),
+    ).getByRole("button", { name: "Não preciso mais da resposta" });
+    await userEvent.click(check);
+    expect(actions.done).toHaveBeenCalledWith(due.id);
+    expect(await screen.findByText("Encerrado. Movido para Resolvidos.")).toBeInTheDocument();
+    expect(screen.queryByText(/economizou/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Desfazer" })).toBeInTheDocument();
+  });
+
+  it("names the first reject reason Eu não esperava resposta, saved as WRONG_CATEGORY", async () => {
+    const actions = feedback();
+    show({ notes: [due], feedback: actions });
+    await userEvent.click(screen.getByRole("button", { name: "Onde erramos?" }));
+    const dialog = screen.getByRole("dialog", { name: "Onde erramos?" });
+    const first = within(dialog).getAllByRole("checkbox")[0];
+    expect(first.closest("label")).toHaveTextContent("Eu não esperava resposta");
+    await userEvent.click(first);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Enviar" }));
+    expect(actions.reject).toHaveBeenCalledWith(due.id, ["WRONG_CATEGORY"]);
+  });
+
+  it("Já cobrei por outro canal restarts the wait, with Desfazer", async () => {
+    const actions = nudge();
+    show({ notes: [due], nudge: actions });
+    await userEvent.click(screen.getByRole("button", { name: /^Cobrar resposta/ }));
+    const dialog = screen.getByRole("dialog", { name: "Cobrar resposta" });
+    expect(await within(dialog).findByText("Oi, Tomás!")).toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Já cobrei por outro canal" }),
+    );
+    expect(actions.offChannel).toHaveBeenCalledWith(due.id);
+    expect(
+      await screen.findByText("Prazo reiniciado. A gente avisa de novo em 3 dias úteis."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(actions.undoOffChannel).toHaveBeenCalledWith("u1");
   });
 });

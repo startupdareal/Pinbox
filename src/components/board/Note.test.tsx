@@ -159,3 +159,100 @@ describe("senderLine", () => {
     expect(senderLine({ name: "  ", email: "m@x.com", company: null })).toBe("m@x.com");
   });
 });
+
+describe("the Aguardando post-it (PRD 0005 req. 11, 25)", () => {
+  const cycle = (overrides: Partial<NonNullable<BoardNote["awaiting"]>> = {}) => ({
+    state: "WAITING" as const,
+    outcome: "OPEN" as const,
+    sentAt: "2026-12-08T13:00:00.000Z",
+    lastNudgeAt: null,
+    dueAt: "2026-12-11T13:00:00.000Z",
+    bouncedAt: null,
+    autoReplyAt: null,
+    waitFor: "a proposta revisada",
+    recipient: { name: "Tomás Ibarra", email: "tomas@northwind.example", company: "Northwind" },
+    nudgesInThread: 0,
+    nudgesOffChannel: 0,
+    gmailUrl: "https://mail.google.com/mail/?authuser=voce%40exemplo.com.br#all/abc",
+    ...overrides,
+  });
+  const awaiting = (overrides: Partial<NonNullable<BoardNote["awaiting"]>> = {}) =>
+    note({
+      category: "AWAITING_REPLY",
+      title: "Proposta revisada para a Northwind",
+      messageCount: 1,
+      awaiting: cycle(overrides),
+    });
+  const article = () => screen.getByRole("article", { name: "Proposta revisada para a Northwind" });
+
+  it("is white with a dashed border and says what the user waits for", () => {
+    render(<Note note={awaiting()} now={NOW} timeZone={TZ} tilt={false} onNudge={() => {}} />);
+    const card = within(article());
+    expect(article()).toHaveClass("bg-white", "border-dashed", "border-2");
+    expect(article()).toHaveAttribute("data-state", "WAITING");
+    expect(card.getByText("Aguardando")).toBeInTheDocument();
+    expect(card.getByText("Enviado em 08/12")).toBeInTheDocument();
+    expect(card.getByText("Aguardando: a proposta revisada")).toBeInTheDocument();
+    expect(card.getByText("Para Tomás Ibarra · Northwind")).toBeInTheDocument();
+    expect(card.getByText("1 e-mail")).toBeInTheDocument();
+    expect(card.getByText("TI")).toHaveAttribute("aria-hidden", "true");
+    const nudge = card.getByRole("button", {
+      name: "Cobrar resposta: Proposta revisada para a Northwind",
+    });
+    expect(nudge).toHaveTextContent("Cobrar");
+    expect(nudge).toHaveAttribute("aria-haspopup", "dialog");
+    expect(nudge).toHaveClass("bg-gray-400", "h-11");
+  });
+
+  it("turns orange with a black Cobrar once it's time, and counts the follow-ups", () => {
+    render(
+      <Note
+        note={awaiting({
+          state: "DUE",
+          sentAt: "2026-12-01T13:00:00.000Z",
+          lastNudgeAt: "2026-12-04T13:00:00.000Z",
+          nudgesInThread: 1,
+          nudgesOffChannel: 1,
+          autoReplyAt: "2026-12-01T14:00:00.000Z",
+        })}
+        now={NOW}
+        timeZone={TZ}
+        tilt={false}
+        onNudge={() => {}}
+      />,
+    );
+    const card = within(article());
+    expect(card.getByText("Sem resposta há 6 dias")).toBeInTheDocument();
+    expect(card.getByText("Cobrado em 04/12")).toBeInTheDocument();
+    expect(card.getByText("Resposta automática em 01/12")).toBeInTheDocument();
+    expect(card.getByText("1 e-mail · cobrado 2 vezes (fora do e-mail)")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: /^Cobrar resposta/ })).toHaveClass("bg-black");
+  });
+
+  it("has no Cobrar when bounced or resolved", () => {
+    const { unmount } = render(
+      <Note
+        note={awaiting({ state: "UNDELIVERED", outcome: "BOUNCED" })}
+        now={NOW}
+        timeZone={TZ}
+        tilt={false}
+        onNudge={() => {}}
+      />,
+    );
+    expect(within(article()).getByText("Não foi entregue")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cobrar/ })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <Note
+        note={{ ...awaiting({ state: null, outcome: "NO_ANSWER" }), resolved: true }}
+        now={NOW}
+        timeZone={TZ}
+        tilt={false}
+        onNudge={() => {}}
+      />,
+    );
+    expect(within(article()).getByText("Sem resposta")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cobrar/ })).not.toBeInTheDocument();
+  });
+});

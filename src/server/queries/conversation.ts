@@ -1,3 +1,4 @@
+import { gmailThreadUrl } from "@/lib/gmail-link";
 import "server-only";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -75,10 +76,6 @@ const timelineSchema = z.object({
   gist: z.string().min(1),
 });
 const companySchema = z.object({ email: z.string(), company: z.string().min(1) });
-
-export function gmailThreadUrl(gmailThreadId: string): string {
-  return `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(gmailThreadId)}`;
-}
 
 const normalize = (value: string) => value.trim().toLowerCase();
 
@@ -192,7 +189,8 @@ export async function loadConversation(
       .map((t) => ({ ...t, fromUser: isUser(t.from) }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     whyFlagged: items(output.why_flagged, z.string().min(1)),
-    gmailUrl: gmailThreadUrl(thread.gmailThreadId),
+    // D91: the connected account's link, the same builder as the board's "Cobrar".
+    gmailUrl: gmailThreadUrl(thread.gmailThreadId, account?.email),
   };
 }
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { LlmConnectionStatus, LlmErrorKind, RejectReason } from "@/generated/prisma/enums";
+import { awaitingCopy, nudgeDialogCopy, nudgedOffChannel } from "@/lib/awaiting-copy";
 import { boardUrl, boardView, type BoardNote } from "@/lib/board";
 import type { ReadWindowDays } from "@/lib/read-window";
 import { boardState } from "@/lib/board-state";
@@ -11,8 +12,8 @@ import {
   boardFilters,
   filterLabel,
   showingNotes,
-  type BoardCategory,
   type BoardFilter,
+  type BoardNoteCategory,
   pageTitle,
 } from "@/lib/copy";
 import { cx } from "@/lib/cx";
@@ -25,6 +26,7 @@ import { useToast } from "../ui/Toast";
 import { Tooltip } from "../ui/Tooltip";
 import { BoardNotice, EmptyBoard } from "./BoardNotice";
 import { Note, noteButtonTone } from "./Note";
+import { NudgeDialog, type NudgeTarget } from "./NudgeDialog";
 import { ReadWindowSwitch } from "./ReadWindowSwitch";
 import { RejectDialog } from "./RejectDialog";
 
@@ -53,6 +55,15 @@ export type NoteFeedbackActions = {
   undo: (eventId: string) => Promise<{ ok: boolean }>;
 };
 
+/** "Cobrar" on an Aguardando post-it (PRD 0005 req. 27), passed in by the page. */
+export type NudgeActions = {
+  write: (noteId: string) => Promise<{ ok: true; text: string } | { ok: false }>;
+  offChannel: (
+    noteId: string,
+  ) => Promise<{ ok: true; nudgeId: string; businessDays: number } | { ok: false }>;
+  undoOffChannel: (nudgeId: string) => Promise<{ ok: boolean }>;
+};
+
 /** Where a note is after a click, before the server's answer: "GONE" is rejected. */
 type LocalStatus = "OPEN" | "DONE" | "GONE";
 
@@ -73,9 +84,11 @@ export type BoardScreenProps = {
   /** The window shown (`?dias=` or the saved one) and the saved one (PRD 0002 req. 7). */
   readWindow?: { active: ReadWindowDays; saved: ReadWindowDays };
   /** Types switched off in Settings › "O que vira post-it": their filter is hidden. */
-  hiddenCategories?: readonly BoardCategory[];
+  hiddenCategories?: readonly BoardNoteCategory[];
   /** The card buttons (check, thumbs-down, "Reabrir"). Without them, notes have none. */
   feedback?: NoteFeedbackActions;
+  /** "Cobrar" on Aguardando post-its. Without it, they have no such button. */
+  nudge?: NudgeActions;
   /** Slots for 6.4–6.7: the daily summary card and the skipped strip. */
   summary?: React.ReactNode;
   skipped?: React.ReactNode;
@@ -100,6 +113,7 @@ export function BoardScreen({
   readWindow,
   hiddenCategories = [],
   feedback,
+  nudge,
   summary,
   skipped,
 }: BoardScreenProps) {
@@ -112,6 +126,7 @@ export function BoardScreen({
   // (optimistic, as in 6.6), so every count updates at once.
   const [local, setLocal] = useState<ReadonlyMap<string, LocalStatus>>(() => new Map());
   const [rejecting, setRejecting] = useState<BoardNote | null>(null);
+  const [nudging, setNudging] = useState<NudgeTarget | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusIndex = useRef<number | null>(null);
@@ -171,12 +186,50 @@ export function BoardScreen({
     if (!feedback) return;
     const eventId = await run(note, "DONE", () => feedback.done(note.id));
     if (!eventId) return;
+    const undoAction = {
+      label: actionCopy.undo,
+      onClick: () => void undo(note.id, eventId, "DONE"),
+    };
+    // PRD 0005 req. 28: one line, no hourglass and no time saved.
+    if (note.category === "AWAITING_REPLY") {
+      toast.show({ message: awaitingCopy.closed, action: undoAction });
+      return;
+    }
     const snackbar = resolvedSnackbar(note.time);
     toast.show({
       message: snackbar.title,
       detail: snackbar.detail ?? undefined,
       icon: "hourglass",
-      action: { label: actionCopy.undo, onClick: () => void undo(note.id, eventId, "DONE") },
+      action: undoAction,
+    });
+  }
+
+  /** "Já cobrei por outro canal" (PRD 0005 req. 15, 27). */
+  async function nudgedElsewhere(noteId: string) {
+    if (!nudge) return;
+    let result: Awaited<ReturnType<NudgeActions["offChannel"]>>;
+    try {
+      result = await nudge.offChannel(noteId);
+    } catch {
+      result = { ok: false };
+    }
+    if (!result.ok) {
+      toast.show({ message: boardCopy.saveFailed });
+      return;
+    }
+    const { nudgeId } = result;
+    router.refresh(); // the post-it's date line, tag and count
+    toast.show({
+      message: nudgedOffChannel(result.businessDays),
+      action: {
+        label: actionCopy.undo,
+        onClick: () => {
+          nudge.undoOffChannel(nudgeId).then(
+            ({ ok }) => (ok ? router.refresh() : toast.show({ message: boardCopy.undoFailed })),
+            () => toast.show({ message: boardCopy.undoFailed }),
+          );
+        },
+      },
     });
   }
 
@@ -318,6 +371,16 @@ export function BoardScreen({
                     now={at}
                     timeZone={timeZone}
                     tilt={tilt}
+                    onNudge={
+                      nudge && note.awaiting
+                        ? () =>
+                            setNudging({
+                              id: note.id,
+                              title: note.title,
+                              gmailUrl: note.awaiting!.gmailUrl,
+                            })
+                        : undefined
+                    }
                     actions={
                       feedback && (
                         <NoteButtons
@@ -336,7 +399,11 @@ export function BoardScreen({
             <p className="text-body-m">{boardCopy.noMatch(query)}</p>
           ) : (
             <p className="text-body-m">
-              {filter === "RESOLVED" ? boardCopy.noneResolved : boardCopy.noneInFilter}
+              {filter === "RESOLVED"
+                ? boardCopy.noneResolved
+                : filter === "AWAITING_REPLY"
+                  ? awaitingCopy.emptyFilter
+                  : boardCopy.noneInFilter}
             </p>
           )}
         </>
@@ -345,11 +412,26 @@ export function BoardScreen({
       {feedback && (
         <RejectDialog
           note={rejecting}
+          labels={
+            rejecting?.category === "AWAITING_REPLY"
+              ? { WRONG_CATEGORY: awaitingCopy.rejectReason }
+              : undefined
+          }
           onClose={() => setRejecting(null)}
           onSend={(noteId, reasons) => {
             const note = notes.find((n) => n.id === noteId);
             if (note) void reject(note, reasons);
           }}
+        />
+      )}
+
+      {nudge && (
+        <NudgeDialog
+          note={nudging}
+          onClose={() => setNudging(null)}
+          write={nudge.write}
+          onCopied={() => toast.show({ message: nudgeDialogCopy.copied })}
+          onOffChannel={(noteId) => void nudgedElsewhere(noteId)}
         />
       )}
 
@@ -368,7 +450,13 @@ function applyLocal(
     const status = local.get(note.id);
     if (!status) return [note];
     if (status === "GONE") return [];
-    return [{ ...note, resolved: status === "DONE" }];
+    const resolved = status === "DONE";
+    // An Aguardando post-it closed here shows "Encerrado por você" at once.
+    const awaiting =
+      note.awaiting && resolved
+        ? { ...note.awaiting, state: null, outcome: "CLOSED_BY_USER" as const }
+        : note.awaiting;
+    return [{ ...note, resolved, awaiting }];
   });
 }
 
@@ -388,6 +476,7 @@ function NoteButtons({
   onReopen: () => void;
 }) {
   const tone = noteButtonTone(note.category);
+  const awaiting = note.category === "AWAITING_REPLY";
   if (note.resolved) {
     return (
       <button
@@ -405,11 +494,11 @@ function NoteButtons({
   }
   return (
     <>
-      <Tooltip label={actionCopy.resolveTooltip}>
+      <Tooltip label={awaiting ? awaitingCopy.resolve : actionCopy.resolveTooltip}>
         <button
           type="button"
           data-note-action
-          aria-label={actionCopy.resolve}
+          aria-label={awaiting ? awaitingCopy.resolve : actionCopy.resolve}
           onClick={onResolve}
           className={cx(cardButton, tone)}
         >

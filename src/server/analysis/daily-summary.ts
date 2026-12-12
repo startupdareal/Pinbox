@@ -15,6 +15,11 @@ import { AI_LANGUAGE_NAMES, todayLine } from "./classify-prompt";
 // The LLM gets the notes Pinbox already wrote (category, title, summary, due date), never
 // email bodies: no Gmail call. When nothing new reached the board, a fixed sentence is
 // saved without calling the LLM (D15), and so it is when only skipped mail arrived.
+//
+// v2 (PRD 0005 req. 29): the paragraph ends with one sentence when emails the user sent
+// are past their follow-up date. The LLM gets that count only, never names or text; the
+// fixed sentences add it themselves. "Aguardando" post-its aren't note lines, and
+// "No seu quadro" counts what "Todas" shows (req. 26): waiting ones aren't on it.
 
 export const SUMMARY_MAX = 400;
 /** Lines sent to the LLM; the rest are counted. */
@@ -34,7 +39,7 @@ export const dailySummarySchema = z
   .strict();
 
 export type DailySummaryDeps = {
-  db: Pick<PrismaClient, "dailySummary" | "note" | "settings" | "googleAccount">;
+  db: Pick<PrismaClient, "dailySummary" | "note" | "settings" | "googleAccount" | "followUp">;
   generate: typeof generateForUser;
   now: () => Date;
   log: Logger;
@@ -63,6 +68,8 @@ export const fixedText: Record<
     nothing: string;
     onlySkipped: (skipped: number) => string;
     counts: (onBoard: number, skipped: number) => string;
+    /** Appended to a fixed sentence when post-its are past their follow-up date. */
+    due: (due: number) => string;
   }
 > = {
   PT_BR: {
@@ -71,6 +78,10 @@ export const fixedText: Record<
       `Desde o último resumo, só chegaram e-mails que não pedem sua atenção (${plural(s, "ignorado", "ignorados")}).`,
     counts: (b, s) =>
       `Desde o último resumo, ${plural(b, "conversa chegou ao seu quadro", "conversas chegaram ao seu quadro")} e ${plural(s, "e-mail foi ignorado", "e-mails foram ignorados")}.`,
+    due: (n) =>
+      n === 1
+        ? "E uma pessoa ainda não respondeu você."
+        : `E ${n} pessoas ainda não responderam você.`,
   },
   EN: {
     nothing: "Nothing new arrived since the last summary.",
@@ -78,6 +89,10 @@ export const fixedText: Record<
       `Since the last summary, only mail that doesn't need you arrived (${plural(s, "skipped email", "skipped emails")}).`,
     counts: (b, s) =>
       `Since the last summary, ${plural(b, "conversation reached your board", "conversations reached your board")} and ${plural(s, "email was skipped", "emails were skipped")}.`,
+    due: (n) =>
+      n === 1
+        ? "And one person still hasn't replied to you."
+        : `And ${n} people still haven't replied to you.`,
   },
   ES: {
     nothing: "No llegó nada nuevo desde el último resumen.",
@@ -85,6 +100,10 @@ export const fixedText: Record<
       `Desde el último resumen, solo llegaron correos que no requieren tu atención (${plural(s, "ignorado", "ignorados")}).`,
     counts: (b, s) =>
       `Desde el último resumen, ${plural(b, "conversación llegó a tu tablero", "conversaciones llegaron a tu tablero")} y ${plural(s, "correo fue ignorado", "correos fueron ignorados")}.`,
+    due: (n) =>
+      n === 1
+        ? "Y una persona todavía no te respondió."
+        : `Y ${n} personas todavía no te respondieron.`,
   },
 };
 
@@ -150,7 +169,7 @@ export async function runDailySummary(
     }),
     deps.db.settings.findUnique({
       where: { userId },
-      select: { timeZone: true, aiLanguage: true },
+      select: { timeZone: true, aiLanguage: true, showAwaitingReply: true },
     }),
   ]);
   if (!account) return { status: "skipped", reason: "no_account" };
@@ -174,7 +193,8 @@ export async function runDailySummary(
   });
   const periodStart = previous?.periodEnd ?? account.firstSyncCompletedAt;
 
-  const [arrived, onBoard, skipped] = await Promise.all([
+  const showAwaiting = settings?.showAwaitingReply ?? true;
+  const [arrived, incomingOnBoard, skipped, due] = await Promise.all([
     deps.db.note.findMany({
       where: { userId, thread: { lastInboundAt: { gte: periodStart, lt: now } } },
       orderBy: { sortAt: "desc" },
@@ -187,10 +207,27 @@ export async function runDailySummary(
         dueDate: true,
       },
     }),
-    deps.db.note.count({ where: { userId, status: "OPEN", category: { not: "SKIPPED" } } }),
+    deps.db.note.count({
+      where: { userId, status: "OPEN", category: { notIn: ["SKIPPED", "AWAITING_REPLY"] } },
+    }),
     deps.db.note.count({ where: { userId, status: "OPEN", category: "SKIPPED" } }),
+    // Hora de cobrar (PRD 0005 req. 11): open cycles past `dueAt`; bounced ones aren't.
+    showAwaiting
+      ? deps.db.followUp.count({
+          where: {
+            userId,
+            outcome: "OPEN",
+            closedAt: null,
+            dueAt: { lte: now },
+            note: { status: "OPEN", category: "AWAITING_REPLY" },
+          },
+        })
+      : 0,
   ]);
-  const boardNotes = arrived.filter((n) => n.category !== "SKIPPED" && n.status === "OPEN");
+  const onBoard = incomingOnBoard + due;
+  const boardNotes = arrived.filter(
+    (n) => n.category !== "SKIPPED" && n.category !== "AWAITING_REPLY" && n.status === "OPEN",
+  );
   const skippedReasons = arrived.filter((n) => n.category === "SKIPPED").map((n) => n.skipReason);
   const fixed = fixedText[language];
 
@@ -198,6 +235,7 @@ export async function runDailySummary(
   let promptVersion: string | null = null;
   if (boardNotes.length === 0) {
     text = skippedReasons.length ? fixed.onlySkipped(skippedReasons.length) : fixed.nothing;
+    if (due > 0) text = `${text} ${fixed.due(due)}`;
   } else {
     const template = loadPrompt("daily-summary");
     const prompt = renderPrompt(template, {
@@ -207,6 +245,7 @@ export async function runDailySummary(
       notes: noteLines(boardNotes),
       skipped: skippedLine(skippedReasons),
       on_board: String(onBoard),
+      due: String(due),
     });
     try {
       const result = await deps.generate(userId, {
@@ -230,6 +269,7 @@ export async function runDailySummary(
       if (!(error instanceof LlmError && error.kind === "INVALID_OUTPUT")) throw error;
       log.warn("daily summary: invalid answers, saving the counts instead");
       text = fixed.counts(boardNotes.length, skippedReasons.length);
+      if (due > 0) text = `${text} ${fixed.due(due)}`;
     }
   }
 
