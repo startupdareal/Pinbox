@@ -1,6 +1,8 @@
 import "server-only";
 import type { PrismaClient, SkipReason } from "@/generated/prisma/client";
 import { requireUser } from "../auth/session";
+import { readWindowStart } from "@/lib/read-window";
+import { savedReadWindowDays } from "../analysis/window";
 import { getDb } from "../db";
 import { loadSyncStatus } from "./sync-status";
 
@@ -20,9 +22,16 @@ export type SkippedItem = {
 export async function loadSkipped(
   db: Pick<PrismaClient, "note">,
   userId: string,
+  /** Only threads whose last message is at or after this: the saved reading window (D7). */
+  windowStart?: Date,
 ): Promise<SkippedItem[]> {
   const notes = await db.note.findMany({
-    where: { userId, status: "OPEN", category: "SKIPPED" },
+    where: {
+      userId,
+      status: "OPEN",
+      category: "SKIPPED",
+      ...(windowStart ? { thread: { lastMessageAt: { gte: windowStart } } } : {}),
+    },
     orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
@@ -61,6 +70,11 @@ export type SkippedData = { items: SkippedItem[]; timeZone: string; now: string 
 export async function getSkippedData(): Promise<SkippedData> {
   const user = await requireUser();
   const db = getDb();
-  const [items, sync] = await Promise.all([loadSkipped(db, user.id), loadSyncStatus(db, user.id)]);
-  return { items, timeZone: sync.timeZone, now: new Date().toISOString() };
+  const now = new Date();
+  const windowStart = readWindowStart(now, await savedReadWindowDays(db, user.id));
+  const [items, sync] = await Promise.all([
+    loadSkipped(db, user.id, windowStart),
+    loadSyncStatus(db, user.id),
+  ]);
+  return { items, timeZone: sync.timeZone, now: now.toISOString() };
 }

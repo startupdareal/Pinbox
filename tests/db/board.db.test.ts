@@ -138,6 +138,8 @@ describe("loadBoardNotes (task 6.1)", () => {
         "carla@example.org",
       ]),
       failed: false,
+      resolved: false,
+      time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     });
   });
 
@@ -176,6 +178,41 @@ describe("loadBoard (task 6.3)", () => {
     expect(data.notes.map((n) => n.id)).toEqual([created.id]);
     expect(data).toMatchObject({ timeZone: "Europe/Lisbon", tilt: false, now: NOW.toISOString() });
     expect(data.sync).toMatchObject({ account: "NONE", timeZone: "Europe/Lisbon" });
+  });
+
+  it("shows only threads inside the reading window: saved, or ?dias= (PRD 0002 req. 7–8)", async () => {
+    const recent = await boardNote({ at: "2026-12-09T10:00:00Z" }); // 1 day ago
+    const lastWeek = await boardNote({ at: "2026-12-05T10:00:00Z" }); // 5 days
+    const older = await boardNote({ at: "2026-11-25T10:00:00Z" }); // 15 days
+    await boardNote({ category: "SKIPPED", at: "2026-12-09T09:00:00Z" });
+    await boardNote({ category: "SKIPPED", at: "2026-11-20T09:00:00Z" });
+    const ids = (data: Awaited<ReturnType<typeof loadBoard>>) => data.notes.map((n) => n.id);
+    const skipped = (data: Awaited<ReturnType<typeof loadBoard>>) =>
+      Object.values(data.skippedByReason).reduce((sum, n) => sum + n, 0);
+
+    // Saved default: 7 days.
+    const byDefault = await loadBoard(db, userId, NOW);
+    expect(ids(byDefault)).toEqual([recent.id, lastWeek.id]);
+    expect(skipped(byDefault)).toBe(1);
+    expect(byDefault.readWindow).toEqual({ active: 7, saved: 7 });
+
+    // ?dias=30 for this page only: the saved value stays 7.
+    const wide = await loadBoard(db, userId, NOW, 30);
+    expect(ids(wide)).toEqual([recent.id, lastWeek.id, older.id]);
+    expect(skipped(wide)).toBe(2);
+    expect(wide.readWindow).toEqual({ active: 30, saved: 7 });
+
+    await db.settings.create({ data: { userId, readWindowDays: 3 } });
+    const saved3 = await loadBoard(db, userId, NOW);
+    expect(ids(saved3)).toEqual([recent.id]);
+    expect(saved3.readWindow).toEqual({ active: 3, saved: 3 });
+  });
+
+  it("counts waiting threads in the saved window, whatever ?dias= shows", async () => {
+    await db.settings.create({ data: { userId, readWindowDays: 3 } });
+    await boardNote({ state: "PENDING", at: "2026-12-09T10:00:00Z" });
+    await boardNote({ state: "PENDING", at: "2026-12-01T10:00:00Z" });
+    expect((await loadBoard(db, userId, NOW, 30)).waiting).toBe(1);
   });
 
   it("defaults to São Paulo and tilted notes without settings", async () => {
@@ -262,6 +299,43 @@ describe("loadBoard (task 6.3)", () => {
   });
 });
 
+describe("loadBoardNotes: Resolvidos (PRD 0002 req. 13)", () => {
+  it("adds resolved notes for the main board only, with their lengths", async () => {
+    const open = await boardNote({ at: "2026-12-09T10:00:00Z" });
+    const done = await boardNote({ status: "DONE", at: "2026-12-08T10:00:00Z" });
+    await db.note.update({ where: { id: done.id }, data: { cardChars: 180 } });
+    // Its ledger (PRD 0004 req. 13): two analyses, each with its own card, and a flagged one.
+    await db.timeSavedEntry.createMany({
+      data: [
+        { userId, noteId: done.id, day: new Date("2026-12-07"), newChars: 6000, cardChars: 150 },
+        { userId, noteId: done.id, day: new Date("2026-12-08"), newChars: 1200, cardChars: 180 },
+        {
+          userId,
+          noteId: done.id,
+          day: new Date("2026-12-08"),
+          newChars: 0,
+          cardChars: 40,
+          noTimeData: true,
+        },
+      ],
+    });
+    await boardNote({ status: "REJECTED" });
+    await boardNote({ status: "EXPIRED" });
+
+    expect((await loadBoardNotes(db, userId)).map((n) => n.id)).toEqual([open.id]);
+    const withResolved = await loadBoardNotes(db, userId, undefined, undefined, true);
+    expect(withResolved.map((n) => [n.id, n.resolved])).toEqual([
+      [open.id, false],
+      [done.id, true],
+    ]);
+    expect(withResolved[1].time).toEqual({
+      conversationChars: 7200,
+      savedChars: 5850 + 1020,
+      cardChars: 180,
+    });
+  });
+});
+
 describe("loadBoardNotes for a custom board (task 9.3)", () => {
   it("returns only the board's pinned notes that are open and not skipped", async () => {
     const board = await db.customBoard.create({
@@ -287,5 +361,8 @@ describe("loadBoardNotes for a custom board (task 9.3)", () => {
     expect(notes.map((n) => n.id)).toEqual([newer.id, older.id]);
     // The main board still has every open note, pinned or not (PRD req. 47).
     expect(await loadBoardNotes(db, userId)).toHaveLength(4);
+    // The page shows only pins inside the saved reading window (PRD 0002 req. 8).
+    const fromDec9 = await loadBoardNotes(db, userId, board.id, new Date("2026-12-09T00:00:00Z"));
+    expect(fromDec9.map((n) => n.id)).toEqual([newer.id]);
   });
 });

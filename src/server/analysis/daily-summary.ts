@@ -212,6 +212,7 @@ export async function runDailySummary(
       const result = await deps.generate(userId, {
         schema: dailySummarySchema,
         schemaName: "daily_summary",
+        purpose: "DAILY_SUMMARY",
         system: prompt.system,
         prompt: prompt.prompt,
         maxOutputTokens: MAX_OUTPUT_TOKENS,

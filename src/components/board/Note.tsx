@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import type { NoteCategory } from "@/generated/prisma/enums";
 import type { BoardNote } from "@/lib/board";
-import { actions, noteCopy, noteTag, threadSize } from "@/lib/copy";
+import { noteCopy, noteTag, threadSize } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatRelative, initials } from "@/lib/format";
 import { routes } from "@/lib/routes";
@@ -10,7 +10,11 @@ import { Tag, type TagTone } from "@/components/ui/Tag";
 
 // A sticky note on the board (PRD req. 25; task 6.2), as on the design's Board screen:
 // category color and tag, relative time, title, summary, the "A fazer:" line for Needs
-// action, the sender with initials and company, the thread size and "Ler resumo".
+// action, the sender with initials and company, and the thread size.
+//
+// v2 (PRD 0002 req. 10–11): the title is a link whose clickable area covers the whole
+// card (a stretched link), so "Ler resumo" is gone; the footer holds the card's buttons
+// (check and thumbs-down, or "Reabrir"), which sit above that area.
 
 type Style = { note: string; tag: TagTone; avatar: string };
 
@@ -20,6 +24,14 @@ const styles: Record<BoardNote["category"], Style> = {
   DEADLINE: { note: "bg-note-deadline", tag: "orange", avatar: "bg-white" },
   GOOD_TO_KNOW: { note: "bg-note-fyi", tag: "white", avatar: "bg-white" },
 };
+
+/**
+ * The card buttons' background (req. 11): white on lime, cream and gray notes, #F3F3F3
+ * on white (Needs action) ones. The same as the avatar's.
+ */
+export function noteButtonTone(category: BoardNote["category"]): string {
+  return styles[category].avatar;
+}
 
 /** The category tag's tone, shared with the conversation page (7.2). */
 export const categoryTagTone: Record<NoteCategory, TagTone> = {
@@ -59,18 +71,18 @@ export type NoteProps = {
   /** For the relative time. Passed in so server and browser agree. */
   now: Date;
   timeZone: string;
-  /** Settings → Aparência → "Inclinar post-its" (D14). */
+  /** Settings → Aparência → "Inclinar post-its" (D14). Resolved notes never tilt. */
   tilt: boolean;
-  /** The "⋯" menu (6.6), in the top-right corner. */
-  menu?: ReactNode;
+  /** The footer's buttons, after the sender (req. 11, 13). */
+  actions?: ReactNode;
 };
 
-export function Note({ note, now, timeZone, tilt, menu }: NoteProps) {
+export function Note({ note, now, timeZone, tilt, actions }: NoteProps) {
   const style = styles[note.category];
   const titleId = `note-${note.id}-title`;
   const dueDate = note.dueDate ? new Date(`${note.dueDate}T00:00:00Z`) : null;
   const lastMessage = new Date(note.sortAt);
-  const angle = tilt ? noteTilt(note.threadId) : 0;
+  const angle = tilt && !note.resolved ? noteTilt(note.threadId) : 0;
 
   return (
     <article
@@ -78,8 +90,12 @@ export function Note({ note, now, timeZone, tilt, menu }: NoteProps) {
       data-category={note.category}
       style={{ "--note-tilt": `${angle}deg` } as CSSProperties}
       className={cx(
-        "flex min-h-[300px] flex-col gap-4 rounded-m p-6 shadow-card",
+        "relative flex min-h-[300px] flex-col gap-4 rounded-m p-6",
         "rotate-(--note-tilt) motion-reduce:rotate-0",
+        // The stretched link: hover lifts the card, keyboard focus outlines it (req. 10).
+        "shadow-card transition-shadow duration-200 hover:shadow-note-hover",
+        "has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-black",
+        note.resolved && "opacity-85",
         style.note,
       )}
     >
@@ -91,12 +107,16 @@ export function Note({ note, now, timeZone, tilt, menu }: NoteProps) {
           <time dateTime={note.sortAt} className="text-body-s whitespace-nowrap">
             {formatRelative(lastMessage, now, timeZone)}
           </time>
-          {menu}
         </div>
       </div>
 
       <h3 id={titleId} className="font-display text-content-m">
-        {note.title}
+        <Link
+          href={routes.conversation(note.threadId)}
+          className="no-underline outline-none after:absolute after:inset-0 after:rounded-m after:content-['']"
+        >
+          {note.title}
+        </Link>
       </h3>
       <p className="grow text-body-s">{note.failed ? noteCopy.summaryFailed : note.summary}</p>
 
@@ -123,14 +143,10 @@ export function Note({ note, now, timeZone, tilt, menu }: NoteProps) {
           <span className="truncate text-body-s font-semibold">{senderLine(note.sender)}</span>
           <span className="text-body-xss">{threadSize(note.messageCount)}</span>
         </div>
-        <Link
-          href={routes.conversation(note.threadId)}
-          // Nine "Ler resumo" links read alike in a list of links: name each by its note.
-          aria-label={`${actions.readSummary}: ${note.title}`}
-          className="inline-flex min-h-11 items-center text-body-s font-bold whitespace-nowrap"
-        >
-          {actions.readSummary}
-        </Link>
+        {/* Above the stretched link, so they stay clickable. */}
+        {actions && (
+          <div className="relative z-10 flex flex-none items-center gap-2">{actions}</div>
+        )}
       </div>
     </article>
   );

@@ -19,7 +19,8 @@ import path from "node:path";
 
 /** The version of each prompt in use. Bump after adding the new file. */
 export const PROMPT_VERSIONS = {
-  "classify-thread": 1,
+  // v2 (PRD 0002 req. 41): adds `events` and local message dates. v1 stays loadable.
+  "classify-thread": 2,
   "daily-summary": 1,
   "board-name": 1,
   "board-relevance": 1,
@@ -90,9 +91,13 @@ export function promptsDir(): string {
   return path.join(process.cwd(), "prompts");
 }
 
-/** Reads (once per process) the version in use of a prompt. */
-export function loadPrompt(name: PromptName, dir = promptsDir()): PromptTemplate {
-  const id = `${name}.v${PROMPT_VERSIONS[name]}`;
+/** Reads (once per process) the version in use of a prompt, or an older `version`. */
+export function loadPrompt(
+  name: PromptName,
+  dir = promptsDir(),
+  version: number = PROMPT_VERSIONS[name],
+): PromptTemplate {
+  const id = `${name}.v${version}`;
   const file = path.join(dir, `${id}.md`);
   const cached = cache.get(file);
   if (cached) return cached;

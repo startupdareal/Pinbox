@@ -9,6 +9,7 @@ describe("settingsPatchSchema (task 10.1)", () => {
     expect(ok({ showNewsletters: true, showDeadlines: false })).toBe(true);
     expect(ok({ syncFrequency: "TWICE_DAILY", dailySummaryTime: "18:00" })).toBe(true);
     expect(ok({ aiLanguage: "ES", timeZone: "America/Manaus" })).toBe(true);
+    for (const days of [30, 15, 7, 3, 1]) expect(ok({ readWindowDays: days })).toBe(true);
   });
 
   it("refuses an empty change, unknown fields and values outside the options", () => {
@@ -20,6 +21,8 @@ describe("settingsPatchSchema (task 10.1)", () => {
     expect(ok({ syncFrequency: "DAILY" })).toBe(false);
     expect(ok({ aiLanguage: "FR" })).toBe(false);
     expect(ok({ timeZone: "Mars/Olympus" })).toBe(false);
+    expect(ok({ readWindowDays: 14 })).toBe(false);
+    expect(ok({ readWindowDays: "7" })).toBe(false);
     expect(ok(null)).toBe(false);
   });
 });

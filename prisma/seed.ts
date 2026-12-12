@@ -4,7 +4,17 @@
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { buildSeed, SEED_PROMPT_VERSION, SEED_TIME_ZONE, SEED_USER_EMAIL } from "./seed-data";
+import { cardChars } from "../src/server/notes/chars";
+import type { CalendarEventStatus } from "../src/generated/prisma/enums";
+import {
+  buildSeed,
+  SEED_PROMPT_VERSION,
+  SEED_TIME_ZONE,
+  SEED_USER_EMAIL,
+  type SeedEvent,
+} from "./seed-data";
+
+const HOUR = 3_600_000;
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 // PRD req. 36: obvious no-reply senders aren't contacts.
@@ -26,6 +36,8 @@ export type SeedSummary = {
   notesOnBoard: number;
   skipped: number;
   contacts: number;
+  calendarEvents: number;
+  llmCalls: number;
 };
 
 export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSummary> {
@@ -141,7 +153,11 @@ export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSumm
 
         const note = seedThread.note;
         if (note) {
-          await tx.note.create({
+          // The user acted an hour after the last message; the AI ran two minutes after it.
+          const actedAt = new Date(last.sentAt.getTime() + HOUR);
+          const analyzedAt = new Date(last.sentAt.getTime() + 2 * 60_000);
+          const card = cardChars(note);
+          const created = await tx.note.create({
             data: {
               userId: user.id,
               threadId: thread.id,
@@ -155,16 +171,87 @@ export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSumm
               dueDate: note.dueDate,
               output: note.output ?? undefined,
               status: note.status,
+              override: note.override,
+              threadChars: note.threadChars,
+              cardChars: card,
               promptVersion: analyzed ? SEED_PROMPT_VERSION : null,
               llmProvider: "OLLAMA",
               llmModel: "llama3.1",
               sortAt: last.sentAt,
-              statusChangedAt: note.status === "OPEN" ? null : now,
+              statusChangedAt: note.status === "OPEN" ? null : actedAt,
+              createdAt: analyzedAt,
             },
           });
-          if (note.status === "DONE") {
-            await tx.feedbackEvent.create({
-              data: { userId: user.id, threadId: thread.id, kind: "DONE", category: note.category },
+          const feedback = (
+            kind: "DONE" | "REJECTED" | "NOT_IMPORTANT",
+            category = note.category,
+          ) =>
+            tx.feedbackEvent.create({
+              data: {
+                userId: user.id,
+                threadId: thread.id,
+                kind,
+                category,
+                reasons: kind === "REJECTED" ? note.rejectReasons : [],
+                createdAt: actedAt,
+              },
+            });
+          if (note.status === "DONE") await feedback("DONE");
+          if (note.status === "REJECTED") await feedback("REJECTED");
+          if (note.override === "NOT_IMPORTANT") await feedback("NOT_IMPORTANT", note.llmCategory);
+
+          // The Agenda (PRD 0002 req. 41–42): the AI's events, plus one for the due date.
+          const events: (Omit<SeedEvent, "status"> & { status: CalendarEventStatus })[] = [
+            ...note.events,
+          ];
+          if (note.dueDate) {
+            events.push({
+              title: note.title.slice(0, 60),
+              start: note.dueDate,
+              end: note.dueDate,
+              allDay: true,
+              location: null,
+              participants: [],
+              status: "DEADLINE",
+              reason: "O e-mail tem uma data limite.",
+            });
+          }
+          for (const event of events) {
+            await tx.calendarEvent.create({
+              data: {
+                userId: user.id,
+                threadId: thread.id,
+                noteId: created.id,
+                title: event.title,
+                start: event.start,
+                end: event.end,
+                allDay: event.allDay,
+                location: event.location,
+                participants: event.participants,
+                status: event.status,
+                reason: event.reason,
+              },
+            });
+          }
+
+          // One classify call per analysis; a failed one is two invalid answers (D44).
+          const attempts = seedThread.analysisState === "FAILED" ? 2 : 1;
+          for (let attempt = 0; attempt < attempts; attempt += 1) {
+            const ok = seedThread.analysisState !== "FAILED";
+            const chars = note.threadChars || messages.length * 1650;
+            await tx.llmCall.create({
+              data: {
+                userId: user.id,
+                threadId: thread.id,
+                purpose: "CLASSIFY",
+                provider: "OLLAMA",
+                model: "llama3.1",
+                tokensIn: Math.ceil(chars / 3) + 900,
+                tokensOut: ok ? Math.ceil(card / 3) + 150 : 400,
+                latencyMs: 1800 + (chars % 2400),
+                ok,
+                createdAt: analyzedAt,
+              },
             });
           }
         }
@@ -221,6 +308,27 @@ export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSumm
         },
       });
 
+      // The other LLM calls Stats counts: the daily summary and the custom board.
+      for (const [purpose, tokensIn, tokensOut, latencyMs] of [
+        ["DAILY_SUMMARY", 2400, 220, 6100],
+        ["BOARD_NAME", 300, 20, 1200],
+        ["BOARD_RELEVANCE", 3800, 420, 7400],
+      ] as const) {
+        await tx.llmCall.create({
+          data: {
+            userId: user.id,
+            purpose,
+            provider: "OLLAMA",
+            model: "llama3.1",
+            tokensIn,
+            tokensOut,
+            latencyMs,
+            ok: true,
+            createdAt: new Date(now.getTime() - HOUR),
+          },
+        });
+      }
+
       const notes = data.threads.flatMap((t) => (t.note ? [t.note] : []));
       const notesOnBoard = notes.filter(
         (n) => n.category !== "SKIPPED" && n.status === "OPEN",
@@ -246,6 +354,8 @@ export async function seed(db: PrismaClient, now = new Date()): Promise<SeedSumm
         notesOnBoard,
         skipped,
         contacts: contacts.size + data.extraContacts.length,
+        calendarEvents: await tx.calendarEvent.count({ where: { userId: user.id } }),
+        llmCalls: await tx.llmCall.count({ where: { userId: user.id } }),
       };
     },
     { timeout: 60_000 },
@@ -264,7 +374,8 @@ async function main() {
     const summary = await seed(db);
     console.log(
       `Seeded ${SEED_USER_EMAIL}: ${summary.threads} threads, ${summary.notesOnBoard} notes on the board, ` +
-        `${summary.skipped} skipped, ${summary.contacts} contacts, 1 custom board.`,
+        `${summary.skipped} skipped, ${summary.contacts} contacts, 1 custom board, ` +
+        `${summary.calendarEvents} calendar events, ${summary.llmCalls} LLM calls.`,
     );
   } finally {
     await db.$disconnect();

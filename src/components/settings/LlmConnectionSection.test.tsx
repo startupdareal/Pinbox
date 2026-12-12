@@ -121,6 +121,27 @@ describe("LlmConnectionSection", () => {
     );
   });
 
+  it("keeps password managers from filling the server address and the key", () => {
+    // Chrome saved the model as a "username" with the key and filled both back in.
+    const { section } = setup({ ...connected, provider: "OLLAMA", model: "gemma4" });
+    const key = within(section).getByLabelText("Chave de API (opcional)");
+    expect(key).toHaveAttribute("autocomplete", "new-password");
+    for (const field of [
+      within(section).getByLabelText("Modelo"),
+      within(section).getByLabelText("Endereço do servidor"),
+      key,
+    ]) {
+      expect(field).toHaveAttribute("data-1p-ignore", "true");
+      expect(field).toHaveAttribute("data-lpignore", "true");
+      expect(field).toHaveAttribute("data-bwignore", "true");
+    }
+    expect(within(section).getByLabelText("Endereço do servidor")).toHaveAttribute(
+      "autocomplete",
+      "off",
+    );
+    expect(key.closest("form")).toHaveAttribute("autocomplete", "off");
+  });
+
   it("after a failed save, names the saved connection that stays in use", async () => {
     // The "Conectado" tag and the edited fields otherwise read as if it saved.
     const { section, user } = setup(

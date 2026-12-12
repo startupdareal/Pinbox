@@ -5,14 +5,21 @@ import { BoardScreen } from "@/components/board/BoardScreen";
 import { DailySummaryCard } from "@/components/board/DailySummaryCard";
 import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam } from "@/lib/board";
+import { parseReadWindowParam } from "@/lib/read-window";
 import { getBoardData } from "@/server/queries/board";
-import { markNoteDone, markNoteNotImportant, undoNoteFeedback } from "./actions";
+import { getBoardWeek } from "@/server/queries/stats";
+import { markNoteDone, rejectBoardNote, reopenBoardNote, undoNoteFeedback } from "./actions";
 
 export const metadata: Metadata = { title: pageTitle.board };
 
 /** Loads the board (request-time data, behind Suspense). */
 async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["searchParams"] }) {
-  const [data, params] = await Promise.all([getBoardData(), searchParams]);
+  const params = await searchParams;
+  // The 7-day line reads Stats' cached "7 dias", whatever `?dias=` says (PRD 0004 req. 29).
+  const [data, week] = await Promise.all([
+    getBoardData(parseReadWindowParam(params.dias)),
+    getBoardWeek(),
+  ]);
   const { summary, summaryTime, skippedByReason, ...board } = data;
   const skippedCount = Object.values(skippedByReason).reduce((sum, n) => sum + n, 0);
   return (
@@ -21,19 +28,21 @@ async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["sea
       initialFilter={filterFromParam(params.filtro)}
       hasSummary={summary !== null}
       feedback={{
-        notImportant: markNoteNotImportant,
         done: markNoteDone,
+        reject: rejectBoardNote,
+        reopen: reopenBoardNote,
         undo: undoNoteFeedback,
       }}
       skipped={<SkippedStrip byReason={skippedByReason} />}
       summary={
         <DailySummaryCard
           summary={summary}
-          onBoard={board.notes.length}
+          onBoard={board.notes.filter((note) => !note.resolved).length}
           skipped={skippedCount}
           summaryTime={summaryTime}
           now={new Date(board.now)}
           timeZone={board.timeZone}
+          week={week}
         />
       }
     />

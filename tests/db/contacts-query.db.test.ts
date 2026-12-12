@@ -6,6 +6,8 @@ import { createTestDb, resetTestDb } from "./test-db";
 const db = createTestDb();
 const now = new Date("2026-12-10T15:00:00Z");
 const TZ = "America/Sao_Paulo";
+/** A 30-day reading window, so every thread below counts unless a test says otherwise. */
+const WINDOW = new Date("2026-11-10T15:00:00Z");
 let userId: string;
 let seq = 0;
 
@@ -96,7 +98,7 @@ describe("loadContacts (task 8.3)", () => {
       sortAt: new Date("2026-12-10T11:00:00Z"),
     });
 
-    const [row] = await loadContacts(db, userId, now, TZ);
+    const [row] = await loadContacts(db, userId, now, TZ, WINDOW);
     expect(row).toEqual({
       id: dana.id,
       name: "dana",
@@ -122,9 +124,10 @@ describe("loadContacts (task 8.3)", () => {
       emailsFromUser: 4,
     });
     await thread([carlos.id]);
-    await contact("sam@x.com", { lastEmailAt: new Date("2026-12-07T15:00:00Z") });
+    const sam = await contact("sam@x.com", { lastEmailAt: new Date("2026-12-07T15:00:00Z") });
+    await thread([sam.id]);
 
-    const rows = await loadContacts(db, userId, now, TZ);
+    const rows = await loadContacts(db, userId, now, TZ, WINDOW);
     // Newest last email first.
     expect(
       rows.map((r) => [r.email, r.lastEmail, r.status.label, r.openTopic?.title ?? null]),
@@ -138,9 +141,52 @@ describe("loadContacts (task 8.3)", () => {
   it("shows only the user's contacts", async () => {
     const other = await db.user.create({ data: { email: "outra@exemplo.com.br" } });
     await db.contact.create({ data: { userId: other.id, email: "x@y.com", lastEmailAt: now } });
-    await contact("dana@northwind.com");
-    expect((await loadContacts(db, userId, now, TZ)).map((r) => r.email)).toEqual([
+    await thread([(await contact("dana@northwind.com")).id]);
+    expect((await loadContacts(db, userId, now, TZ, WINDOW)).map((r) => r.email)).toEqual([
       "dana@northwind.com",
     ]);
+  });
+
+  it("counts only threads inside the reading window (D40)", async () => {
+    const dana = await contact("dana@northwind.com");
+    // An open Needs reply from 10 days ago, and a fresh Good to know.
+    const old = await thread([dana.id], {
+      category: "NEEDS_REPLY",
+      title: "Antigo",
+      sortAt: new Date("2026-11-30T10:00:00Z"),
+    });
+    await db.thread.update({
+      where: { id: old.id },
+      data: { lastMessageAt: new Date("2026-11-30T10:00:00Z") },
+    });
+    await thread([dana.id], { category: "GOOD_TO_KNOW", title: "Novo", sortAt: now });
+    // Only an old thread: not listed with a 7-day window.
+    const lena = await contact("lena@x.com", { lastEmailAt: new Date("2026-11-30T10:00:00Z") });
+    const lenaThread = await thread([lena.id]);
+    await db.thread.update({
+      where: { id: lenaThread.id },
+      data: { lastMessageAt: new Date("2026-11-30T10:00:00Z") },
+    });
+    // No email for 40 days: "Sem contato" stays listed, whatever the window.
+    await contact("carlos@x.com", {
+      lastEmailAt: new Date("2026-11-01T15:00:00Z"),
+      emailsFromUser: 4,
+    });
+
+    const week = new Date("2026-12-03T15:00:00Z");
+    const rows = await loadContacts(db, userId, now, TZ, week);
+    expect(
+      rows.map((r) => [r.email, r.threads, r.status.label, r.openTopic?.title ?? null]),
+    ).toEqual([
+      ["dana@northwind.com", 1, "Em dia", "Novo"],
+      ["carlos@x.com", 0, "Sem contato", null],
+    ]);
+
+    const month = await loadContacts(db, userId, now, TZ, WINDOW);
+    expect(month.find((r) => r.email === "dana@northwind.com")).toMatchObject({
+      threads: 2,
+      status: { label: "Esperando por você" },
+    });
+    expect(month.map((r) => r.email)).toContain("lena@x.com");
   });
 });

@@ -6,7 +6,8 @@ import type { SyncStatusData } from "@/lib/sync-status";
 import { expectNoAxeViolations } from "../../../tests/axe";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
 
 const { BoardScreen } = await import("./BoardScreen");
@@ -39,6 +40,8 @@ function note(overrides: Partial<BoardNote>): BoardNote {
     sender: { name: "Ana Ribeiro", email: "ana@example.com", company: null },
     people: ["Ana Ribeiro", "ana@example.com"],
     failed: false,
+    resolved: false,
+    time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     ...overrides,
   };
 }
@@ -104,6 +107,7 @@ describe("BoardScreen (PRD req. 22–27, task 6.3)", () => {
       "Precisa de ação · 1",
       "Prazos · 1",
       "Para saber · 0",
+      "Resolvidos · 0",
     ]);
     expect(filter(/^Todas/)).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Mostrando 4 de 4 notas")).toBeInTheDocument();
@@ -133,6 +137,21 @@ describe("BoardScreen (PRD req. 22–27, task 6.3)", () => {
     show({ initialFilter: "NEEDS_ACTION" });
     expect(titles()).toEqual(["Inscrição no plano de saúde"]);
     expect(screen.getByText("A fazer: preencher o formulário")).toBeInTheDocument();
+  });
+
+  it("hides the filter of a type switched off in Settings", () => {
+    show({ hiddenCategories: ["GOOD_TO_KNOW", "DEADLINE"] });
+    expect(screen.queryByRole("button", { name: /^Para saber/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Prazos/ })).not.toBeInTheDocument();
+    expect(filter(/^Todas · 4$/)).toBeInTheDocument();
+    expect(filter(/^Precisa responder/)).toBeInTheDocument();
+    expect(filter(/^Resolvidos/)).toBeInTheDocument();
+  });
+
+  it("shows every note when the URL's filter is switched off", () => {
+    show({ initialFilter: "DEADLINE", hiddenCategories: ["DEADLINE"] });
+    expect(filter(/^Todas/)).toHaveAttribute("aria-pressed", "true");
+    expect(titles()).toHaveLength(4);
   });
 
   it("searches as the user types, by person too, inside the active filter", async () => {
@@ -250,106 +269,240 @@ describe("empty and error states (task 6.5)", () => {
   });
 });
 
-describe("the note's ⋯ menu (task 6.6, D3)", () => {
+describe("the card's buttons (PRD 0002 req. 11–17; tasks 5.3–5.6)", () => {
   function fakeFeedback(
-    overrides: Partial<Record<"notImportant" | "done" | "undo", unknown>> = {},
+    overrides: Partial<Record<"done" | "reject" | "reopen" | "undo", unknown>> = {},
   ) {
     return {
-      notImportant: vi.fn(async () => ({ ok: true as const, eventId: "e1" })),
       done: vi.fn(async () => ({ ok: true as const, eventId: "e2" })),
+      reject: vi.fn(async () => ({ ok: true as const, eventId: "e3" })),
+      reopen: vi.fn(async () => ({ ok: true as const, eventId: "e4" })),
       undo: vi.fn(async () => ({ ok: true })),
       ...overrides,
-    } as Parameters<typeof BoardScreen>[0]["feedback"] & Record<string, ReturnType<typeof vi.fn>>;
+    } as unknown as NonNullable<Parameters<typeof BoardScreen>[0]["feedback"]> &
+      Record<"done" | "reject" | "reopen" | "undo", ReturnType<typeof vi.fn>>;
   }
 
   afterEach(() => refresh.mockClear());
 
   const noteNamed = (title: string) => screen.getByRole("article", { name: title });
+  const resolveButton = (title: string) =>
+    within(noteNamed(title)).getByRole("button", { name: "Marcar como resolvido" });
+  const rejectButton = (title: string) =>
+    within(noteNamed(title)).getByRole("button", { name: "Onde erramos?" });
 
-  async function choose(title: string, item: "Não é importante" | "Concluído") {
-    await userEvent.click(
-      within(noteNamed(title)).getByRole("button", { name: `Mais ações: ${title}` }),
-    );
-    await userEvent.click(screen.getByRole("menuitem", { name: item }));
-  }
-
-  it("offers both actions in a 'Mais ações' menu on each note", async () => {
-    show({ feedback: fakeFeedback() });
-    const triggers = screen.getAllByRole("button", { name: /^Mais ações: / });
-    expect(triggers).toHaveLength(4);
-    await userEvent.click(triggers[0]);
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Não é importante",
-      "Concluído",
-    ]);
+  const measured = note({
+    title: "Contrato revisado",
+    time: { conversationChars: 7200, savedChars: 7020, cardChars: 180 },
+    sortAt: "2026-12-01T09:00:00.000Z",
   });
 
-  it("'Concluído' removes the note at once, saves, and offers Desfazer", async () => {
+  it("puts a check and a thumbs-down on each note, with tooltips, and no menu", async () => {
+    const { container } = show({ feedback: fakeFeedback() });
+    expect(screen.getAllByRole("button", { name: "Marcar como resolvido" })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: "Onde erramos?" })).toHaveLength(4);
+    expect(rejectButton("Documentos do contador")).toHaveAttribute("aria-haspopup", "dialog");
+    expect(screen.queryByRole("button", { name: /^Mais ações/ })).toBeNull();
+    const check = resolveButton("Documentos do contador");
+    expect(check).toHaveAccessibleDescription("Resolvido");
+    await userEvent.hover(check);
+    const tip = within(check.parentElement!).getByRole("tooltip");
+    expect(tip).toHaveTextContent("Resolvido");
+    expect(tip).toHaveClass("block");
+    await userEvent.unhover(check);
+    expect(tip).toHaveClass("hidden");
+    // White on cream, lime and gray notes; gray-400 on the white Needs action note.
+    expect(resolveButton("Inscrição no plano de saúde")).toHaveClass("bg-gray-400");
+    expect(check).toHaveClass("bg-white");
+    await expectNoAxeViolations(container);
+  });
+
+  it("the check resolves the note at once, saves, and shows the time saved", async () => {
     const feedback = fakeFeedback();
-    show({ feedback });
-    await choose("Documentos do contador", "Concluído");
-    expect(screen.queryByRole("article", { name: "Documentos do contador" })).toBeNull();
-    expect(feedback.done).toHaveBeenCalledWith(notes[1].id);
-    expect(filter(/^Todas/)).toHaveTextContent("Todas · 3");
-    expect(await screen.findByText("Marcado como concluído.")).toBeInTheDocument();
+    show({ notes: [...notes, measured], feedback });
+    await userEvent.click(resolveButton("Contrato revisado"));
+    expect(feedback.done).toHaveBeenCalledWith(measured.id);
+    expect(screen.queryByRole("article", { name: "Contrato revisado" })).toBeNull();
+    expect(filter(/^Todas/)).toHaveTextContent("Todas · 4");
+    expect(filter(/^Resolvidos/)).toHaveTextContent("Resolvidos · 1");
+    expect(
+      await screen.findByText("Resolvido! Você economizou 6 min 1 s com este post-it."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "7.200 caracteres da conversa viraram um card de 180. Movido para Resolvidos.",
+      ),
+    ).toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
   });
 
-  it("'Não é importante' moves the note off the board", async () => {
-    const feedback = fakeFeedback();
-    show({ feedback });
-    await choose("Renovação da Northwind", "Não é importante");
-    expect(feedback.notImportant).toHaveBeenCalledWith(notes[0].id);
-    expect(screen.queryByRole("article", { name: "Renovação da Northwind" })).toBeNull();
-    expect(await screen.findByText("Movido para Ignorados.")).toBeInTheDocument();
+  it("never says 0 s for a note with no measured conversation (D36)", async () => {
+    show({ feedback: fakeFeedback() });
+    await userEvent.click(resolveButton("Documentos do contador"));
+    expect(await screen.findByText("Resolvido! Movido para Resolvidos.")).toBeInTheDocument();
+    expect(screen.queryByText(/economizou/)).toBeNull();
   });
 
-  it("Desfazer brings the note back and undoes the saved click", async () => {
+  it("Desfazer brings a resolved note back and undoes the saved click", async () => {
     const feedback = fakeFeedback();
     show({ feedback });
-    await choose("Documentos do contador", "Concluído");
+    await userEvent.click(resolveButton("Documentos do contador"));
     await userEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
     expect(feedback.undo).toHaveBeenCalledWith("e2");
     expect(noteNamed("Documentos do contador")).toBeInTheDocument();
     expect(filter(/^Todas/)).toHaveTextContent("Todas · 4");
+    expect(filter(/^Resolvidos/)).toHaveTextContent("Resolvidos · 0");
   });
 
   it("puts the note back and says so when saving fails", async () => {
     show({ feedback: fakeFeedback({ done: vi.fn(async () => ({ ok: false })) }) });
-    await choose("Documentos do contador", "Concluído");
+    await userEvent.click(resolveButton("Documentos do contador"));
     expect(await screen.findByText("Não foi possível salvar. Tente de novo.")).toBeInTheDocument();
     expect(noteNamed("Documentos do contador")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Desfazer" })).toBeNull();
   });
 
-  it("hides the note again when the undo fails", async () => {
+  it("resolves the note again when the undo fails", async () => {
     show({ feedback: fakeFeedback({ undo: vi.fn(async () => ({ ok: false })) }) });
-    await choose("Documentos do contador", "Concluído");
+    await userEvent.click(resolveButton("Documentos do contador"));
     await userEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
     expect(await screen.findByText("Não foi possível desfazer.")).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Documentos do contador" })).toBeNull();
+    expect(filter(/^Resolvidos/)).toHaveTextContent("Resolvidos · 1");
   });
 
-  it("moves focus to the next note's menu", async () => {
+  it("moves focus to the next note's check button", async () => {
     show({ feedback: fakeFeedback() });
     // Newest first: Entrevistas, Inscrição, Documentos, Renovação.
-    await choose("Inscrição no plano de saúde", "Concluído");
-    expect(document.activeElement).toBe(
-      within(noteNamed("Documentos do contador")).getByRole("button", {
-        name: "Mais ações: Documentos do contador",
-      }),
-    );
+    await userEvent.click(resolveButton("Inscrição no plano de saúde"));
+    expect(document.activeElement).toBe(resolveButton("Documentos do contador"));
+  });
+
+  it("lists resolved notes under Resolvidos, untilted, with Reabrir", async () => {
+    const done = note({ title: "Pagamento confirmado", resolved: true });
+    const feedback = fakeFeedback();
+    show({ notes: [...notes, done], feedback });
+    expect(filter(/^Todas/)).toHaveTextContent("Todas · 4");
+    expect(screen.queryByRole("article", { name: "Pagamento confirmado" })).toBeNull();
+    await userEvent.click(filter(/^Resolvidos/));
+    expect(window.location.search).toBe("?filtro=resolvidos");
+    expect(titles()).toEqual(["Pagamento confirmado"]);
+    const card = noteNamed("Pagamento confirmado");
+    expect(card).toHaveClass("opacity-85");
+    expect(card.style.getPropertyValue("--note-tilt")).toBe("0deg");
+    expect(within(card).queryByRole("button", { name: "Marcar como resolvido" })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Reabrir" }));
+    expect(feedback.reopen).toHaveBeenCalledWith(done.id);
+    expect(filter(/^Todas/)).toHaveTextContent("Todas · 5");
+    expect(filter(/^Resolvidos/)).toHaveTextContent("Resolvidos · 0");
+    expect(
+      screen.getByText(
+        "Nada resolvido ainda. Quando terminar um post-it, clique no botão de check para trazê-lo para cá.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("O post-it voltou para o quadro.")).toBeInTheDocument();
+  });
+
+  it("the thumbs-down asks why; Enviar rejects the note with the reasons", async () => {
+    const feedback = fakeFeedback();
+    const { baseElement } = show({ feedback });
+    const opener = rejectButton("Documentos do contador");
+    await userEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Onde erramos?" });
+    expect(dialog).toHaveAccessibleDescription(/^Sobre o post-it Documentos do contador\./);
+    const boxes = within(dialog).getAllByRole("checkbox");
+    expect(boxes.map((b) => b.closest("label")?.textContent)).toEqual([
+      "Categorizado errado",
+      "Resumo não estava bom",
+      "Fora do período selecionado",
+    ]);
+    expect(document.activeElement).toBe(boxes[0]);
+    const send = within(dialog).getByRole("button", { name: "Enviar" });
+    expect(send).toBeDisabled();
+    await userEvent.click(boxes[2]);
+    await userEvent.click(boxes[0]);
+    expect(send).toBeEnabled();
+    await expectNoAxeViolations(baseElement);
+    await userEvent.click(send);
+    expect(feedback.reject).toHaveBeenCalledWith(notes[1].id, ["WRONG_CATEGORY", "OUT_OF_PERIOD"]);
+    expect(screen.queryByRole("article", { name: "Documentos do contador" })).toBeNull();
+    expect(filter(/^Todas/)).toHaveTextContent("Todas · 3");
+    expect(filter(/^Resolvidos/)).toHaveTextContent("Resolvidos · 0");
+    expect(
+      await screen.findByText("Obrigado. O post-it saiu do quadro e foi para Rejeitados."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(feedback.undo).toHaveBeenCalledWith("e3");
+    expect(noteNamed("Documentos do contador")).toBeInTheDocument();
+  });
+
+  it("Cancelar closes the dialog without saving, and a new opening starts unchecked", async () => {
+    const feedback = fakeFeedback();
+    show({ feedback });
+    await userEvent.click(rejectButton("Documentos do contador"));
+    await userEvent.click(screen.getAllByRole("checkbox")[1]);
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(feedback.reject).not.toHaveBeenCalled();
+    expect(noteNamed("Documentos do contador")).toBeInTheDocument();
+    await userEvent.click(rejectButton("Renovação da Northwind"));
+    expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("focuses the search field when the last note leaves", async () => {
     show({ notes: [notes[0]], feedback: fakeFeedback() });
-    await choose("Renovação da Northwind", "Concluído");
+    await userEvent.click(rejectButton("Renovação da Northwind"));
+    await userEvent.click(screen.getAllByRole("checkbox")[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
     expect(document.activeElement).toBe(screen.getByRole("searchbox"));
     expect(screen.getByRole("heading", { name: "Nada no seu quadro agora" })).toBeInTheDocument();
   });
 
-  it("has no menu without feedback actions", () => {
+  it("has no buttons without feedback actions", () => {
     show();
-    expect(screen.queryByRole("button", { name: /^Mais ações/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Marcar como resolvido" })).toBeNull();
+  });
+});
+
+describe("BoardScreen: reading window (PRD 0002 req. 7; task 3.4)", () => {
+  it("shows the compact control with the active window and a link to the setting", async () => {
+    const view = show({ readWindow: { active: 7, saved: 7 } });
+    const group = screen.getByRole("radiogroup", { name: "Ler e-mails dos últimos" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["30 dias", "15 dias", "7 dias", "3 dias", "1 dia"]);
+    expect(within(group).getByRole("radio", { checked: true })).toHaveTextContent("7 dias");
+    expect(screen.getByRole("link", { name: "Mudar o padrão" })).toHaveAttribute(
+      "href",
+      "/configuracoes#periodo-de-leitura",
+    );
+    expect(screen.queryByText(/A IA só lê/)).not.toBeInTheDocument();
+    await expectNoAxeViolations(view.container);
+  });
+
+  it("loads another window through ?dias=, keeping the filter; the saved one drops it", async () => {
+    push.mockClear();
+    show({ readWindow: { active: 7, saved: 7 }, initialFilter: "DEADLINE" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "30 dias" }));
+    expect(push).toHaveBeenLastCalledWith("/quadro?filtro=prazos&dias=30", { scroll: false });
+  });
+
+  it("keeps ?dias= when the filter changes, and says when it shows more than the AI reads", async () => {
+    push.mockClear();
+    show({ readWindow: { active: 30, saved: 7 } });
+    expect(
+      screen.getByText("A IA só lê os últimos 7 dias. Para ver mais, mude o padrão."),
+    ).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^Prazos/ }));
+    expect(window.location.pathname + window.location.search).toBe("/quadro?filtro=prazos&dias=30");
+    await user.click(screen.getByRole("radio", { name: "7 dias" }));
+    expect(push).toHaveBeenLastCalledWith("/quadro?filtro=prazos", { scroll: false });
   });
 });

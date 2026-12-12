@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { NAME_MAX, PLACEHOLDER_BOARD_NAME } from "@/lib/custom-boards";
+import { NAME_MAX, nameFromGoal, PLACEHOLDER_BOARD_NAME } from "@/lib/custom-boards";
 import { AI_LANGUAGE_NAMES } from "../analysis/classify-prompt";
 import { getDb } from "../db";
 import { LlmError } from "../llm/errors";
@@ -28,16 +28,8 @@ export const boardNameSchema = z
   })
   .strict();
 
-/** When the LLM can't name it: the goal's first words. */
-export function nameFromGoal(goal: string): string {
-  const words = goal
-    .replace(/[.,;:!?]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 4);
-  const name = words.join(" ").slice(0, BOARD_NAME_MAX).trim();
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) : PLACEHOLDER_BOARD_NAME;
-}
+// The fallback name is shared with the demo, which names boards without an LLM.
+export { nameFromGoal };
 
 export type BuildBoardDeps = {
   db: Pick<PrismaClient, "customBoard" | "customBoardPin" | "thread" | "settings">;
@@ -126,6 +118,7 @@ async function nameBoard(
     const answer = await deps.generate(userId, {
       schema: boardNameSchema,
       schemaName: "board_name",
+      purpose: "BOARD_NAME",
       system: prompt.system,
       prompt: prompt.prompt,
       maxOutputTokens: MAX_NAME_TOKENS,

@@ -3,6 +3,7 @@ import type { NoteCategory, SkipReason } from "@/generated/prisma/enums";
 import {
   boardCategory,
   statusAfterAnalysis,
+  switchedOffCategories,
   switchesFrom,
   type CategorySwitches,
 } from "./board-category";
@@ -96,6 +97,22 @@ describe("statusAfterAnalysis", () => {
       status: "EXPIRED",
       reopened: false,
     });
+  });
+
+  it("a rejected note stays rejected, even after a new message (D41)", () => {
+    expect(
+      statusAfterAnalysis({ ...done, status: "REJECTED" }, new Date("2026-12-06T09:00:00Z")),
+    ).toEqual({ status: "REJECTED", reopened: false });
+  });
+});
+
+describe("switchedOffCategories", () => {
+  it("lists the board categories whose switch is off; newsletters have no filter", () => {
+    expect(switchedOffCategories(allOn)).toEqual([]);
+    expect(
+      switchedOffCategories({ ...allOn, showGoodToKnow: false, showDeadlines: false }),
+    ).toEqual(["DEADLINE", "GOOD_TO_KNOW"]);
+    expect(switchedOffCategories({ ...allOn, showNewsletters: true })).toEqual([]);
   });
 });
 

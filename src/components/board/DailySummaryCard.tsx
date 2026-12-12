@@ -1,14 +1,28 @@
+import Link from "next/link";
 import { calendarDaysBetween, formatDayMonth, formatHourShort, formatNumber } from "@/lib/format";
+import { routes } from "@/lib/routes";
+import type { BoardWeek } from "@/lib/stats";
+import { formatSavedTotal } from "@/lib/time-saved";
 
 // The daily summary card at the top of the board (PRD req. 22; task 6.4), as in the
 // design: a black card, a lime heading with the period ("Desde ontem, 18h"), the
-// paragraph, and two big counts, "No seu quadro" and "Ignorados".
+// paragraph, and two big counts, "No seu quadro" and "Ignorados". Under them, the last 7
+// days from Stats (PRD 0004 req. 29): always 7 days, whatever the board's `?dias=`.
 
 export const summaryCopy = {
   onBoard: "No seu quadro",
   skipped: "Ignorados",
   firstHeading: "Resumo do dia",
   firstText: (when: string) => `Seu primeiro resumo chega ${when}.`,
+  weekLead: "Nos últimos 7 dias: ",
+  weekTime: (time: string) => `${time} de volta`,
+  weekCounts: (postIts: number, rejected: number) =>
+    ` · ${formatNumber(postIts)} ${postIts === 1 ? "post-it" : "post-its"}, ${
+      rejected === 0
+        ? "nenhum rejeitado"
+        : `${formatNumber(rejected)} ${rejected === 1 ? "rejeitado" : "rejeitados"}`
+    } · `,
+  weekLink: "Ver stats",
 } as const;
 
 /** "Desde ontem, 18h", "Desde hoje, 8h", "Desde 07/12, 8h30". */
@@ -38,6 +52,8 @@ export type DailySummaryCardProps = {
   summaryTime: string;
   now: Date;
   timeZone: string;
+  /** Stats' "7 dias"; null hides the line (no post-its in the 7 days). */
+  week: BoardWeek | null;
 };
 
 export function DailySummaryCard({
@@ -47,6 +63,7 @@ export function DailySummaryCard({
   summaryTime,
   now,
   timeZone,
+  week,
 }: DailySummaryCardProps) {
   const heading = summary
     ? periodHeading(new Date(summary.periodStart), now, timeZone)
@@ -76,6 +93,18 @@ export function DailySummaryCard({
           <dd className="font-display text-heading-h2">{formatNumber(skipped)}</dd>
         </div>
       </dl>
+      {week && (
+        <p className="-mt-4 flex-[1_1_100%] border-t border-white/20 pt-4 text-body-s font-medium">
+          {summaryCopy.weekLead}
+          <strong className="text-primary">
+            {summaryCopy.weekTime(formatSavedTotal(week.minutes))}
+          </strong>
+          {summaryCopy.weekCounts(week.postIts, week.rejected)}
+          <Link href={routes.stats} className="text-white underline decoration-secondary">
+            {summaryCopy.weekLink}
+          </Link>
+        </p>
+      )}
     </section>
   );
 }

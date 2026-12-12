@@ -4,6 +4,8 @@ import {
   markDone,
   markNotImportant,
   moveToBoard,
+  rejectNote,
+  reopenNote,
   undoFeedback,
   UNDO_WINDOW_MS,
 } from "@/server/notes/feedback";
@@ -220,5 +222,84 @@ describe("Deveria estar no quadro (PRD req. 31)", () => {
       expect(await moveToBoard(db, userId, id)).toEqual({ ok: false, reason: "not_found" });
     }
     expect(await events()).toEqual([]);
+  });
+});
+
+describe("Onde erramos? (PRD 0002 req. 15–17)", () => {
+  it("rejects the note with its category and the reasons, once each", async () => {
+    const n = await note({ category: "DEADLINE" });
+    const result = await rejectNote(
+      db,
+      userId,
+      n.id,
+      ["BAD_SUMMARY", "WRONG_CATEGORY", "BAD_SUMMARY"],
+      NOW,
+    );
+    expect(result.ok).toBe(true);
+    expect(await reload(n.id)).toMatchObject({
+      status: "REJECTED",
+      statusChangedAt: NOW,
+      category: "DEADLINE",
+    });
+    expect(await events()).toMatchObject([
+      { kind: "REJECTED", category: "DEADLINE", reasons: ["BAD_SUMMARY", "WRONG_CATEGORY"] },
+    ]);
+  });
+
+  it("needs a reason, and only takes the user's own open board notes", async () => {
+    const n = await note();
+    expect(await rejectNote(db, userId, n.id, [], NOW)).toEqual({ ok: false, reason: "not_found" });
+    const skipped = await note({ category: "SKIPPED" });
+    expect((await rejectNote(db, userId, skipped.id, ["BAD_SUMMARY"])).ok).toBe(false);
+    const other = await db.user.create({ data: { email: "outra@exemplo.com.br" } });
+    const theirs = await note({ owner: other.id });
+    expect((await rejectNote(db, userId, theirs.id, ["BAD_SUMMARY"])).ok).toBe(false);
+    await markDone(db, userId, n.id, NOW);
+    expect((await rejectNote(db, userId, n.id, ["BAD_SUMMARY"])).ok).toBe(false);
+    expect(await events()).toHaveLength(1); // the DONE only
+  });
+
+  it("is undone back to open, and the rejection is forgotten", async () => {
+    const n = await note();
+    const result = await rejectNote(db, userId, n.id, ["OUT_OF_PERIOD"], NOW);
+    if (!result.ok) throw new Error("expected ok");
+    await expect(undoFeedback(db, userId, result.eventId, NOW)).resolves.toEqual({ ok: true });
+    expect(await reload(n.id)).toMatchObject({ status: "OPEN", statusChangedAt: null });
+    expect(await events()).toEqual([]);
+  });
+
+  it("won't undo a rejection after 10 minutes", async () => {
+    const n = await note();
+    const result = await rejectNote(db, userId, n.id, ["OUT_OF_PERIOD"], NOW);
+    if (!result.ok) throw new Error("expected ok");
+    const later = new Date(Date.now() + UNDO_WINDOW_MS + 1000);
+    await expect(undoFeedback(db, userId, result.eventId, later)).resolves.toEqual({
+      ok: false,
+      reason: "too_late",
+    });
+    expect((await reload(n.id)).status).toBe("REJECTED");
+  });
+});
+
+describe("Reabrir (PRD 0002 req. 13)", () => {
+  it("puts a resolved note back on the board and saves REOPENED", async () => {
+    const n = await note({ category: "NEEDS_ACTION" });
+    await markDone(db, userId, n.id, NOW);
+    const later = new Date(NOW.getTime() + 60_000);
+    expect((await reopenNote(db, userId, n.id, later)).ok).toBe(true);
+    expect(await reload(n.id)).toMatchObject({ status: "OPEN", statusChangedAt: later });
+    expect((await events()).map((e) => [e.kind, e.category])).toEqual([
+      ["DONE", "NEEDS_ACTION"],
+      ["REOPENED", "NEEDS_ACTION"],
+    ]);
+  });
+
+  it("only reopens the user's own resolved notes", async () => {
+    const open = await note();
+    expect((await reopenNote(db, userId, open.id)).ok).toBe(false);
+    const other = await db.user.create({ data: { email: "outra@exemplo.com.br" } });
+    const theirs = await note({ owner: other.id });
+    await db.note.update({ where: { id: theirs.id }, data: { status: "DONE" } });
+    expect((await reopenNote(db, userId, theirs.id)).ok).toBe(false);
   });
 });

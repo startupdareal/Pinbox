@@ -48,6 +48,10 @@ describe("proxy", () => {
   it("treats only /entrar as public, not lookalikes", () => {
     expect(isPublicPath("/entrar")).toBe(true);
     expect(isPublicPath("/entrarx")).toBe(false);
+    // The demo runs on made-up data in the browser.
+    expect(isPublicPath("/demo")).toBe(true);
+    expect(isPublicPath("/demo/quadro")).toBe(true);
+    expect(isPublicPath("/demonstracao")).toBe(false);
     expect(isPublicPath("/quadro")).toBe(false);
   });
 });
@@ -67,6 +71,10 @@ describe("proxy matcher", () => {
     "/_next/static/chunks/app.js",
     "/_next/image",
     "/favicon.ico",
+    // The landing page's video, poster and captions load signed out (PRD 0003 Tech. §7).
+    "/video/pinbox-reel.mp4",
+    "/video/pinbox-reel-poster.jpg",
+    "/video/pinbox-reel.pt-BR.vtt",
   ])("skips %s", (path) => {
     expect(matcher.test(path)).toBe(false);
   });

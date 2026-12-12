@@ -8,8 +8,11 @@
 import type {
   ActionKind,
   AnalysisState,
+  CalendarEventStatus,
   NoteCategory,
+  NoteOverride,
   NoteStatus,
+  RejectReason,
   SkipReason,
 } from "../src/generated/prisma/enums";
 
@@ -20,7 +23,7 @@ export const SEED_PROMPT_VERSION = "classify-thread.v1";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-type Person = { name: string; email: string; company?: string };
+export type Person = { name: string; email: string; company?: string };
 
 const me: Person = { name: "Você", email: SEED_USER_EMAIL };
 const people = {
@@ -74,6 +77,18 @@ export type SeedOutput = {
   why_flagged: string[];
 };
 
+/** An appointment the AI found in the thread (PRD 0002 req. 41). Deadlines come from dueDate. */
+export type SeedEvent = {
+  title: string;
+  start: Date;
+  end: Date;
+  allDay: boolean;
+  location: string | null;
+  participants: string[];
+  status: Exclude<CalendarEventStatus, "DEADLINE">;
+  reason: string;
+};
+
 export type SeedNote = {
   category: NoteCategory;
   llmCategory: NoteCategory;
@@ -85,6 +100,12 @@ export type SeedNote = {
   dueDate: Date | null;
   output: SeedOutput | null;
   status: NoteStatus;
+  override: NoteOverride;
+  /** Characters of the cleaned conversation (PRD 0002 req. 28); 0 for the fallback note. */
+  threadChars: number;
+  /** For REJECTED notes: the "Onde erramos?" answer (req. 16). */
+  rejectReasons: RejectReason[];
+  events: SeedEvent[];
 };
 
 export type SeedThread = {
@@ -104,6 +125,65 @@ export type SeedData = {
   dailySummary: { periodStart: Date; text: string };
 };
 
+/**
+ * The seed's helpers, for a caller that adds threads of its own after the seed's (the
+ * public demo does). Threads added here come last, so the seed's own keep their order.
+ */
+export type SeedKit = {
+  me: Person;
+  HOUR: number;
+  DAY: number;
+  ago: (ms: number) => Date;
+  ahead: (ms: number) => Date;
+  localTime: (days: number, hhmm: string) => Date;
+  daysUntil: (weekday: number) => number;
+  dayMonth: (date: Date) => string;
+  conversation: (opts: {
+    other: Person;
+    count: number;
+    lastAt: Date;
+    spacing?: number;
+    lastFrom?: "other" | "me";
+    labels?: string[];
+    attachments?: string[];
+  }) => SeedMessage[];
+  note: (
+    category: Exclude<NoteCategory, "SKIPPED">,
+    fields: {
+      title: string;
+      summary: string;
+      messages: SeedMessage[];
+      gists: string[];
+      why: string[];
+      task?: string;
+      actionKind?: ActionKind;
+      due?: Date;
+      waiting?: { text: string; askedAt: Date }[];
+      keyDates?: { date: Date; label: string }[];
+      status?: NoteStatus;
+      events?: SeedEvent[];
+      rejectReasons?: RejectReason[];
+    },
+  ) => SeedNote;
+  skipped: (subject: string, reason: SkipReason) => SeedNote;
+  add: (
+    subject: string,
+    messages: SeedMessage[],
+    n: SeedNote | null,
+    state?: AnalysisState,
+  ) => string;
+  bot: (name: string, email: string) => Person;
+};
+
+export type SeedExtension = (kit: SeedKit) => {
+  /** People with a company, for the Contacts list. */
+  people?: Person[];
+  /** More threads pinned to "Mudança de janeiro". */
+  pins?: { gmailThreadId: string; score: number }[];
+  /** The daily summary's text, from every thread (the seed's own text counts only its notes). */
+  dailySummary?: (threads: readonly SeedThread[]) => string;
+};
+
 /** "2026-12-14" in São Paulo, for dates inside the LLM output. */
 function isoDay(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: SEED_TIME_ZONE }).format(date);
@@ -119,9 +199,22 @@ function dayMonth(date: Date): string {
   return `${day}/${month}`;
 }
 
-export function buildSeed(now: Date): SeedData {
+/** Days of conversation text per message, roughly: a business email after cleaning. */
+const CHARS_PER_MESSAGE = 1650;
+
+export function buildSeed(now: Date, extend?: SeedExtension): SeedData {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const ahead = (ms: number) => new Date(now.getTime() + ms);
+  /** A São Paulo wall-clock time, `days` local days from today (UTC−3, no DST since 2019). */
+  const localTime = (days: number, hhmm: string) =>
+    new Date(`${isoDay(ahead(days * DAY))}T${hhmm}:00-03:00`);
+  /** Days from today to the next given weekday (0 = Sunday), 1 to 7. */
+  const daysUntil = (weekday: number) => {
+    for (let days = 1; days <= 7; days += 1) {
+      if (new Date(`${isoDay(ahead(days * DAY))}T12:00:00Z`).getUTCDay() === weekday) return days;
+    }
+    return 7;
+  };
   let counter = 0;
   const gmailId = () => `seed${(++counter).toString(16).padStart(12, "0")}`;
 
@@ -182,6 +275,8 @@ export function buildSeed(now: Date): SeedData {
       waiting?: { text: string; askedAt: Date }[];
       keyDates?: { date: Date; label: string }[];
       status?: NoteStatus;
+      events?: SeedEvent[];
+      rejectReasons?: RejectReason[];
     },
   ): SeedNote {
     const output: SeedOutput = {
@@ -210,6 +305,10 @@ export function buildSeed(now: Date): SeedData {
       dueDate: fields.due ? dateOnly(fields.due) : null,
       output,
       status: fields.status ?? "OPEN",
+      override: "NONE",
+      threadChars: fields.messages.length * CHARS_PER_MESSAGE,
+      rejectReasons: fields.rejectReasons ?? [],
+      events: fields.events ?? [],
     };
   }
 
@@ -225,6 +324,10 @@ export function buildSeed(now: Date): SeedData {
       dueDate: null,
       output: null,
       status: "OPEN",
+      override: "NONE",
+      threadChars: CHARS_PER_MESSAGE,
+      rejectReasons: [],
+      events: [],
     };
   }
 
@@ -250,6 +353,17 @@ export function buildSeed(now: Date): SeedData {
 
   const priceLock = ahead(3 * DAY);
   const dana = conversation({ other: people.dana, count: 5, lastAt: ago(2 * HOUR) });
+  // Overlaps the interview on purpose, so the Agenda's side-by-side layout has a case.
+  const danaCall: SeedEvent = {
+    title: "Call de renovação com a Northwind",
+    start: localTime(daysUntil(4), "10:30"),
+    end: localTime(daysUntil(4), "11:00"),
+    allDay: false,
+    location: "Zoom (link no e-mail)",
+    participants: ["Dana Reyes"],
+    status: "AWAITING_REPLY",
+    reason: "A Dana sugeriu uma call para fechar a renovação e espera sua resposta.",
+  };
   add(
     "Renovação Northwind — 1º trimestre",
     dana,
@@ -266,6 +380,7 @@ export function buildSeed(now: Date): SeedData {
       ],
       waiting: [{ text: "Confirmar o upgrade de 3 licenças", askedAt: ago(2 * HOUR) }],
       keyDates: [{ date: priceLock, label: "Último dia com o preço travado" }],
+      events: [danaCall],
       why: ["A Dana fez uma pergunta direta a você.", "Há um prazo de preço."],
     }),
   );
@@ -330,6 +445,18 @@ export function buildSeed(now: Date): SeedData {
         { text: "Dizer se conduz a etapa de system design", askedAt: ago(5 * HOUR) },
       ],
       why: ["A Priya fez duas perguntas a você."],
+      events: [
+        {
+          title: "Entrevista: etapa de system design",
+          start: localTime(daysUntil(4), "10:00"),
+          end: localTime(daysUntil(4), "11:30"),
+          allDay: false,
+          location: "Google Meet (link no e-mail)",
+          participants: ["Priya Natarajan", "Candidato da vaga de engenharia"],
+          status: "PROPOSED",
+          reason: "A Priya propôs quinta às 10h e perguntou se você ainda conduz a etapa.",
+        },
+      ],
     }),
   );
 
@@ -355,6 +482,18 @@ export function buildSeed(now: Date): SeedData {
       ],
       keyDates: [{ date: launch, label: "Lançamento" }],
       why: ["Novidade relevante do seu time, sem pedido para você."],
+      events: [
+        {
+          title: "Lançamento do produto",
+          start: dateOnly(launch),
+          end: dateOnly(launch),
+          allDay: true,
+          location: null,
+          participants: ["Sam Okafor"],
+          status: "CONFIRMED",
+          reason: "Design e engenharia confirmaram a data de lançamento.",
+        },
+      ],
     }),
   );
 
@@ -418,6 +557,8 @@ export function buildSeed(now: Date): SeedData {
     }),
   );
 
+  const bot = (name: string, email: string): Person => ({ name, email });
+
   // ─── Edge cases for the UI ────────────────────────────────────────────────
 
   // A note the user marked "Concluído": not on the board.
@@ -432,6 +573,19 @@ export function buildSeed(now: Date): SeedData {
       gists: ["Enviou o orçamento.", "Você pediu um ajuste.", "Mandou a versão final."],
       why: ["A Júlia pediu sua aprovação."],
       status: "DONE",
+      // A resolved note's event still shows in the Agenda (PRD 0002 req. 44).
+      events: [
+        {
+          title: "Evento de fim de ano",
+          start: localTime(9, "19:00"),
+          end: localTime(9, "23:00"),
+          allDay: false,
+          location: "Terraço do escritório",
+          participants: ["Júlia Prado", "Todo o time"],
+          status: "CONFIRMED",
+          reason: "O orçamento foi aprovado e a Júlia confirmou a data do evento.",
+        },
+      ],
     }),
   );
 
@@ -451,6 +605,11 @@ export function buildSeed(now: Date): SeedData {
       dueDate: null,
       output: null,
       status: "OPEN",
+      override: "NONE",
+      // A failed analysis counts no time saved (PRD 0002 req. 34).
+      threadChars: 0,
+      rejectReasons: [],
+      events: [],
     },
     "FAILED",
   );
@@ -471,9 +630,150 @@ export function buildSeed(now: Date): SeedData {
     "NOT_NEEDED",
   );
 
+  // ─── v2: rejected notes (Stats › Rejeitados, PRD 0002 §4.7) ───────────────
+
+  const webinar = conversation({
+    other: bot("Eventos Online", "convites@eventos.example"),
+    count: 1,
+    lastAt: ago(DAY + 2 * HOUR),
+  });
+  add(
+    "Webinar: produtividade com IA",
+    webinar,
+    note("GOOD_TO_KNOW", {
+      title: "Webinar sobre produtividade com IA na terça",
+      summary: "Convite aberto para um webinar gratuito. Não tem relação com o seu trabalho.",
+      messages: webinar,
+      gists: ["Convidou para o webinar."],
+      why: ["Parece uma novidade relevante."],
+      status: "REJECTED",
+      rejectReasons: ["WRONG_CATEGORY"],
+    }),
+  );
+
+  const cadastro = conversation({
+    other: bot("Banco Exemplo", "avisos@banco.example"),
+    count: 1,
+    lastAt: ago(3 * DAY + 5 * HOUR),
+  });
+  add(
+    "Atualize seus dados cadastrais",
+    cadastro,
+    note("NEEDS_ACTION", {
+      title: "Atualizar o cadastro no banco",
+      summary: "O banco pede que você revise seus dados.",
+      task: "preencher o formulário de cadastro",
+      actionKind: "FORM",
+      messages: cadastro,
+      gists: ["Pediu a atualização do cadastro."],
+      why: ["Pede que você preencha um formulário."],
+      status: "REJECTED",
+      rejectReasons: ["WRONG_CATEGORY", "BAD_SUMMARY"],
+    }),
+  );
+
+  const oferta = conversation({
+    other: bot("Loja Online", "ofertas@loja.example"),
+    count: 1,
+    lastAt: ago(5 * DAY),
+  });
+  const ofertaEnd = ahead(2 * DAY);
+  add(
+    "Sua oferta exclusiva termina sexta",
+    oferta,
+    note("DEADLINE", {
+      title: `Oferta exclusiva termina em ${dayMonth(ofertaEnd)}`,
+      summary: "A loja oferece 20% de desconto até sexta.",
+      due: ofertaEnd,
+      messages: oferta,
+      gists: ["Anunciou a oferta."],
+      keyDates: [{ date: ofertaEnd, label: "Fim da oferta" }],
+      why: ["Tem uma data limite."],
+      status: "REJECTED",
+      rejectReasons: ["OUT_OF_PERIOD"],
+    }),
+  );
+
+  const parceria = conversation({ other: people.rafael, count: 2, lastAt: ago(12 * DAY) });
+  add(
+    "Parceria para o 1º semestre",
+    parceria,
+    note("NEEDS_REPLY", {
+      title: "O Rafael quer saber da parceria",
+      summary: "O Rafael perguntou algo sobre a parceria.",
+      messages: parceria,
+      gists: ["Você mandou a proposta.", "Respondeu com perguntas."],
+      why: ["O Rafael fez uma pergunta."],
+      status: "REJECTED",
+      rejectReasons: ["BAD_SUMMARY"],
+    }),
+  );
+
+  // Before v2: "Não é importante" (no reason). Stats counts it as a rejection (req. 17).
+  const pesquisa = conversation({
+    other: bot("Pesquisa de Clima", "pesquisa@clima.example"),
+    count: 1,
+    lastAt: ago(10 * DAY),
+  });
+  add("Responda a pesquisa de clima", pesquisa, {
+    ...note("NEEDS_ACTION", {
+      title: "Responder a pesquisa de clima",
+      summary: "O RH pede que você responda a pesquisa anual.",
+      task: "responder a pesquisa",
+      actionKind: "FORM",
+      messages: pesquisa,
+      gists: ["Mandou o link da pesquisa."],
+      why: ["Pede que você preencha um formulário."],
+    }),
+    category: "SKIPPED",
+    skipReason: "OTHER",
+    override: "NOT_IMPORTANT",
+  });
+
+  // ─── v2: the last month, for Stats' charts ────────────────────────────────
+  // Notes already resolved or expired, spread over 8 to 28 days ago, so "Últimos 30 dias"
+  // has a bar on most days. Never on the board.
+
+  const history: [number, Exclude<NoteCategory, "SKIPPED">, NoteStatus, string, Person, number][] =
+    [
+      [8, "GOOD_TO_KNOW", "EXPIRED", "Novo processo de reembolso", people.rh, 2],
+      [9, "NEEDS_REPLY", "DONE", "Agenda da reunião trimestral", people.sam, 4],
+      [10, "NEEDS_ACTION", "DONE", "Assinar o termo de confidencialidade", people.lena, 2],
+      [11, "DEADLINE", "DONE", "Entrega do relatório de novembro", people.marco, 3],
+      [13, "GOOD_TO_KNOW", "EXPIRED", "Resultados da pesquisa de satisfação", people.acme, 1],
+      [14, "NEEDS_REPLY", "DONE", "Feedback sobre o protótipo", people.dana, 6],
+      [15, "NEEDS_ACTION", "DONE", "Enviar o comprovante de endereço", people.harbor, 2],
+      [17, "GOOD_TO_KNOW", "EXPIRED", "Mudança no horário do escritório", people.rh, 1],
+      [18, "DEADLINE", "DONE", "Renovação do seguro do carro", people.rafael, 2],
+      [20, "NEEDS_REPLY", "DONE", "Convite para palestrar no meetup", people.priya, 3],
+      [22, "GOOD_TO_KNOW", "EXPIRED", "Novo parceiro de logística", people.julia, 2],
+      [24, "NEEDS_ACTION", "DONE", "Baixar o extrato anual", people.acme, 1],
+      [25, "NEEDS_REPLY", "DONE", "Aprovação do roadmap de janeiro", people.sam, 8],
+      [27, "DEADLINE", "DONE", "Declaração de imposto do 3º tri", people.marco, 4],
+    ];
+  for (const [daysAgo, category, status, subject, other, count] of history) {
+    const lastAt = ago(daysAgo * DAY + 3 * HOUR);
+    const messages = conversation({ other, count, lastAt });
+    const due = category === "DEADLINE" ? new Date(lastAt.getTime() + 5 * DAY) : undefined;
+    add(
+      subject,
+      messages,
+      note(category, {
+        title: subject,
+        summary: `Resumo de ${subject.toLowerCase()}.`,
+        messages,
+        gists: [],
+        why: ["Exemplo do último mês."],
+        task: category === "NEEDS_ACTION" ? subject.toLowerCase() : undefined,
+        due,
+        keyDates: due ? [{ date: due, label: "Prazo" }] : [],
+        status,
+      }),
+    );
+  }
+
   // ─── Skipped (the design's strip shows newsletters, notifications, receipts, promos) ──
 
-  const bot = (name: string, email: string): Person => ({ name, email });
   const skippedThreads: [string, SkipReason, Person][] = [
     [
       "Sua newsletter semanal de produto",
@@ -517,6 +817,38 @@ export function buildSeed(now: Date): SeedData {
     );
   });
 
+  // Older newsletters and notifications, for the Ignorados slice over the month.
+  for (let i = 0; i < 10; i += 1) {
+    const daysAgo = 8 + i * 2;
+    const subject = `Boletim semanal nº ${200 + i}`;
+    add(
+      subject,
+      conversation({
+        other: bot("Boletim do Setor", "boletim@setor.example"),
+        count: 1,
+        lastAt: ago(daysAgo * DAY + 9 * HOUR),
+        labels: ["CATEGORY_UPDATES"],
+      }),
+      skipped(subject, i % 2 === 0 ? "NEWSLETTER" : "NOTIFICATION"),
+    );
+  }
+
+  const extra = extend?.({
+    me,
+    HOUR,
+    DAY,
+    ago,
+    ahead,
+    localTime,
+    daysUntil,
+    dayMonth,
+    conversation,
+    note,
+    skipped,
+    add,
+    bot,
+  });
+
   const onBoard = threads.filter(
     (t) => t.note && t.note.category !== "SKIPPED" && t.note.status === "OPEN",
   ).length;
@@ -525,18 +857,20 @@ export function buildSeed(now: Date): SeedData {
     threads,
     extraContacts: [{ person: people.carlos, lastEmailAt: ago(45 * DAY), emailsFromUser: 4 }],
     companies: Object.fromEntries(
-      Object.values(people)
+      [...Object.values(people), ...(extra?.people ?? [])]
         .filter((p): p is Person & { company: string } => "company" in p && !!p.company)
         .map((p) => [p.email, p.company]),
     ),
     customBoard: {
       name: "Mudança de janeiro",
       goal: "Quero acompanhar tudo da mudança de apartamento em janeiro: contrato, transportadora e vistoria.",
-      pins: [{ gmailThreadId: harborId, score: 0.92 }],
+      pins: [{ gmailThreadId: harborId, score: 0.92 }, ...(extra?.pins ?? [])],
     },
     dailySummary: {
       periodStart: ago(21 * HOUR),
-      text: `O Pinbox leu ${threads.length} e-mails novos. ${onBoard} deles importam: duas pessoas esperam sua resposta, dois pedem uma ação que não é responder, dois prazos vencem este mês e algumas novidades valem a pena saber. Newsletters, recibos e notificações ficam em Ignorados.`,
+      text:
+        extra?.dailySummary?.(threads) ??
+        `O Pinbox leu ${threads.filter((t) => t.messages.at(-1)!.sentAt >= ago(7 * DAY)).length} e-mails novos. ${onBoard} deles importam: duas pessoas esperam sua resposta, dois pedem uma ação que não é responder, dois prazos vencem este mês e algumas novidades valem a pena saber. Newsletters, recibos e notificações ficam em Ignorados.`,
     },
   };
 }

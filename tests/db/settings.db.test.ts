@@ -26,6 +26,7 @@ describe("updateSettings (task 10.1)", () => {
       ok: true,
       patch: { tiltNotes: false, dailySummaryTime: "18:00" },
       movedNotes: 0,
+      widenedWindow: false,
     });
     expect(await getSettingsView(userId, db)).toEqual({
       ...DEFAULT_SETTINGS,
@@ -52,5 +53,28 @@ describe("updateSettings (task 10.1)", () => {
     expect(await getSettingsView(bare, db)).toEqual(DEFAULT_SETTINGS);
     await updateSettings(db, bare, { aiLanguage: "EN" });
     expect((await getSettingsView(bare, db)).aiLanguage).toBe("EN");
+  });
+
+  it("reports a wider reading window, so its threads get queued (task 3.2)", async () => {
+    const widened = async (days: 30 | 15 | 7 | 3 | 1) => {
+      const result = await updateSettings(db, userId, { readWindowDays: days });
+      return result.ok && result.widenedWindow;
+    };
+    await expect(widened(30)).resolves.toBe(true); // 7 → 30
+    await expect(widened(30)).resolves.toBe(false); // unchanged
+    await expect(widened(3)).resolves.toBe(false); // narrower: nothing to queue (D39)
+    await expect(widened(15)).resolves.toBe(true);
+    const other = await updateSettings(db, userId, { tiltNotes: false });
+    expect(other.ok && other.widenedWindow).toBe(false);
+  });
+
+  it("saves the reading window, 7 days by default (task 1.5 of tasks-0002, D28)", async () => {
+    expect((await getSettingsView(userId, db)).readWindowDays).toBe(7);
+    await updateSettings(db, userId, { readWindowDays: 30 });
+    expect((await getSettingsView(userId, db)).readWindowDays).toBe(30);
+    // The database refuses any other value, even past the app's own check.
+    await expect(
+      db.settings.update({ where: { userId }, data: { readWindowDays: 14 } }),
+    ).rejects.toThrow(/settings_read_window_days_check/);
   });
 });

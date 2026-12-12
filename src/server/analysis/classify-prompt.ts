@@ -30,6 +30,15 @@ export function todayLine(now: Date, timeZone: string): string {
   }
 }
 
+function safeZone(timeZone: string): string {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return timeZone;
+  } catch {
+    return "America/Sao_Paulo";
+  }
+}
+
 export type ClassifyInput = {
   subject: string;
   /** Cleaned messages, any order. */
@@ -51,7 +60,13 @@ export function buildClassifyPrompt(
   input: ClassifyInput,
   template: PromptTemplate = loadPrompt("classify-thread"),
 ): ClassifyPrompt {
-  const thread = fitThread(input.subject, input.messages);
+  // v1 saw UTC dates; from v2 on, message dates are in the user's time zone (D47).
+  const thread = fitThread(
+    input.subject,
+    input.messages,
+    undefined,
+    template.id === "classify-thread.v1" ? undefined : safeZone(input.timeZone),
+  );
   const rendered = renderPrompt(template, {
     language: AI_LANGUAGE_NAMES[input.aiLanguage],
     user_email: input.userEmail,

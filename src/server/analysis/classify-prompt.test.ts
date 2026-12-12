@@ -24,6 +24,7 @@ const message = (over: Partial<CleanMessage> = {}): CleanMessage => ({
   isFromUser: false,
   attachmentNames: [],
   text: "Oi! Você confirma a reunião de sexta?",
+  fullChars: 100,
   ...over,
 });
 
@@ -70,7 +71,7 @@ describe("classify-thread.v1", () => {
 describe("buildClassifyPrompt", () => {
   it("fills the thread, the user, the date and the language", () => {
     const built = buildClassifyPrompt(input);
-    expect(built.id).toBe("classify-thread.v1");
+    expect(built.id).toBe("classify-thread.v2");
     expect(built.system).toContain("in Brazilian Portuguese (pt-BR)");
     expect(built.system).toContain(
       "Today is 2026-12-10 (Thursday) in the user's time zone (America/Sao_Paulo)",
@@ -82,6 +83,21 @@ describe("buildClassifyPrompt", () => {
     expect(built.system).not.toMatch(/\{\{/);
     expect(built.prompt).not.toMatch(/\{\{/);
     expect(built.omitted).toBe(0);
+  });
+
+  it("gives message dates in the user's time zone from v2 on, and UTC to v1 (D47)", () => {
+    // 13:00 UTC is 10:00 in São Paulo.
+    expect(buildClassifyPrompt(input).prompt).toContain("Date: 2026-12-09 10:00 (Wednesday)");
+    const v1 = buildClassifyPrompt(input, loadPrompt("classify-thread", undefined, 1));
+    expect(v1.id).toBe("classify-thread.v1");
+    expect(v1.prompt).toContain("Date: 2026-12-09T13:00:00.000Z");
+  });
+
+  it("asks v2 for events with concrete dates only", () => {
+    const { system } = buildClassifyPrompt(input);
+    expect(system).toContain("## Events");
+    expect(system).toContain('"semana que vem" or "em breve" is not');
+    expect(system).toContain("`YYYY-MM-DDTHH:MM`");
   });
 
   it.each(Object.values(AiLanguage))("writes in the Settings language: %s", (aiLanguage) => {

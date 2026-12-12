@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -7,15 +7,13 @@ import {
   GMAIL_API_BASE,
   GmailWriteBlockedError,
 } from "@/server/gmail/guard";
+import { appSourceFiles, isTestFile, root } from "./source-files";
 
 // PRD req. 8: Pinbox never sends, changes, moves, labels or deletes email.
 // This test reads every source file in src/ and worker/ and fails if any of them
 // could call a Gmail write endpoint. It also checks the runtime guard that every
 // Gmail request passes through.
 
-const root = path.resolve(import.meta.dirname, "../..");
-const scanned = ["src", "worker"];
-const skipped = new Set([path.join(root, "src", "generated")]);
 const guardFile = path.join(root, "src", "server", "gmail", "guard.ts");
 
 /** Gmail write endpoints, as path segments (users.messages.send → /send, and so on). */
@@ -35,19 +33,6 @@ const FORBIDDEN_PACKAGE = /^(googleapis|@googleapis\/.+)$/;
 const WRITE_SCOPE =
   /googleapis\.com\/auth\/gmail\.(modify|send|compose|insert|labels|settings\.\w+|metadata)|mail\.google\.com(?!\/mail\/)/;
 const GMAIL_HOST = /gmail\.googleapis\.com/;
-
-function sourceFiles(dir: string): string[] {
-  if (skipped.has(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(full);
-    return /\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) ? [full] : [];
-  });
-}
-
-function isTestFile(file: string): boolean {
-  return /\.test\.tsx?$/.test(file);
-}
 
 type Finding = { line: number; problem: string };
 
@@ -110,7 +95,7 @@ function scan(fileName: string, text: string, opts: { isTest: boolean; isGuard: 
 }
 
 describe("Gmail is read-only in the source (PRD req. 8)", () => {
-  const files = scanned.flatMap((dir) => sourceFiles(path.join(root, dir)));
+  const files = appSourceFiles();
 
   it("found the source files (sanity check)", () => {
     expect(files.length).toBeGreaterThan(20);

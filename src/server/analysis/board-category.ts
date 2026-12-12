@@ -44,6 +44,18 @@ const SWITCH: Record<Exclude<NoteCategory, "SKIPPED">, keyof CategorySwitches> =
   GOOD_TO_KNOW: "showGoodToKnow",
 };
 
+/**
+ * The board's categories whose Settings switch is off: their notes go to Skipped, and
+ * the board hides their filter button.
+ */
+export function switchedOffCategories(
+  switches: CategorySwitches,
+): Exclude<NoteCategory, "SKIPPED">[] {
+  return (Object.keys(SWITCH) as Exclude<NoteCategory, "SKIPPED">[]).filter(
+    (category) => !switches[SWITCH[category]],
+  );
+}
+
 /** Skip reasons that "Newsletters e promoções" brings onto the board as Good to know. */
 const NEWSLETTER_REASONS: ReadonlySet<SkipReason> = new Set(["NEWSLETTER", "PROMOTION"]);
 
@@ -84,13 +96,15 @@ export function boardCategory(
  * A note's status after the thread is analyzed again. A note the user finished
  * ("Concluído") or that left the board on its own comes back only when someone wrote
  * after that; otherwise it stays where it was. The lifecycle (4.6) runs after each sync
- * and expires it again if its rule still applies.
+ * and expires it again if its rule still applies. A note the user rejected stays rejected,
+ * whatever arrives later (D41).
  */
 export function statusAfterAnalysis(
   current: { status: NoteStatus; statusChangedAt: Date | null } | null,
   lastInboundAt: Date | null,
 ): { status: NoteStatus; reopened: boolean } {
   if (!current || current.status === "OPEN") return { status: "OPEN", reopened: false };
+  if (current.status === "REJECTED") return { status: "REJECTED", reopened: false };
   const changed = current.statusChangedAt;
   if (changed && lastInboundAt && lastInboundAt.getTime() > changed.getTime()) {
     return { status: "OPEN", reopened: true };

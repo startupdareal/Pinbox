@@ -74,6 +74,7 @@ async function AutosavedSections() {
         saveAction={saveSettings}
       />
       <ScheduleSection
+        readWindowDays={settings.readWindowDays}
         syncFrequency={settings.syncFrequency}
         dailySummaryTime={settings.dailySummaryTime}
         saveAction={saveSettings}

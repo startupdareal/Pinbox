@@ -2,7 +2,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "../db";
 import { enqueue } from "../jobs/queue";
 import { log as rootLog, type Logger } from "../log";
-import { analysisCutoff } from "./window";
+import { analysisCutoff, savedReadWindowDays } from "./window";
 
 // Task 5.4: threads wait as PENDING while there is no working AI connection (none saved,
 // or one marked "Erro" by 3.8). Nothing is lost meanwhile: sync keeps saving threads and
@@ -14,7 +14,7 @@ import { analysisCutoff } from "./window";
 // thread already waiting in the queue isn't added twice.
 
 export type AnalyzePendingDeps = {
-  db: Pick<PrismaClient, "llmConnection" | "thread">;
+  db: Pick<PrismaClient, "llmConnection" | "thread" | "settings">;
   queueThread: (payload: { userId: string; threadId: string }) => Promise<unknown>;
   log: Logger;
   now: () => Date;
@@ -42,12 +42,13 @@ export async function queuePendingThreads(
   });
   if (connection?.status !== "CONNECTED") return { status: "skipped", reason: "no_llm" };
 
+  const days = await savedReadWindowDays(deps.db, userId);
   const pending = await deps.db.thread.findMany({
-    // D25: only the last 7 days; older threads wait for a new message.
+    // Only the saved reading window (PRD 0002 req. 9); older threads wait.
     where: {
       userId,
       analysisState: "PENDING",
-      lastMessageAt: { gte: analysisCutoff(deps.now()) },
+      lastMessageAt: { gte: analysisCutoff(deps.now(), days) },
     },
     // Newest first, so the board fills from the top.
     orderBy: { lastMessageAt: "desc" },

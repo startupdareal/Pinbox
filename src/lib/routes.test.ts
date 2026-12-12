@@ -8,6 +8,9 @@ describe("sidebarSection", () => {
     ["/conversa/abc", { kind: "board" }], // conversation pages keep "Quadro" active
     ["/contatos", { kind: "contacts" }],
     ["/configuracoes", { kind: "settings" }],
+    ["/stats", { kind: "stats" }],
+    ["/agenda", { kind: "agenda" }],
+    ["/agenda/0193-event/ics", { kind: "agenda" }],
     ["/quadros/novo", { kind: "new-board" }],
     ["/quadros/0193-board", { kind: "custom-board", boardId: "0193-board" }],
     ["/entrar", { kind: "none" }],

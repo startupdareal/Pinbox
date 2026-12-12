@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createLogger } from "../log";
 import { createFakeAdapter, type FakeReply } from "./adapters/fake";
+import type { LlmCallRow } from "./call-log";
 import { kindFromStatus, LlmError } from "./errors";
 import {
   defaultTimeoutMs,
@@ -214,6 +215,96 @@ describe("generateJson", () => {
     for (const secret of [EMAIL_TEXT, "Renovação Northwind", connection.apiKey!, "nope"]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("generateJson records each provider request (PRD 0002 req. 55; task 2.1)", () => {
+  const record = { userId: "u1", threadId: "t1", purpose: "CLASSIFY" } as const;
+
+  function recording(replies: FakeReply[], recordCall?: GatewayDeps["recordCall"]) {
+    const rows: LlmCallRow[] = [];
+    const lines: string[] = [];
+    const deps: GatewayDeps = {
+      adapters: { ANTHROPIC: createFakeAdapter(replies) },
+      log: createLogger({ level: "debug", sink: (line) => void lines.push(line) }),
+      recordCall: recordCall ?? (async (row) => void rows.push(row)),
+    };
+    const run = (extra: Partial<GenerateJsonInput<Answer>> = {}) =>
+      generateJson<Answer>(
+        {
+          connection,
+          schema,
+          schemaName: "thread_analysis",
+          system: "Você classifica e-mails.",
+          prompt: `E-mail:\n${EMAIL_TEXT}`,
+          maxOutputTokens: 800,
+          record,
+          ...extra,
+        },
+        deps,
+      );
+    return { rows, lines, run };
+  }
+
+  it("writes one row with the provider's counts and the latency", async () => {
+    const { rows, run } = recording([valid]);
+    await run();
+    expect(rows).toEqual([
+      {
+        ...record,
+        provider: "ANTHROPIC",
+        model: "fake-model",
+        tokensIn: `E-mail:\n${EMAIL_TEXT}`.length,
+        tokensOut: valid.length,
+        latencyMs: expect.any(Number),
+        ok: true,
+      },
+    ]);
+  });
+
+  it("writes a row per attempt: the invalid answer is its own failed row (D44)", async () => {
+    const { rows, run } = recording(["nope", valid]);
+    await run();
+    expect(rows.map((row) => row.ok)).toEqual([false, true]);
+  });
+
+  it("estimates tokens as characters ÷ 3 when the provider gives none", async () => {
+    const answer = JSON.stringify({ category: "GOOD_TO_KNOW", title: "Aviso" });
+    const { rows, run } = recording([() => answer]);
+    await run();
+    const sent = "Você classifica e-mails.".length + `E-mail:\n${EMAIL_TEXT}`.length;
+    expect(rows[0]).toMatchObject({
+      tokensIn: Math.ceil(sent / 3),
+      tokensOut: Math.ceil(answer.length / 3),
+    });
+  });
+
+  it("records a provider failure with no tokens, then still throws it", async () => {
+    const { rows, run } = recording([new LlmError("RATE_LIMITED", "429")]);
+    await expect(run()).rejects.toMatchObject({ kind: "RATE_LIMITED" });
+    expect(rows).toEqual([
+      expect.objectContaining({ model: "claude-sonnet-5-5", tokensIn: 0, tokensOut: 0, ok: false }),
+    ]);
+  });
+
+  it("records nothing without a context, and never the prompt or the answer", async () => {
+    const { rows, run } = recording([valid]);
+    await run({ record: undefined });
+    expect(rows).toEqual([]);
+
+    const withContext = recording([valid]);
+    await withContext.run();
+    const stored = JSON.stringify(withContext.rows);
+    expect(stored).not.toContain("Oi Ana");
+    expect(stored).not.toContain("Renovação");
+  });
+
+  it("still answers when the row can't be written, and logs that", async () => {
+    const { lines, run } = recording([valid], async () => {
+      throw new Error("database down");
+    });
+    await expect(run()).resolves.toMatchObject({ data: { title: "Renovação Northwind" } });
+    expect(lines.join("\n")).toContain("llm call not recorded");
   });
 });
 

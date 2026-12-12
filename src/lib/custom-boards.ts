@@ -52,3 +52,14 @@ export function nameError(text: string): string | null {
   if (length > NAME_MAX) return nameErrors.tooLong;
   return null;
 }
+
+/** When the LLM can't name the board: the goal's first words. */
+export function nameFromGoal(goal: string): string {
+  const words = goal
+    .replace(/[.,;:!?]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4);
+  const name = words.join(" ").slice(0, NAME_MAX).trim();
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : PLACEHOLDER_BOARD_NAME;
+}

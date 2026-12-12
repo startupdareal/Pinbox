@@ -41,6 +41,9 @@ model User {
   customBoards   CustomBoard[]
   feedbackEvents FeedbackEvent[]
   dailySummaries DailySummary[]
+  calendarEvents CalendarEvent[]
+  llmCalls       LlmCall[]
+  timeEntries    TimeSavedEntry[]
 
   @@map("users")
 }
@@ -136,6 +139,9 @@ model Settings {
   /// When the time zone was last set, from the browser on the first visit or by the user
   /// in Settings. Null: still the default, so the browser's zone replaces it (10.5).
   timeZoneSetAt DateTime?  @map("time_zone_set_at") @db.Timestamptz(3)
+
+  // Período de leitura (PRD 0002 req. 5–9): 30, 15, 7, 3 or 1 (a database check, D28).
+  readWindowDays Int @default(7) @map("read_window_days")
 
   // Aparência (D14)
   tiltNotes Boolean @default(true) @map("tilt_notes")
@@ -244,6 +250,8 @@ model Thread {
   contacts ThreadContact[]
   pins     CustomBoardPin[]
   feedback FeedbackEvent[]
+  events   CalendarEvent[]
+  llmCalls LlmCall[]
 
   @@unique([userId, gmailThreadId])
   @@index([userId, lastMessageAt(sort: Desc)])
@@ -317,6 +325,16 @@ model Note {
   status   NoteStatus   @default(OPEN)
   override NoteOverride @default(NONE)
 
+  /// Characters of the cleaned conversation text the AI read, before the D19 budget cut
+  /// (PRD 0002 req. 31). Only the count: the text itself is never stored. 0 = unknown
+  /// (fallback notes and notes from before v2, D35), which counts as no time saved.
+  threadChars  Int       @default(0) @map("thread_chars")
+  /// Characters of the card text: title + summary + task (PRD 0002 req. 31).
+  cardChars    Int       @default(0) @map("card_chars")
+  /// The sentAt of the newest message a time-saved entry with time data covered (PRD 0004
+  /// req. 2, D72). Messages after it are new to the next analysis. Null until then.
+  coveredUntil DateTime? @map("covered_until") @db.Timestamptz(3)
+
   /// prompts/<name>.vN.md that produced this note, e.g. "classify-thread.v1".
   promptVersion String?      @map("prompt_version")
   llmProvider   LlmProvider? @map("llm_provider")
@@ -328,11 +346,40 @@ model Note {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread      Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  events      CalendarEvent[]
+  timeEntries TimeSavedEntry[]
 
   @@index([userId, status, category, sortAt(sort: Desc)])
   @@map("notes")
+}
+
+/// One analysis's share of a note's time saved (PRD 0004 req. 2, D71): the messages it
+/// covered that no earlier entry of the note did. Counts and a date only, never text.
+/// Stats adds entries up by `day`, joined to the note's current category and status (D75).
+model TimeSavedEntry {
+  id     String @id @default(uuid(7)) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  noteId String @map("note_id") @db.Uuid
+
+  /// Local day (Settings.timeZone when written, D87) of the newest message covered.
+  day        DateTime @db.Date
+  /// Cleaned characters of the newly covered messages (D73).
+  newChars   Int      @map("new_chars")
+  /// The card's characters after this analysis.
+  cardChars  Int      @map("card_chars")
+  /// A failed analysis or an unmeasured old note: counts in Coverage, not in Time (D74, D86).
+  noTimeData Boolean  @default(false) @map("no_time_data")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([userId, day])
+  @@index([noteId])
+  @@map("time_saved_entries")
 }
 
 enum NoteCategory {
@@ -367,6 +414,9 @@ enum NoteStatus {
   DONE
   /// Removed automatically (PRD req. 29).
   EXPIRED
+  /// "Rejeitar" (PRD 0002 req. 16): the AI got it wrong. Shown only in Stats › Rejeitados;
+  /// re-analysis never changes it (D41).
+  REJECTED
 }
 
 /// The user's correction, which later LLM runs must not undo.
@@ -478,26 +528,50 @@ model CustomBoardPin {
 
 /// Every feedback click, for the importance-accuracy metrics (PRD §8).
 model FeedbackEvent {
-  id       String       @id @default(uuid(7)) @db.Uuid
-  userId   String       @map("user_id") @db.Uuid
-  threadId String?      @map("thread_id") @db.Uuid
+  id       String         @id @default(uuid(7)) @db.Uuid
+  userId   String         @map("user_id") @db.Uuid
+  threadId String?        @map("thread_id") @db.Uuid
   kind     FeedbackKind
   /// The note's category when the user clicked.
   category NoteCategory
+  /// Only for REJECTED, which always has at least one (a database check enforces both).
+  reasons  RejectReason[] @default([])
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  thread Thread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+  /// The event behind a NOT_AN_EVENT (PRD 0002 req. 51).
+  calendarEventId String? @map("calendar_event_id") @db.Uuid
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread        Thread?        @relation(fields: [threadId], references: [id], onDelete: SetNull)
+  calendarEvent CalendarEvent? @relation(fields: [calendarEventId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
   @@map("feedback_events")
 }
 
 enum FeedbackKind {
+  /// "Não é importante" (0001). No longer offered since v2; old events count as rejections
+  /// without a reason in Stats (PRD 0002 req. 17).
   NOT_IMPORTANT
   DONE
   SHOULD_BE_ON_BOARD
+  /// "Onde erramos?" → "Enviar" (PRD 0002 req. 16). Always has at least one reason.
+  REJECTED
+  /// "Reabrir" on a resolved note (PRD 0002 req. 13).
+  REOPENED
+  /// "Não é um compromisso" in the Agenda (PRD 0002 req. 51).
+  NOT_AN_EVENT
+}
+
+/// Why a note was rejected, from the "Onde erramos?" dialog (PRD 0002 req. 15).
+enum RejectReason {
+  /// "Categorizado errado"
+  WRONG_CATEGORY
+  /// "Resumo não estava bom"
+  BAD_SUMMARY
+  /// "Fora do período selecionado"
+  OUT_OF_PERIOD
 }
 
 /// The paragraph at the top of the board (PRD req. 22–23). One per user per local day.
@@ -520,4 +594,87 @@ model DailySummary {
 
   @@unique([userId, date])
   @@map("daily_summaries")
+}
+
+// ─── Agenda (PRD 0002 §4.8) ──────────────────────────────────────────────────
+
+/// An appointment or deadline found in a thread (PRD 0002 req. 41–43). Pinbox-only: nothing
+/// is written to Google Calendar. Created by process-thread; removed with its thread.
+model CalendarEvent {
+  id       String @id @default(uuid(7)) @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  threadId String @map("thread_id") @db.Uuid
+  noteId   String @map("note_id") @db.Uuid
+
+  /// At most 60 characters, from the AI or the note title (deadlines).
+  title        String
+  /// UTC. All-day events hold the date at 00:00 UTC (D47).
+  start        DateTime            @db.Timestamptz(3)
+  end          DateTime            @db.Timestamptz(3)
+  allDay       Boolean             @default(false) @map("all_day")
+  location     String?
+  /// A list of names, as the AI gave them.
+  participants Json?
+  status       CalendarEventStatus
+  /// At most 120 characters: why it's an appointment.
+  reason       String
+  /// "Não é um compromisso" (req. 51): kept so re-analysis doesn't bring it back.
+  hidden       Boolean             @default(false)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread   Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  note     Note            @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  feedback FeedbackEvent[]
+
+  @@unique([threadId, start, title])
+  @@index([userId, start])
+  @@map("calendar_events")
+}
+
+enum CalendarEventStatus {
+  /// "Confirmado no e-mail"
+  CONFIRMED
+  /// "Proposto · falta confirmar"
+  PROPOSED
+  /// "Aguardando sua resposta"
+  AWAITING_REPLY
+  /// "Prazo": made from the note's due date (req. 42).
+  DEADLINE
+}
+
+// ─── LLM usage (PRD 0002 req. 55) ────────────────────────────────────────────
+
+/// One provider request made by the LLM gateway, for Stats › "Por baixo do capô".
+/// Counts and timings only: never the prompt or the response.
+model LlmCall {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  threadId  String?        @map("thread_id") @db.Uuid
+  purpose   LlmCallPurpose
+  provider  LlmProvider
+  model     String
+  /// From the provider, or characters ÷ 3 when it gives none (D19, D44).
+  tokensIn  Int            @map("tokens_in")
+  tokensOut Int            @map("tokens_out")
+  latencyMs Int            @map("latency_ms")
+  ok        Boolean
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thread Thread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("llm_calls")
+}
+
+enum LlmCallPurpose {
+  CLASSIFY
+  DAILY_SUMMARY
+  BOARD_NAME
+  BOARD_RELEVANCE
+  TEST
 }

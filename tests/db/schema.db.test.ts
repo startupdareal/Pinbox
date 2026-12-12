@@ -116,6 +116,20 @@ describe("database schema", () => {
       }),
       db.llmConnection.create({ data: { userId: user.id, provider: "OLLAMA" } }),
     ]);
+    const note = await db.note.create({
+      data: {
+        userId: user.id,
+        threadId: thread.id,
+        llmCategory: "NEEDS_REPLY",
+        category: "NEEDS_REPLY",
+        title: "A Northwind quer um sim",
+        summary: "Confirme o upgrade.",
+        sortAt: thread.lastMessageAt,
+      },
+    });
+    await db.timeSavedEntry.create({
+      data: { userId: user.id, noteId: note.id, day: new Date(), newChars: 900, cardChars: 120 },
+    });
 
     await db.user.delete({ where: { id: user.id } });
 
@@ -130,8 +144,51 @@ describe("database schema", () => {
       db.feedbackEvent.count(),
       db.googleAccount.count(),
       db.llmConnection.count(),
+      db.note.count(),
+      db.timeSavedEntry.count(),
     ]);
     expect(counts).toEqual(counts.map(() => 0));
+  });
+
+  it("deletes a note's time-saved entries with the note, and only them (PRD 0004, D71)", async () => {
+    const user = await createUser();
+    const notes = [];
+    for (const gmailThreadId of ["t1", "t2"]) {
+      const thread = await createThread(user.id, gmailThreadId);
+      notes.push(
+        await db.note.create({
+          data: {
+            userId: user.id,
+            threadId: thread.id,
+            llmCategory: "NEEDS_REPLY",
+            category: "NEEDS_REPLY",
+            title: "A Northwind quer um sim",
+            summary: "Confirme o upgrade.",
+            sortAt: thread.lastMessageAt,
+          },
+        }),
+      );
+    }
+    for (const note of notes) {
+      await db.timeSavedEntry.create({
+        data: {
+          userId: user.id,
+          noteId: note.id,
+          day: new Date("2026-12-11T00:00:00Z"),
+          newChars: 4200,
+          cardChars: 180,
+        },
+      });
+    }
+
+    await db.note.delete({ where: { id: notes[0].id } });
+    const left = await db.timeSavedEntry.findMany();
+    expect(left.map((e) => e.noteId)).toEqual([notes[1].id]);
+    expect(left[0]).toMatchObject({ newChars: 4200, cardChars: 180, noTimeData: false });
+
+    // A deleted thread takes its note, and the note its entries (D20).
+    await db.thread.delete({ where: { id: notes[1].threadId } });
+    expect(await db.timeSavedEntry.count()).toBe(0);
   });
 
   it("keeps feedback events when their thread is deleted", async () => {

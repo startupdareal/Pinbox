@@ -25,6 +25,29 @@ describe("seed", () => {
     expect(await db.settings.count()).toBe(1);
   });
 
+  it("writes the v2 data: character counts, feedback, events and LLM calls", async () => {
+    const summary = await seed(db, now);
+    // cardChars always matches the card text, like the backfill computes it.
+    const mismatched = await db.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM notes
+      WHERE card_chars <> char_length(title) + char_length(summary) + coalesce(char_length(task), 0)`;
+    expect(Number(mismatched[0].n)).toBe(0);
+    expect(await db.note.count({ where: { threadChars: { gt: 0 } } })).toBeGreaterThan(30);
+
+    const rejected = await db.note.count({ where: { status: "REJECTED" } });
+    expect(await db.feedbackEvent.count({ where: { kind: "REJECTED" } })).toBe(rejected);
+    expect(await db.feedbackEvent.count({ where: { kind: "NOT_IMPORTANT" } })).toBe(1);
+
+    // Every due date has its deadline event (PRD 0002 req. 42).
+    const withDue = await db.note.count({ where: { dueDate: { not: null } } });
+    expect(await db.calendarEvent.count({ where: { status: "DEADLINE" } })).toBe(withDue);
+    expect(await db.calendarEvent.count()).toBe(summary.calendarEvents);
+    expect(summary.calendarEvents).toBeGreaterThan(withDue);
+
+    expect(await db.llmCall.count()).toBe(summary.llmCalls);
+    expect(await db.llmCall.count({ where: { ok: false } })).toBe(2);
+  });
+
   it("can run twice without duplicating anything", async () => {
     await seed(db, now);
     const counts = async () =>

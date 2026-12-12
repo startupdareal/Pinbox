@@ -60,7 +60,7 @@ async function makeUser(email: string) {
       lastMessageAt: at,
     },
   });
-  await db.note.create({
+  const note = await db.note.create({
     data: {
       userId: id,
       threadId: thread.id,
@@ -70,6 +70,9 @@ async function makeUser(email: string) {
       summary: "…",
       sortAt: at,
     },
+  });
+  await db.timeSavedEntry.create({
+    data: { userId: id, noteId: note.id, day: at, newChars: 2400, cardChars: 150 },
   });
   const contact = await db.contact.create({
     data: { userId: id, email: `c${seq}@exemplo.com`, lastEmailAt: at },
@@ -91,6 +94,37 @@ async function makeUser(email: string) {
   await db.feedbackEvent.create({
     data: { userId: id, threadId: thread.id, kind: "DONE", category: "NEEDS_REPLY" },
   });
+  await db.calendarEvent.create({
+    data: {
+      userId: id,
+      threadId: thread.id,
+      noteId: note.id,
+      title: "Reunião",
+      start: at,
+      end: at,
+      status: "CONFIRMED",
+      reason: "…",
+    },
+  });
+  // One tied to the thread, one that isn't (a daily summary): both go (D1).
+  for (const [purpose, threadId] of [
+    ["CLASSIFY", thread.id],
+    ["DAILY_SUMMARY", null],
+  ] as const) {
+    await db.llmCall.create({
+      data: {
+        userId: id,
+        threadId,
+        purpose,
+        provider: "OLLAMA",
+        model: "llama3.1",
+        tokensIn: 100,
+        tokensOut: 20,
+        latencyMs: 900,
+        ok: true,
+      },
+    });
+  }
   await db.dailySummary.create({
     data: {
       userId: id,
@@ -111,12 +145,15 @@ async function emailData(id: string) {
     threads: await db.thread.count(where),
     messages: await db.messageMeta.count(where),
     notes: await db.note.count(where),
+    timeEntries: await db.timeSavedEntry.count(where),
     contacts: await db.contact.count(where),
     threadContacts: await db.threadContact.count({ where: { thread: { userId: id } } }),
     customBoards: await db.customBoard.count(where),
     pins: await db.customBoardPin.count({ where: { board: { userId: id } } }),
     feedbackEvents: await db.feedbackEvent.count(where),
     dailySummaries: await db.dailySummary.count(where),
+    calendarEvents: await db.calendarEvent.count(where),
+    llmCalls: await db.llmCall.count(where),
   };
 }
 
@@ -124,12 +161,15 @@ const nothing = {
   threads: 0,
   messages: 0,
   notes: 0,
+  timeEntries: 0,
   contacts: 0,
   threadContacts: 0,
   customBoards: 0,
   pins: 0,
   feedbackEvents: 0,
   dailySummaries: 0,
+  calendarEvents: 0,
+  llmCalls: 0,
 };
 
 function fakeBoss(queued: Record<string, string[]> = {}) {
@@ -265,6 +305,7 @@ describe("delete-user-data (D1)", () => {
     const other = await emailData(otherId);
     expect(other.threads).toBe(1);
     expect(other.notes).toBe(1);
+    expect(other.timeEntries).toBe(1);
     expect(other.customBoards).toBe(1);
   });
 
@@ -282,6 +323,8 @@ describe("delete-user-data (D1)", () => {
       customBoards: 1,
       dailySummaries: 1,
       feedbackEvents: 1,
+      calendarEvents: 1,
+      llmCalls: 2,
     });
   });
 });

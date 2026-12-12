@@ -1,33 +1,11 @@
 // The values the Settings screen starts from (task 10.1).
 
+import { DEFAULT_READ_WINDOW_DAYS, isReadWindowDays } from "@/lib/read-window";
+import { DEFAULT_SETTINGS, type SettingsView } from "@/lib/settings";
 import { getDb } from "@/server/db";
 
-export type SettingsView = {
-  showNeedsReply: boolean;
-  showNeedsAction: boolean;
-  showDeadlines: boolean;
-  showGoodToKnow: boolean;
-  showNewsletters: boolean;
-  syncFrequency: "EVERY_15_MIN" | "HOURLY" | "TWICE_DAILY";
-  dailySummaryTime: string;
-  aiLanguage: "PT_BR" | "EN" | "ES";
-  timeZone: string;
-  tiltNotes: boolean;
-};
-
-/** Same defaults as the schema, for an account whose row is missing. */
-export const DEFAULT_SETTINGS: SettingsView = {
-  showNeedsReply: true,
-  showNeedsAction: true,
-  showDeadlines: true,
-  showGoodToKnow: true,
-  showNewsletters: false,
-  syncFrequency: "HOURLY",
-  dailySummaryTime: "08:00",
-  aiLanguage: "PT_BR",
-  timeZone: "America/Sao_Paulo",
-  tiltNotes: true,
-};
+// The type and defaults live in lib/settings.ts, shared with the demo.
+export { DEFAULT_SETTINGS, type SettingsView };
 
 export async function getSettingsView(userId: string, db = getDb()): Promise<SettingsView> {
   const row = await db.settings.findUnique({
@@ -43,7 +21,13 @@ export async function getSettingsView(userId: string, db = getDb()): Promise<Set
       aiLanguage: true,
       timeZone: true,
       tiltNotes: true,
+      readWindowDays: true,
     },
   });
-  return row ?? DEFAULT_SETTINGS;
+  if (!row) return DEFAULT_SETTINGS;
+  // The database check allows only these values; anything else would be a bug, so fall back.
+  const readWindowDays = isReadWindowDays(row.readWindowDays)
+    ? row.readWindowDays
+    : DEFAULT_READ_WINDOW_DAYS;
+  return { ...row, readWindowDays };
 }

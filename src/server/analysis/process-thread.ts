@@ -1,6 +1,9 @@
+import { cardChars } from "../notes/chars";
+import { dayToDate, ledgerUpdate } from "../notes/time-entries";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { syncThreadEvents, threadEventDrafts, type EventDraft } from "../calendar/events";
 import { applyLlmCompanies } from "../contacts/extract";
-import { analysisCutoff } from "./window";
+import { analysisCutoff, savedReadWindowDays } from "./window";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
 import { getDb } from "../db";
 import { cleanMessage } from "../gmail/clean";
@@ -30,6 +33,11 @@ import {
 //      invalid answer once; two invalid answers give the gray fallback note (req. 19).
 //   4. Place the note with the Settings switches and the user's feedback (D13), and save
 //      it with the prompt version, provider and model.
+//   5. Save the thread's Agenda events (PRD 0002 req. 41–44): the extracted ones and the
+//      due-date deadline, none for a skipped thread (D48). A failed analysis leaves the
+//      thread's events as they were.
+//   6. Add the analysis's share of time saved to the note's ledger (PRD 0004 req. 2,
+//      D71–D74): only the messages no earlier entry covered, counts and a date only.
 //
 // Without a working LLM the thread stays PENDING and nothing is retried here: 5.4 queues
 // pending threads when a connection is saved or recovers. Temporary LLM or Gmail failures
@@ -105,13 +113,15 @@ export async function runProcessThread(
       analysisState: true,
       analyzedHistoryId: true,
       lastMessageAt: true,
-      note: { select: { status: true, statusChangedAt: true, override: true } },
+      note: { select: { status: true, statusChangedAt: true, override: true, coveredUntil: true } },
     },
   });
   if (!thread) return { status: "skipped", reason: "not_found" };
   if (thread.analysisState !== "PENDING") return { status: "skipped", reason: "not_pending" };
-  // D25: older conversations wait, without a Gmail fetch or an AI call.
-  if (thread.lastMessageAt < analysisCutoff(deps.now())) {
+  // Outside the saved reading window (PRD 0002 req. 9): wait, without a Gmail fetch or an
+  // AI call. Checked here, not only when queued, so narrowing the window stops queued work.
+  const days = await savedReadWindowDays(deps.db, userId);
+  if (thread.lastMessageAt < analysisCutoff(deps.now(), days)) {
     return { status: "skipped", reason: "too_old" };
   }
 
@@ -161,6 +171,8 @@ export async function runProcessThread(
 
   // 2–3. Ask the LLM.
   const messages = visibleMessages(full, account.email).map(cleanMessage);
+  // The whole cleaned conversation, before the budget cuts it (PRD 0002 req. 28).
+  const threadChars = messages.reduce((sum, message) => sum + message.fullChars, 0);
   const prompt = buildClassifyPrompt({
     subject: meta.subject,
     messages,
@@ -177,11 +189,14 @@ export async function runProcessThread(
   let content: NoteContent;
   let analysisState: "DONE" | "FAILED";
   let companies: { email: string; company: string }[] = [];
+  let events: EventDraft[] | null = null;
   let placement;
   try {
     const result = await deps.generate(userId, {
       schema: threadAnalysisSchema,
       schemaName: "thread_analysis",
+      purpose: "CLASSIFY",
+      threadId,
       system: prompt.system,
       prompt: prompt.prompt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -198,6 +213,15 @@ export async function runProcessThread(
       llmProvider: result.provider,
       llmModel: result.model,
       sortAt: meta.lastMessageAt,
+    });
+    content.threadChars = threadChars;
+    content.cardChars = cardChars(content);
+    const title = analysis.title;
+    events = threadEventDrafts({
+      skipped: llm.category === "SKIPPED",
+      events: analysis.events,
+      note: { title, dueDate: dateOnly(analysis.due_date) },
+      timeZone: settings?.timeZone ?? "America/Sao_Paulo",
     });
     analysisState = "DONE";
   } catch (error) {
@@ -229,19 +253,30 @@ export async function runProcessThread(
       llmProvider: null,
       llmModel: null,
       sortAt: meta.lastMessageAt,
+      // A failed analysis saved no reading (PRD 0002 req. 34).
+      threadChars: 0,
     };
+    content.cardChars = cardChars(content);
     analysisState = "FAILED";
   }
 
   // 4. Save the note; mark the thread analyzed at the version we read.
   const status = statusAfterAnalysis(thread.note, meta.lastInboundAt);
   const now = deps.now();
+  // 6. What this analysis adds to the ledger: new messages only (D72–D74).
+  const ledger = ledgerUpdate({
+    messages,
+    coveredUntil: thread.note?.coveredUntil ?? null,
+    cardChars: content.cardChars ?? 0,
+    timeZone: settings?.timeZone ?? "America/Sao_Paulo",
+    failed: analysisState === "FAILED",
+  });
   await deps.db.$transaction(async (tx) => {
     const statusFields = {
       status: status.status,
       ...(status.reopened ? { statusChangedAt: now } : {}),
     };
-    await tx.note.upsert({
+    const note = await tx.note.upsert({
       where: { threadId },
       create: {
         userId,
@@ -249,10 +284,33 @@ export async function runProcessThread(
         ...content,
         output: content.output ?? undefined,
         ...statusFields,
+        coveredUntil: ledger.coveredUntil,
       },
       // The fallback clears an earlier answer: `output: null` marks it (schema).
-      update: { ...content, output: content.output ?? Prisma.DbNull, ...statusFields },
+      update: {
+        ...content,
+        output: content.output ?? Prisma.DbNull,
+        ...statusFields,
+        coveredUntil: ledger.coveredUntil,
+      },
+      select: { id: true },
     });
+    if (ledger.entry) {
+      if (ledger.replaceNoTimeData) {
+        await tx.timeSavedEntry.deleteMany({ where: { noteId: note.id, noTimeData: true } });
+      }
+      await tx.timeSavedEntry.create({
+        data: {
+          userId,
+          noteId: note.id,
+          day: dayToDate(ledger.entry.day),
+          newChars: ledger.entry.newChars,
+          cardChars: ledger.entry.cardChars,
+          noTimeData: ledger.entry.noTimeData,
+        },
+      });
+    }
+    if (events) await syncThreadEvents(tx, { userId, threadId, noteId: note.id }, events);
     // Only if sync didn't see a newer version meanwhile: then it stays PENDING, and the
     // job already queued for that version runs next ("stately" queue).
     await tx.thread.updateMany({

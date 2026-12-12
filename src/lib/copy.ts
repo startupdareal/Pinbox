@@ -26,6 +26,8 @@ export const nav = {
   main: "Principal",
   board: "Quadro",
   contacts: "Contatos",
+  agenda: "Agenda",
+  stats: "Stats for nerds",
   settings: "Configurações",
   myBoards: "Meus quadros",
   createBoard: "Criar quadro personalizado",
@@ -39,6 +41,10 @@ export const actions = {
   seeSkipped: "Ver ignorados",
   moreActions: "Mais ações",
   done: "Concluído",
+  resolve: "Marcar como resolvido",
+  resolveTooltip: "Resolvido",
+  reject: "Onde erramos?",
+  reopen: "Reabrir",
   notImportant: "Não é importante",
   shouldBeOnBoard: "Deveria estar no quadro",
   undo: "Desfazer",
@@ -59,7 +65,10 @@ export const categoryLabel: Record<NoteCategory, string> = {
   SKIPPED: "Ignorado",
 };
 
-export type BoardFilter = "ALL" | Exclude<NoteCategory, "SKIPPED">;
+/** A category a note on the board can have. */
+export type BoardCategory = Exclude<NoteCategory, "SKIPPED">;
+/** "Resolvidos" lists the notes marked done (PRD 0002 req. 13). */
+export type BoardFilter = "ALL" | BoardCategory | "RESOLVED";
 
 /** Board filter buttons, in display order (PRD req. 24). */
 export const boardFilters: { id: BoardFilter; label: string }[] = [
@@ -68,6 +77,7 @@ export const boardFilters: { id: BoardFilter; label: string }[] = [
   { id: "NEEDS_ACTION", label: "Precisa de ação" },
   { id: "DEADLINE", label: "Prazos" },
   { id: "GOOD_TO_KNOW", label: "Para saber" },
+  { id: "RESOLVED", label: "Resolvidos" },
 ];
 
 /** "Todas · 8". */
@@ -277,4 +287,6 @@ export const pageTitle = {
   skipped: "Ignorados",
   contacts: "Contatos",
   newBoard: "Novo quadro",
+  stats: "Stats for nerds",
+  agenda: "Agenda",
 } as const;

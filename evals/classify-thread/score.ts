@@ -15,7 +15,10 @@ export type CaseResult = {
   id: string;
   expected: EvalCase["expected"];
   /** Null when the model gave no usable answer (two invalid answers, or an error). */
-  actual: Pick<NormalizedAnalysis, "category" | "skip_reason" | "action_kind" | "due_date"> | null;
+  actual:
+    | (Pick<NormalizedAnalysis, "category" | "skip_reason" | "action_kind" | "due_date"> &
+        Partial<Pick<NormalizedAnalysis, "events">>)
+    | null;
   error?: string;
 };
 
@@ -26,7 +29,13 @@ export type CaseScore = {
   skipReason?: boolean;
   actionKind?: boolean;
   dueDate?: boolean;
+  /** The same event starts, in any order (classify-thread.v2). */
+  events?: boolean;
 };
+
+/** "2026-12-10T10:00" from "2026-12-10T10:00:00", so seconds don't count as a miss. */
+const startKey = (start: string) => start.trim().slice(0, 16);
+const eventKeys = (starts: readonly string[]) => starts.map(startKey).sort().join(" | ");
 
 export function scoreCase(result: CaseResult): CaseScore {
   const { expected, actual } = result;
@@ -36,6 +45,10 @@ export function scoreCase(result: CaseResult): CaseScore {
   if (expected.skip_reason) score.skipReason = actual.skip_reason === expected.skip_reason;
   if (expected.action_kind) score.actionKind = actual.action_kind === expected.action_kind;
   if (expected.due_date) score.dueDate = actual.due_date === expected.due_date;
+  if (expected.events) {
+    score.events =
+      eventKeys((actual.events ?? []).map((e) => e.start)) === eventKeys(expected.events);
+  }
   return score;
 }
 
@@ -48,6 +61,7 @@ export type EvalReport = {
   skipReason: Ratio;
   actionKind: Ratio;
   dueDate: Ratio;
+  events: Ratio;
   /** Cases with any miss, for the printout. */
   misses: { id: string; expected: string; got: string }[];
 };
@@ -64,8 +78,14 @@ function describe(fields: {
   skip_reason?: string | null;
   action_kind?: string | null;
   due_date?: string | null;
+  events?: string[];
 }): string {
-  const extra = [fields.skip_reason, fields.action_kind, fields.due_date].filter(Boolean);
+  const extra = [
+    fields.skip_reason,
+    fields.action_kind,
+    fields.due_date,
+    fields.events && `events: ${fields.events.length ? eventKeys(fields.events) : "none"}`,
+  ].filter(Boolean);
   return extra.length ? `${fields.category} (${extra.join(", ")})` : fields.category;
 }
 
@@ -80,6 +100,7 @@ export function buildReport(results: CaseResult[]): EvalReport {
     skipReason: ratio(),
     actionKind: ratio(),
     dueDate: ratio(),
+    events: ratio(),
     misses: [],
   };
   for (const result of results) {
@@ -89,14 +110,26 @@ export function buildReport(results: CaseResult[]): EvalReport {
     add(report.skipReason, score.skipReason);
     add(report.actionKind, score.actionKind);
     add(report.dueDate, score.dueDate);
-    const missed = [score.category, score.skipReason, score.actionKind, score.dueDate].includes(
-      false,
-    );
+    add(report.events, score.events);
+    const missed = [
+      score.category,
+      score.skipReason,
+      score.actionKind,
+      score.dueDate,
+      score.events,
+    ].includes(false);
     if (missed) {
       report.misses.push({
         id: result.id,
         expected: describe(result.expected),
-        got: result.actual ? describe(result.actual) : `no answer (${result.error ?? "error"})`,
+        got: result.actual
+          ? describe({
+              ...result.actual,
+              events: result.expected.events
+                ? (result.actual.events ?? []).map((e) => e.start)
+                : undefined,
+            })
+          : `no answer (${result.error ?? "error"})`,
       });
     }
   }
@@ -121,6 +154,7 @@ export function formatReport(report: EvalReport, heading: string): string {
     row("skip reason", report.skipReason),
     row("action kind", report.actionKind),
     row("due date", report.dueDate),
+    row("events", report.events),
   ];
   if (report.misses.length) {
     lines.push("", "Misses:");

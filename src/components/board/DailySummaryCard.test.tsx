@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoAxeViolations } from "../../../tests/axe";
 import { DailySummaryCard, nextSummaryAt, periodHeading } from "./DailySummaryCard";
@@ -41,6 +41,7 @@ describe("DailySummaryCard (PRD req. 22)", () => {
         summaryTime="08:00"
         now={NOW}
         timeZone={TZ}
+        week={null}
       />,
     );
     const card = screen.getByRole("region", { name: "Desde ontem, 18h" });
@@ -61,11 +62,52 @@ describe("DailySummaryCard (PRD req. 22)", () => {
         summaryTime="18:00"
         now={NOW}
         timeZone={TZ}
+        week={null}
       />,
     );
     expect(screen.getByRole("region", { name: "Resumo do dia" })).toHaveTextContent(
       "Seu primeiro resumo chega hoje às 18:00.",
     );
     expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual(["3", "0"]);
+  });
+});
+
+describe("DailySummaryCard: the last 7 days (PRD 0004 req. 29)", () => {
+  function renderWeek(week: { minutes: number; postIts: number; rejected: number } | null) {
+    return render(
+      <DailySummaryCard
+        summary={{ text: "Oito deles importam.", periodStart: "2026-12-09T21:00:00Z" }}
+        onBoard={8}
+        skipped={134}
+        summaryTime="08:00"
+        now={NOW}
+        timeZone={TZ}
+        week={week}
+      />,
+    );
+  }
+
+  it("shows Stats' 7-day numbers, the time in lime, and links to Stats", async () => {
+    const { container } = renderWeek({ minutes: 292.2, postIts: 55, rejected: 3 });
+    const line = screen.getByText(/Nos últimos 7 dias/);
+    expect(line).toHaveTextContent(
+      "Nos últimos 7 dias: 4h 52min de volta · 55 post-its, 3 rejeitados · Ver stats",
+    );
+    expect(within(line).getByText("4h 52min de volta")).toHaveClass("text-primary");
+    expect(within(line).getByRole("link", { name: "Ver stats" })).toHaveAttribute("href", "/stats");
+    await expectNoAxeViolations(container);
+  });
+
+  it("says 'nenhum rejeitado' with no rejections", () => {
+    renderWeek({ minutes: 50, postIts: 1, rejected: 0 });
+    expect(screen.getByText(/Nos últimos 7 dias/)).toHaveTextContent(
+      "Nos últimos 7 dias: 50 min de volta · 1 post-it, nenhum rejeitado · Ver stats",
+    );
+  });
+
+  it("is hidden with no post-its in the 7 days", () => {
+    renderWeek(null);
+    expect(screen.queryByText(/Nos últimos 7 dias/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver stats" })).not.toBeInTheDocument();
   });
 });

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import type { BoardBuildState, PrismaClient } from "@/generated/prisma/client";
 import type { BoardNote } from "@/lib/board";
 import { requireUser } from "../auth/session";
+import { readWindowStart } from "@/lib/read-window";
+import { savedReadWindowDays } from "../analysis/window";
 import { getDb } from "../db";
 import { loadBoardNotes } from "./board";
 
@@ -62,12 +64,16 @@ export async function getCustomBoard(boardId: string): Promise<CustomBoardPageDa
     }),
   ]);
   if (!board) notFound();
-  const notes = board.buildState === "READY" ? await loadBoardNotes(db, user.id, board.id) : [];
+  // Only pins inside the saved reading window (PRD 0002 req. 8; D27 still matches 30 days).
+  const now = new Date();
+  const windowStart = readWindowStart(now, await savedReadWindowDays(db, user.id));
+  const notes =
+    board.buildState === "READY" ? await loadBoardNotes(db, user.id, board.id, windowStart) : [];
   return {
     board,
     notes,
     timeZone: settings?.timeZone ?? DEFAULT_TIME_ZONE,
     tilt: settings?.tiltNotes ?? true,
-    now: new Date().toISOString(),
+    now: now.toISOString(),
   };
 }

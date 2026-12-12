@@ -1,25 +1,81 @@
 // URL paths of the signed-in app, in pt-BR to match the UI. Use these, not string literals.
 
-export const routes = {
-  login: "/entrar",
+/**
+ * The public demo (/demo) shows these same screens on made-up data, in the browser only.
+ * Inside it every link below starts with /demo, so clicks stay in the demo.
+ */
+export const DEMO_BASE = "/demo";
+
+/** True in the browser while the demo is open; always false on the server. */
+export function inDemo(): boolean {
+  return typeof window !== "undefined" && isUnder(window.location.pathname, DEMO_BASE);
+}
+
+const base = () => (inDemo() ? DEMO_BASE : "");
+
+/** The app's paths without the demo prefix. */
+const paths = {
   board: "/quadro",
   skipped: "/quadro/ignorados",
-  conversation: (threadId: string) => `/conversa/${encodeURIComponent(threadId)}`,
+  conversation: "/conversa",
   contacts: "/contatos",
+  stats: "/stats",
+  agenda: "/agenda",
   newBoard: "/quadros/novo",
-  customBoard: (boardId: string) => `/quadros/${encodeURIComponent(boardId)}`,
+  customBoard: "/quadros",
   settings: "/configuracoes",
-  /** Settings → "Conexão com IA", from the board's no-AI and error states (D2, D8). */
-  settingsLlm: "/configuracoes#conexao-ia",
 } as const;
+
+export const routes = {
+  login: "/entrar",
+  get board() {
+    return `${base()}${paths.board}`;
+  },
+  get skipped() {
+    return `${base()}${paths.skipped}`;
+  },
+  conversation: (threadId: string) =>
+    `${base()}${paths.conversation}/${encodeURIComponent(threadId)}`,
+  get contacts() {
+    return `${base()}${paths.contacts}`;
+  },
+  /** Stats for nerds (PRD 0002 §4.5). */
+  get stats() {
+    return `${base()}${paths.stats}`;
+  },
+  /** The Agenda (PRD 0002 §4.8). */
+  get agenda() {
+    return `${base()}${paths.agenda}`;
+  },
+  /** An event's .ics download (PRD 0002 req. 50). */
+  ics: (eventId: string) => `${base()}${paths.agenda}/${encodeURIComponent(eventId)}/ics`,
+  get newBoard() {
+    return `${base()}${paths.newBoard}`;
+  },
+  customBoard: (boardId: string) => `${base()}${paths.customBoard}/${encodeURIComponent(boardId)}`,
+  get settings() {
+    return `${base()}${paths.settings}`;
+  },
+  /** Settings → "Conexão com IA", from the board's no-AI and error states (D2, D8). */
+  get settingsLlm() {
+    return `${base()}${paths.settings}#conexao-ia`;
+  },
+  /** Settings › "Ler e-mails dos últimos" (PRD 0002 req. 7: "Mudar o padrão"). */
+  get settingsReadWindow() {
+    return `${base()}${paths.settings}#periodo-de-leitura`;
+  },
+};
 
 /** The anchor of the "Conexão com IA" section on the Settings page. */
 export const LLM_SECTION_ID = "conexao-ia";
+export const READ_WINDOW_ANCHOR = "periodo-de-leitura";
 
 /** Which sidebar item a page belongs to, so it can be marked as current (PRD req. 66). */
 export type SidebarSection =
   | { kind: "board" }
   | { kind: "contacts" }
+  | { kind: "stats" }
+  | { kind: "agenda" }
   | { kind: "settings" }
   | { kind: "new-board" }
   | { kind: "custom-board"; boardId: string }
@@ -30,12 +86,16 @@ function isUnder(pathname: string, base: string): boolean {
 }
 
 export function sidebarSection(pathname: string): SidebarSection {
+  // The demo's pages are the app's under /demo.
+  const path = isUnder(pathname, DEMO_BASE) ? pathname.slice(DEMO_BASE.length) || "/" : pathname;
   // Skipped list and conversation pages belong to the main board, as in the design.
-  if (isUnder(pathname, routes.board) || isUnder(pathname, "/conversa")) return { kind: "board" };
-  if (isUnder(pathname, routes.contacts)) return { kind: "contacts" };
-  if (isUnder(pathname, routes.settings)) return { kind: "settings" };
-  if (isUnder(pathname, routes.newBoard)) return { kind: "new-board" };
-  const board = /^\/quadros\/([^/]+)/.exec(pathname);
+  if (isUnder(path, paths.board) || isUnder(path, paths.conversation)) return { kind: "board" };
+  if (isUnder(path, paths.contacts)) return { kind: "contacts" };
+  if (isUnder(path, paths.stats)) return { kind: "stats" };
+  if (isUnder(path, paths.agenda)) return { kind: "agenda" };
+  if (isUnder(path, paths.settings)) return { kind: "settings" };
+  if (isUnder(path, paths.newBoard)) return { kind: "new-board" };
+  const board = /^\/quadros\/([^/]+)/.exec(path);
   if (board) return { kind: "custom-board", boardId: decodeURIComponent(board[1]) };
   return { kind: "none" };
 }

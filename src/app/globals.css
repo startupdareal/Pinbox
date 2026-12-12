@@ -46,6 +46,14 @@
   --color-note-deadline: var(--color-tertiary);
   --color-note-fyi: var(--color-gray-400);
 
+  /* Stats › "De onde vem a economia" (PRD 0002 req. 25): a color-blind-checked palette,
+     fixed per source. Only for the pie's slices, never for text. */
+  --color-chart-triage: #257de0;
+  --color-chart-reply: var(--color-secondary);
+  --color-chart-action: #00b894;
+  --color-chart-deadline: #f2a600;
+  --color-chart-fyi: #ee7fac;
+
   /* ─── Type ───────────────────────────────────────────────── */
   --font-sans: var(--font-inter), system-ui, sans-serif;
   /* Graphik isn't licensed yet (PRD §6): headings fall back to Inter. */
@@ -129,6 +137,8 @@
   --shadow-*: initial;
   --shadow-card: 0 10px 36px rgba(0, 0, 0, 0.1);
   --shadow-card-hover: 0 20px 46px rgba(0, 0, 0, 0.1);
+  /* A note card under the pointer (PRD 0002 req. 10). */
+  --shadow-note-hover: 0 20px 46px rgba(0, 0, 0, 0.16);
   --shadow-menu: 8px 18px 36px rgba(0, 0, 0, 0.1);
   --shadow-dialog: 8px 42px 80px rgba(0, 0, 0, 0.1);
 

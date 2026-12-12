@@ -21,6 +21,8 @@ function note(id: string, title: string, overrides: Partial<BoardNote> = {}): Bo
     sender: { name: "Dana Reyes", email: "dana@northwind.example", company: "Northwind" },
     people: [],
     failed: false,
+    resolved: false,
+    time: { conversationChars: 0, savedChars: 0, cardChars: 0 },
     ...overrides,
   };
 }
@@ -60,10 +62,9 @@ describe("CustomBoardScreen (PRD req. 44, 48)", () => {
         .getAllByRole("article")
         .map((a) => within(a).getByRole("heading", { level: 3 }).textContent),
     ).toEqual(["A Northwind quer um sim para a renovação", "Aviso de renovação do aluguel"]);
-    expect(within(list).getAllByRole("link", { name: /Ler resumo/ })[0]).toHaveAttribute(
-      "href",
-      "/conversa/0193a1b2-0000-7000-8000-000000000001",
-    );
+    expect(
+      within(list).getByRole("link", { name: "A Northwind quer um sim para a renovação" }),
+    ).toHaveAttribute("href", "/conversa/0193a1b2-0000-7000-8000-000000000001");
     expect(screen.getByRole("button", { name: "Editar objetivo" })).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });

@@ -116,4 +116,11 @@ describe("countSkipped", () => {
       OTHER: 1,
     });
   });
+
+  it("lists only threads inside the reading window (D7)", async () => {
+    const recent = await skipped("NEWSLETTER", "2026-12-09T10:00:00Z");
+    await skipped("NEWSLETTER", "2026-11-20T10:00:00Z");
+    const items = await loadSkipped(db, userId, new Date("2026-12-03T00:00:00Z"));
+    expect(items.map((item) => item.noteId)).toEqual([recent.id]);
+  });
 });

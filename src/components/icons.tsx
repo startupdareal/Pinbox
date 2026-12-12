@@ -160,3 +160,68 @@ export function ExternalLinkIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** The note card's "Marcar como resolvido" (PRD 0002 req. 11). */
+export function CheckIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Icon>
+  );
+}
+
+/** The note card's "Onde erramos?" (PRD 0002 req. 11). */
+export function ThumbsDownIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M17 3v11" />
+      <path d="M17 14l-4 7a2.5 2.5 0 0 1-2.5-2.5V15H5.2a2 2 0 0 1-2-2.3l1.3-7.6A2.5 2.5 0 0 1 7 3h13v11z" />
+    </Icon>
+  );
+}
+
+/** The time-saved snackbar (PRD 0002 req. 14). */
+export function HourglassIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 5 10 5 10 9s-10 4-10 9" />
+      <path d="M17 3c0 5-10 5-10 9s10 4 10 9" />
+    </Icon>
+  );
+}
+
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <Icon strokeWidth={2.4} {...props}>
+      <path d="M15 5l-7 7 7 7" />
+    </Icon>
+  );
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <Icon strokeWidth={2.4} {...props}>
+      <path d="M9 5l7 7-7 7" />
+    </Icon>
+  );
+}
+
+/** The Agenda nav item (PRD 0002 §4.8). */
+export function CalendarIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </Icon>
+  );
+}
+
+/** The sidebar's "Stats for nerds" button (PRD 0002 §4.5). */
+export function StatsIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 20h16M7 16v-4M12 16V6M17 16v-7" />
+    </Icon>
+  );
+}

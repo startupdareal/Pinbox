@@ -4,6 +4,7 @@
 // newsletters or promotions onto the board as Good to know. No LLM call: every note
 // keeps what the LLM said (llmCategory, llmSkipReason) and is placed again from that.
 // Notes with feedback (an override) are left alone: the user's choice wins over switches.
+// So are rejected notes (D41): they're only in Stats, whatever their category.
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { boardCategory, switchesFrom, type Placement } from "../analysis/board-category";
@@ -15,7 +16,7 @@ export async function applyCategorySwitches(db: Db, userId: string): Promise<num
   const settings = await db.settings.findUnique({ where: { userId } });
   const switches = switchesFrom(settings);
   const notes = await db.note.findMany({
-    where: { userId, override: "NONE" },
+    where: { userId, override: "NONE", status: { not: "REJECTED" } },
     select: { id: true, llmCategory: true, llmSkipReason: true, category: true, skipReason: true },
   });
 
@@ -37,7 +38,7 @@ export async function applyCategorySwitches(db: Db, userId: string): Promise<num
   await db.$transaction(
     [...moves.values()].map(({ placement, ids }) =>
       db.note.updateMany({
-        where: { id: { in: ids }, userId, override: "NONE" },
+        where: { id: { in: ids }, userId, override: "NONE", status: { not: "REJECTED" } },
         data: { category: placement.category, skipReason: placement.skipReason },
       }),
     ),
