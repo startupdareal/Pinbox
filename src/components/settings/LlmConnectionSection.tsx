@@ -134,6 +134,20 @@ function useHydrated(): boolean {
   );
 }
 
+/**
+ * Keeps password managers out of the connection fields. The API key is a password field,
+ * so Chrome treated the form as a login: it saved the model as a "username" with the key
+ * and later filled them into "Endereço do servidor" and "Chave de API", where a save would
+ * send them. Chrome ignores autocomplete="off" on password fields but not "new-password";
+ * the data attributes are the opt-outs of 1Password, LastPass and Bitwarden.
+ */
+const noAutofill = {
+  autoComplete: "off",
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
+  "data-bwignore": "true",
+} as const;
+
 export function LlmConnectionSection({
   saved,
   testAction,
@@ -220,6 +234,7 @@ export function LlmConnectionSection({
           onSubmit={onSubmit}
           // Never GET: a native submit would put the API key in the URL and the history.
           method="post"
+          autoComplete="off"
           noValidate
           className="flex flex-col gap-6"
         >
@@ -245,7 +260,7 @@ export function LlmConnectionSection({
                 surface="white"
                 placeholder="Nome da implantação"
                 defaultValue={sameProvider ? (saved?.deployment ?? "") : ""}
-                autoComplete="off"
+                {...noAutofill}
                 error={errors.deployment}
               />
             ) : (
@@ -256,7 +271,7 @@ export function LlmConnectionSection({
                 surface="white"
                 placeholder={form.modelHint}
                 defaultValue={sameProvider ? (saved?.model ?? "") : ""}
-                autoComplete="off"
+                {...noAutofill}
                 error={errors.model}
               />
             )}
@@ -271,7 +286,7 @@ export function LlmConnectionSection({
               surface="white"
               placeholder={form.urlHint}
               defaultValue={sameProvider ? (saved?.baseUrl ?? "") : ""}
-              autoComplete="off"
+              {...noAutofill}
               error={errors.baseUrl}
             />
           )}
@@ -282,7 +297,8 @@ export function LlmConnectionSection({
             name="apiKey"
             type="password"
             surface="white"
-            autoComplete="off"
+            {...noAutofill}
+            autoComplete="new-password"
             placeholder={storedKeyHint}
             hint="A chave fica guardada com criptografia e não aparece de novo depois de salva. Você pode trocá-la quando quiser."
             error={errors.apiKey}
