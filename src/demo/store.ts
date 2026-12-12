@@ -8,7 +8,7 @@ import type { SavedConnection } from "@/components/settings/LlmConnectionSection
 import { DEFAULT_SETTINGS, type SettingsView } from "@/lib/settings";
 import { buildWorld, DEMO_TIME_ZONE, type DemoFeedback, type DemoWorld } from "./world";
 
-export const DEMO_STORAGE_KEY = "pinbox-demo-v1";
+export const DEMO_STORAGE_KEY = "pinbox-demo-v2";
 
 export type DemoBoard = {
   id: string;
@@ -23,7 +23,7 @@ export type DemoBoard = {
 };
 
 export type DemoState = {
-  version: 1;
+  version: 2;
   /** Notes the visitor resolved, rejected, reopened or moved, by note id. */
   notes: Record<string, { status: NoteStatus; override: NoteOverride }>;
   /** The visitor's clicks, for "Desfazer" and Stats. */
@@ -45,7 +45,7 @@ export function getWorld(): DemoWorld {
 
 export function initialState(source: DemoWorld = getWorld()): DemoState {
   return {
-    version: 1,
+    version: 2,
     notes: {},
     feedback: [],
     hiddenEvents: [],
@@ -74,7 +74,7 @@ function read(): DemoState {
   try {
     const saved = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY) ?? "null") as DemoState | null;
     // Another version (or something else under the key): start over.
-    if (saved?.version === 1 && Array.isArray(saved.boards)) {
+    if (saved?.version === 2 && Array.isArray(saved.boards)) {
       const fresh = initialState();
       return { ...fresh, ...saved, settings: { ...fresh.settings, ...saved.settings } };
     }

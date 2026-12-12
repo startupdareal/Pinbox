@@ -23,7 +23,7 @@ export const SEED_PROMPT_VERSION = "classify-thread.v1";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-type Person = { name: string; email: string; company?: string };
+export type Person = { name: string; email: string; company?: string };
 
 const me: Person = { name: "Você", email: SEED_USER_EMAIL };
 const people = {
@@ -125,6 +125,65 @@ export type SeedData = {
   dailySummary: { periodStart: Date; text: string };
 };
 
+/**
+ * The seed's helpers, for a caller that adds threads of its own after the seed's (the
+ * public demo does). Threads added here come last, so the seed's own keep their order.
+ */
+export type SeedKit = {
+  me: Person;
+  HOUR: number;
+  DAY: number;
+  ago: (ms: number) => Date;
+  ahead: (ms: number) => Date;
+  localTime: (days: number, hhmm: string) => Date;
+  daysUntil: (weekday: number) => number;
+  dayMonth: (date: Date) => string;
+  conversation: (opts: {
+    other: Person;
+    count: number;
+    lastAt: Date;
+    spacing?: number;
+    lastFrom?: "other" | "me";
+    labels?: string[];
+    attachments?: string[];
+  }) => SeedMessage[];
+  note: (
+    category: Exclude<NoteCategory, "SKIPPED">,
+    fields: {
+      title: string;
+      summary: string;
+      messages: SeedMessage[];
+      gists: string[];
+      why: string[];
+      task?: string;
+      actionKind?: ActionKind;
+      due?: Date;
+      waiting?: { text: string; askedAt: Date }[];
+      keyDates?: { date: Date; label: string }[];
+      status?: NoteStatus;
+      events?: SeedEvent[];
+      rejectReasons?: RejectReason[];
+    },
+  ) => SeedNote;
+  skipped: (subject: string, reason: SkipReason) => SeedNote;
+  add: (
+    subject: string,
+    messages: SeedMessage[],
+    n: SeedNote | null,
+    state?: AnalysisState,
+  ) => string;
+  bot: (name: string, email: string) => Person;
+};
+
+export type SeedExtension = (kit: SeedKit) => {
+  /** People with a company, for the Contacts list. */
+  people?: Person[];
+  /** More threads pinned to "Mudança de janeiro". */
+  pins?: { gmailThreadId: string; score: number }[];
+  /** The daily summary's text, from every thread (the seed's own text counts only its notes). */
+  dailySummary?: (threads: readonly SeedThread[]) => string;
+};
+
 /** "2026-12-14" in São Paulo, for dates inside the LLM output. */
 function isoDay(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: SEED_TIME_ZONE }).format(date);
@@ -143,7 +202,7 @@ function dayMonth(date: Date): string {
 /** Days of conversation text per message, roughly: a business email after cleaning. */
 const CHARS_PER_MESSAGE = 1650;
 
-export function buildSeed(now: Date): SeedData {
+export function buildSeed(now: Date, extend?: SeedExtension): SeedData {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const ahead = (ms: number) => new Date(now.getTime() + ms);
   /** A São Paulo wall-clock time, `days` local days from today (UTC−3, no DST since 2019). */
@@ -774,6 +833,22 @@ export function buildSeed(now: Date): SeedData {
     );
   }
 
+  const extra = extend?.({
+    me,
+    HOUR,
+    DAY,
+    ago,
+    ahead,
+    localTime,
+    daysUntil,
+    dayMonth,
+    conversation,
+    note,
+    skipped,
+    add,
+    bot,
+  });
+
   const onBoard = threads.filter(
     (t) => t.note && t.note.category !== "SKIPPED" && t.note.status === "OPEN",
   ).length;
@@ -782,18 +857,20 @@ export function buildSeed(now: Date): SeedData {
     threads,
     extraContacts: [{ person: people.carlos, lastEmailAt: ago(45 * DAY), emailsFromUser: 4 }],
     companies: Object.fromEntries(
-      Object.values(people)
+      [...Object.values(people), ...(extra?.people ?? [])]
         .filter((p): p is Person & { company: string } => "company" in p && !!p.company)
         .map((p) => [p.email, p.company]),
     ),
     customBoard: {
       name: "Mudança de janeiro",
       goal: "Quero acompanhar tudo da mudança de apartamento em janeiro: contrato, transportadora e vistoria.",
-      pins: [{ gmailThreadId: harborId, score: 0.92 }],
+      pins: [{ gmailThreadId: harborId, score: 0.92 }, ...(extra?.pins ?? [])],
     },
     dailySummary: {
       periodStart: ago(21 * HOUR),
-      text: `O Pinbox leu ${threads.filter((t) => t.messages.at(-1)!.sentAt >= ago(7 * DAY)).length} e-mails novos. ${onBoard} deles importam: duas pessoas esperam sua resposta, dois pedem uma ação que não é responder, dois prazos vencem este mês e algumas novidades valem a pena saber. Newsletters, recibos e notificações ficam em Ignorados.`,
+      text:
+        extra?.dailySummary?.(threads) ??
+        `O Pinbox leu ${threads.filter((t) => t.messages.at(-1)!.sentAt >= ago(7 * DAY)).length} e-mails novos. ${onBoard} deles importam: duas pessoas esperam sua resposta, dois pedem uma ação que não é responder, dois prazos vencem este mês e algumas novidades valem a pena saber. Newsletters, recibos e notificações ficam em Ignorados.`,
     },
   };
 }

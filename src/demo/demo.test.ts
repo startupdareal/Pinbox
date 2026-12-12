@@ -14,7 +14,16 @@ import {
   DEMO_BUILD_MS,
 } from "./actions";
 import { getState, getWorld, resetForTests } from "./store";
-import { agendaData, boardData, contactRows, conversation, skippedItems, statsData } from "./views";
+import { savedMinutes } from "@/lib/time-saved";
+import {
+  agendaData,
+  boardData,
+  contactRows,
+  conversation,
+  customBoardNotes,
+  skippedItems,
+  statsData,
+} from "./views";
 import { buildWorld } from "./world";
 
 const NOW = new Date("2026-12-11T15:00:00Z");
@@ -80,6 +89,64 @@ describe("demo screens", () => {
     // The seed's timeline has full times; the page gets days.
     expect(talk?.timeline.every((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.date))).toBe(true);
     expect(conversation(getWorld(), getState(), "nope")).toBeNull();
+  });
+
+  it("fills the board, the Agenda and eight weeks of Stats", () => {
+    expect(board().notes.filter((n) => !n.resolved).length).toBeGreaterThanOrEqual(18);
+    const agenda = agendaData(
+      getWorld(),
+      getState(),
+      { view: "lista" as const, week: "2026-12-07", eventId: null },
+      NOW,
+    );
+    expect(agenda.upcoming.count).toBeGreaterThan(10);
+    const all = statsData(getWorld(), getState(), "tudo", NOW).overview;
+    expect(all.range.bucket).toBe("week");
+    expect(all.timeSaved.buckets.length).toBeGreaterThanOrEqual(8);
+    expect(all.timeSaved.buckets.every((b) => b.minutes > 0)).toBe(true);
+  });
+
+  it('pins the moving threads to "Mudança de janeiro"', () => {
+    const [seedBoard] = getState().boards;
+    expect(seedBoard.name).toBe("Mudança de janeiro");
+    const titles = customBoardNotes(getWorld(), getState(), seedBoard, NOW).map((n) => n.title);
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        "Aviso de renovação do aluguel",
+        "A transportadora precisa da data e do número de caixas",
+        "Assinar o contrato do apartamento novo",
+        "Escolher o horário da vistoria de saída",
+        "Agendar a instalação da internet no endereço novo",
+        "Regras de mudança do prédio novo",
+        "Proposta do seguro residencial vence em breve",
+      ]),
+    );
+  });
+});
+
+describe("demo Stats: every generated post-it counts once", () => {
+  it("adds up every note created in the period, open, resolved, expired or rejected", () => {
+    const world = getWorld();
+    const stats = statsData(world, getState(), "30", NOW).overview;
+    const from = new Date(`${stats.range.from}T00:00:00-03:00`);
+    const inPeriod = world.notes.filter((n) => n.createdAt >= from);
+    const postIts = inPeriod.filter((n) => n.llmCategory !== "SKIPPED");
+    expect(new Set(postIts.map((n) => n.status))).toEqual(
+      new Set(["OPEN", "DONE", "EXPIRED", "REJECTED"]),
+    );
+    expect(stats.timeSaved.postIts).toBe(postIts.length);
+    expect(stats.timeSaved.skipped).toBe(inPeriod.length - postIts.length);
+    const minutes =
+      postIts.reduce((sum, n) => sum + savedMinutes(n), 0) + (stats.timeSaved.skipped * 6) / 60;
+    expect(stats.timeSaved.totalMinutes).toBeCloseTo(minutes);
+  });
+
+  it("doesn't change when a note is resolved or rejected: the ✓ only shows its share", async () => {
+    const before = statsData(getWorld(), getState(), "30", NOW).overview.timeSaved;
+    const [first, second] = board().notes.filter((n) => !n.resolved);
+    expect((await run(demoNoteActions.done(first.id))).ok).toBe(true);
+    expect((await run(demoNoteActions.reject(second.id, ["BAD_SUMMARY"]))).ok).toBe(true);
+    expect(statsData(getWorld(), getState(), "30", NOW).overview.timeSaved).toEqual(before);
   });
 });
 

@@ -64,7 +64,7 @@ describe("DemoApp", () => {
         expect.objectContaining({ status: "DONE" }),
       ),
     );
-    expect(localStorage.getItem("pinbox-demo-v1")).toContain('"DONE"');
+    expect(localStorage.getItem("pinbox-demo-v2")).toContain('"DONE"');
 
     // A new visit reads the saved changes.
     resetForTests(new Date());
@@ -75,7 +75,7 @@ describe("DemoApp", () => {
     main = screen.getByRole("main");
     await user.click(within(main).getByRole("button", { name: demoCopy.reset }));
     expect(getState().notes).toEqual({});
-    expect(localStorage.getItem("pinbox-demo-v1")).not.toContain('"DONE"');
+    expect(localStorage.getItem("pinbox-demo-v2")).not.toContain('"DONE"');
     expect(push).toHaveBeenCalledWith("/quadro");
   });
 

@@ -25,6 +25,7 @@ import {
   type SeedMessage,
   type SeedOutput,
 } from "../../prisma/seed-data";
+import { demoMoreData } from "./more-data";
 
 export const DEMO_EMAIL = SEED_USER_EMAIL;
 export const DEMO_TIME_ZONE = SEED_TIME_ZONE;
@@ -134,7 +135,7 @@ export type DemoWorld = {
 };
 
 export function buildWorld(now: Date): DemoWorld {
-  const data = buildSeed(now);
+  const data = buildSeed(now, demoMoreData);
   const threads: DemoThread[] = [];
   const notes: DemoNote[] = [];
   const events: DemoEvent[] = [];
