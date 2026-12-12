@@ -1,8 +1,9 @@
 "use client";
 
-// "Minutos economizados por dia/semana" (PRD 0002 req. 24; task 6.4). One black bar per day
-// or week. Each bar is a button named by its value; on hover or focus it turns orange and a
-// black tooltip with the same words appears above it.
+// "Minutos de volta por dia/semana" (PRD 0002 req. 24; PRD 0004 req. 23). One black bar per
+// day or week, from the entries' days; the bars add up to "Tempo de volta". Each bar is a
+// button named by its value; on hover or focus it turns orange and a black tooltip with the
+// same words appears above it. A day with no minutes has no bar.
 
 import { useState } from "react";
 import { axisMax, BAR_STEP, showsBarLabel } from "@/lib/charts";
@@ -13,10 +14,10 @@ import type { TimeSavedBucket } from "@/lib/time-saved";
 
 export const savedChartCopy = {
   title: (bucket: "day" | "week") =>
-    bucket === "week" ? "Minutos economizados por semana" : "Minutos economizados por dia",
+    bucket === "week" ? "Minutos de volta por semana" : "Minutos de volta por dia",
   hint: "Passe o mouse numa barra para ver o valor",
   bar: (bucket: "day" | "week", start: string, minutes: number) =>
-    `${bucket === "week" ? `Semana de ${dayMonth(start)}` : weekdayDayMonth(start)} · ${formatNumber(minutes)} min`,
+    `${bucket === "week" ? `Semana de ${dayMonth(start)}` : weekdayDayMonth(start)} · ${formatNumber(minutes)} min de volta`,
 } as const;
 
 export function SavedChart({
@@ -63,7 +64,7 @@ export function SavedChart({
             />
             {buckets.map((b, i) => {
               const on = active === i;
-              const height = Math.max(1, (values[i] / max) * 100);
+              const height = (values[i] / max) * 100;
               const label = savedChartCopy.bar(bucket, b.start, values[i]);
               return (
                 <div key={b.start} className="relative flex h-full min-w-0 flex-1 justify-center">

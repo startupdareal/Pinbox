@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  countWithShare,
   formatPercent,
   formatSeconds,
   parseStatsPeriod,
@@ -61,7 +60,6 @@ describe("formatting", () => {
     expect(weekdayDayMonth("2026-12-03")).toBe("Qui 03/12");
     expect(formatPercent(4, 42)).toBe("9,5%");
     expect(formatPercent(1, 0)).toBe("0,0%");
-    expect(countWithShare(3, 52)).toBe("3 (5,8%)");
     expect(formatSeconds(2400)).toBe("2,4 s");
   });
 });
@@ -224,5 +222,20 @@ describe("boardWeek (PRD 0004 req. 29)", () => {
 
   it("hides the line when no post-it was created in the 7 days", () => {
     expect(boardWeek({ ledger: { total: 4 }, trust: { created: 0, rejected: 0 } })).toBeNull();
+  });
+});
+
+describe("Rejeitados and 'Post-its certeiros' share one denominator (PRD 0004 req. 28)", () => {
+  it("divides both by the post-its created, rejected ones included", () => {
+    const counts = [
+      { category: "NEEDS_REPLY", status: "OPEN", count: 30 },
+      { category: "NEEDS_REPLY", status: "REJECTED", count: 3 },
+      { category: "DEADLINE", status: "DONE", count: 8 },
+      { category: "SKIPPED", status: "OPEN", count: 400 },
+    ] as const;
+    const rejections = summarizeRejections([], createdByCategory(counts));
+    const trust = summarizeTrust({ counts, rejected: 3, rescued: 0, ignored: 400 });
+    expect(rejections.postIts).toBe(trust.created);
+    expect(rejections.byCategory.NEEDS_REPLY.postIts).toBe(33);
   });
 });

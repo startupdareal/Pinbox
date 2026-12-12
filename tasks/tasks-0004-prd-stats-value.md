@@ -152,11 +152,16 @@ Each one is the simplest reasonable option that follows the PRD. Change any of t
     - Done: with no entries, "Ainda não há e-mails lidos neste período." above the tiles, zeros everywhere, chart and pie hidden. Tests: `StatsScreen.test.tsx` (32): the Time tiles, "—", singular note, Coverage, hidden category, Trust, "—" + strip, the link by click and by keyboard, empty state, axe on the default, edge and empty states. The old v2 cases in `time-saved.test.ts`, `demo.test.ts` and `tests/db/stats.db.test.ts` became ledger cases (resolving changes nothing, rejecting takes the time out, undo brings it back). Checked `/demo/stats` in the browser: the blocks match the design, 1h 19min + 2 min = 1h 21min, "Ver onde a IA erra" opens Rejeitados with focus, no console errors. Typecheck, lint, unit + ui (1475), db (268), `pnpm build`.
     - Relevant files: `src/components/stats/Overview.tsx`, `StatTile.tsx`, `StatsScreen.tsx`, `StatsScreen.test.tsx`, `src/lib/time-saved.ts`, `src/lib/time-saved.test.ts`, `src/server/queries/stats.ts`, `src/demo/views.ts`, `src/demo/demo.test.ts`, `tests/db/stats.db.test.ts`.
 
-- [ ] 6.0 Chart, pie, "Como a gente calcula", "Por baixo do capô", Rejeitados
-  - [ ] 6.1 Chart (req. 23): new titles, "Sex 11/12 · 51 min de volta" in the tooltip and `aria-label`, bars of height 0 on empty days.
-  - [ ] 6.2 Pie (req. 24): title "De onde vem o tempo de volta"; Ignorados is triage.
-  - [ ] 6.3 "Como a gente calcula" (req. 25–26): the new formula and the six items, exactly as written. "Por baixo do capô" (req. 27): the two feedback rows go; Modelo, tokens and latency stay.
-  - [ ] 6.4 Rejeitados (req. 28): no visible change; a test that its rate divides by the same `created` as "Post-its certeiros". Update `design-changes.md` §7 (not committed).
+- [x] 6.0 Chart, pie, "Como a gente calcula", "Por baixo do capô", Rejeitados
+  - [x] 6.1 Chart (req. 23): new titles, "Sex 11/12 · 51 min de volta" in the tooltip and `aria-label`, bars of height 0 on empty days.
+    - Done: "Minutos de volta por dia/semana", "Sex 11/12 · 51 min de volta" (and "Semana de 02/11 · 40 min de volta") in the tooltip and `aria-label`, and no 1% minimum: a day with 0 minutes has a bar of height 0. The bars come from `ledger.buckets` (entry days), which add up to Tempo de volta (tested in `time-saved-ledger.test.ts`).
+  - [x] 6.2 Pie (req. 24): title "De onde vem o tempo de volta"; Ignorados is triage.
+    - Done: "De onde vem o tempo de volta"; the slices are `ledger.bySource` (Ignorados = triage). Its own empty text became "Ainda não há tempo de volta neste período." (shown only when every entry lacks time data; with no entries the pie is hidden).
+  - [x] 6.3 "Como a gente calcula" (req. 25–26): the new formula and the six items, exactly as written. "Por baixo do capô" (req. 27): the two feedback rows go; Modelo, tokens and latency stay.
+    - Done: the new formula and the six items, exactly as req. 25–26 write them; "Por baixo do capô" keeps Modelo, tokens and latency, and the two feedback rows are gone (with `countWithShare`, now unused).
+  - [x] 6.4 Rejeitados (req. 28): no visible change; a test that its rate divides by the same `created` as "Post-its certeiros". Update `design-changes.md` §7 (not committed).
+    - Done: Rejeitados unchanged on screen; `src/lib/stats.test.ts` checks that `summarizeRejections` and `summarizeTrust` give the same `created` from the same counts (the DB test in 4.3 checks it through `loadStats`). `design-changes.md` §7 lists what the app adds to the v4 design and drops the replaced "Quando conta" and D69 notes (not committed). Tests: `StatsScreen.test.tsx` (33: exact formula and items, hood rows, zero-height bar, new titles and labels). Typecheck, lint, unit + ui (1477), db (268), `pnpm build`.
+    - Relevant files: `src/components/stats/SavedChart.tsx`, `SourcesPie.tsx`, `Overview.tsx`, `StatsScreen.test.tsx`, `src/lib/stats.ts`, `src/lib/stats.test.ts`.
 
 - [ ] 7.0 Board line and demo
   - [ ] 7.1 `DailySummaryCard`: the 7-day line (req. 29) with its three states (normal, "nenhum rejeitado", hidden), the lime time, the "Ver stats" link; `?dias=` doesn't change it; the resolve snackbar's copy doesn't change (req. 30). The board page reads the cached 7-day data. Tests with axe.

@@ -99,11 +99,6 @@ export function formatPercent(part: number, whole: number): string {
   return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)}%`;
 }
 
-/** "3 (5,8%)" for "Por baixo do capô" (req. 27). */
-export function countWithShare(count: number, whole: number): string {
-  return `${new Intl.NumberFormat("pt-BR").format(count)} (${formatPercent(count, whole)})`;
-}
-
 /** "2,4 s": a mean latency in seconds, one decimal. */
 export function formatSeconds(ms: number): string {
   return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)} s`;

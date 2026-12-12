@@ -9,13 +9,7 @@ import type { BoardCategory } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/format";
 import { routes } from "@/lib/routes";
-import {
-  countWithShare,
-  formatPercent,
-  formatSeconds,
-  REJECTION_CATEGORIES,
-  type StatsPeriod,
-} from "@/lib/stats";
+import { formatPercent, formatSeconds, REJECTION_CATEGORIES, type StatsPeriod } from "@/lib/stats";
 import { formatCompactCount, formatSavedTotal, READING_CPM } from "@/lib/time-saved";
 import type { StatsData } from "@/server/queries/stats";
 import { SavedChart } from "./SavedChart";
@@ -76,27 +70,37 @@ export const overviewCopy = {
   rescued: "Ignorados resgatados",
   rescuedNote: (n: number) => `de ${formatNumber(n)} ignorados você marcou como importante`,
   how: "Como a gente calcula",
-  formula: `tempo_lido(texto) = caracteres(texto) ÷ ${cpm} car/min\n\neconomia = Σ post-its [ tempo_lido(conversa) − tempo_lido(card) ]\n         + Σ ignorados [ tempo_lido(conversa) ]`,
+  formula: `tempo_lido(texto) = caracteres(texto) ÷ ${cpm} car/min
+
+tempo de volta  = leitura evitada + triagem
+
+leitura evitada = Σ post-its [ tempo_lido(novas)
+                               − tempo_lido(card) ]
+triagem         = e-mails ignorados × 6 s`,
   howItems: [
     [
       `${cpm} caracteres por minuto:`,
       "velocidade de leitura em português medida com os IReST (International Reading Speed Texts), textos padronizados para medir leitura em 17 idiomas.",
     ],
     [
-      "Conversa:",
-      "todos os e-mails do fio, contando caracteres com espaços, depois de tirar citações de respostas, assinaturas e HTML.",
+      "Novas:",
+      "as mensagens do fio que ainda não tinham entrado em um post-it, contando caracteres com espaços, depois de tirar citações de respostas, assinaturas e HTML.",
     ],
     [
       "Card:",
-      'o que você lê no post-it: título, resumo e a linha "A fazer". Esse tempo é descontado.',
+      'o que você lê no post-it: título, resumo e a linha "A fazer". Esse tempo é descontado. Se o card for maior que as mensagens novas, o post-it soma zero.',
     ],
     [
       "Quando conta:",
-      "todo post-it gerado conta no dia em que a IA o criou, esteja aberto, resolvido ou rejeitado. Ao clicar no ✓, o aviso mostra quanto aquele post-it economizou, mas esse tempo já estava no total: nada é somado de novo.",
+      "cada e-mail conta no dia em que chegou. Post-its abertos e resolvidos contam; os que você rejeita saem do total. Ao clicar no ✓, o aviso mostra quanto aquele post-it economizou, mas esse tempo já estava no total.",
     ],
     [
       "Ignorados:",
-      "o tempo de ler a conversa inteira, contado pelos caracteres como nos post-its. Não há card para descontar: você nem precisou abrir.",
+      "6 segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters. Tipos que você desligou em Configurações contam aqui.",
+    ],
+    [
+      "Com e sem Pinbox:",
+      "sem, você leria as conversas e faria a triagem; com, você lê só os cards.",
     ],
   ],
   hood: "Por baixo do capô",
@@ -105,8 +109,6 @@ export const overviewCopy = {
   tokensIn: "Tokens enviados",
   tokensOut: "Tokens recebidos",
   latency: "Tempo médio por conversa",
-  rejected: "Rejeitados (polegar para baixo)",
-  shouldBeOnBoard: 'Marcados "Deveria estar no quadro"',
   none: "—",
 } as const;
 
@@ -292,16 +294,10 @@ export function Overview({
             <HoodRow label={overviewCopy.tokensOut}>
               {formatCompactCount(overview.tokensOut)}
             </HoodRow>
-            <HoodRow label={overviewCopy.latency}>
+            <HoodRow label={overviewCopy.latency} last>
               {overview.meanLatencyMs === null
                 ? overviewCopy.none
                 : formatSeconds(overview.meanLatencyMs)}
-            </HoodRow>
-            <HoodRow label={overviewCopy.rejected}>
-              {countWithShare(overview.rejected, trust.created)}
-            </HoodRow>
-            <HoodRow label={overviewCopy.shouldBeOnBoard} last>
-              {countWithShare(overview.shouldBeOnBoard, trust.created)}
             </HoodRow>
           </dl>
         </section>

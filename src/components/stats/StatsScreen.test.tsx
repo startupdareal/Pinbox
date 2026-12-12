@@ -242,33 +242,43 @@ describe("Visão geral (req. 23–27)", () => {
     render(<StatsScreen period="tudo" initialTab="visao-geral" data={d} />);
     expect(screen.getByText("≈ 7 min por dia em 6 semanas")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Minutos economizados por semana" }),
+      screen.getByRole("heading", { name: "Minutos de volta por semana" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Semana de 02/11 · 40 min" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Semana de 02/11 · 40 min de volta" }),
+    ).toBeInTheDocument();
   });
 
   it("has one named button per bar, and the axis rounds up to 30", () => {
     renderStats();
-    const chart = screen.getByRole("region", { name: "Minutos economizados por dia" });
+    const chart = screen.getByRole("region", { name: "Minutos de volta por dia" });
     const bars = within(chart).getAllByRole("button");
     expect(bars.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Sáb 05/12 · 20 min",
-      "Dom 06/12 · 35 min",
-      "Seg 07/12 · 60 min",
-      "Ter 08/12 · 41 min",
-      "Qua 09/12 · 50 min",
-      "Qui 10/12 · 46 min",
-      "Sex 11/12 · 40 min",
+      "Sáb 05/12 · 20 min de volta",
+      "Dom 06/12 · 35 min de volta",
+      "Seg 07/12 · 60 min de volta",
+      "Ter 08/12 · 41 min de volta",
+      "Qua 09/12 · 50 min de volta",
+      "Qui 10/12 · 46 min de volta",
+      "Sex 11/12 · 40 min de volta",
     ]);
     expect(chart).toHaveTextContent("6030");
   });
 
+  it("draws no bar on a day with no minutes (PRD 0004 req. 23)", () => {
+    const d = data();
+    d.overview.ledger.buckets = days.map((start, i) => ({ start, minutes: i === 2 ? 0 : 30 }));
+    render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
+    const empty = screen.getByRole("button", { name: "Seg 07/12 · 0 min de volta" });
+    expect(empty.firstElementChild).toHaveStyle({ height: "0%" });
+  });
+
   it("turns a bar orange and shows its tooltip on hover and on focus", async () => {
     renderStats();
-    const bar = screen.getByRole("button", { name: "Seg 07/12 · 60 min" });
+    const bar = screen.getByRole("button", { name: "Seg 07/12 · 60 min de volta" });
     await userEvent.hover(bar);
     expect(bar.firstElementChild).toHaveClass("bg-secondary");
-    expect(bar.parentElement).toHaveTextContent("Seg 07/12 · 60 min");
+    expect(bar.parentElement).toHaveTextContent("Seg 07/12 · 60 min de volta");
     await userEvent.unhover(bar);
     expect(bar.firstElementChild).toHaveClass("bg-black");
 
@@ -284,7 +294,7 @@ describe("Visão geral (req. 23–27)", () => {
       minutes: 5,
     }));
     render(<StatsScreen period="30" initialTab="visao-geral" data={d} />);
-    const chart = screen.getByRole("region", { name: "Minutos economizados por dia" });
+    const chart = screen.getByRole("region", { name: "Minutos de volta por dia" });
     expect(chart).toHaveTextContent("16/1121/1126/1101/1206/1211/12");
   });
 
@@ -292,7 +302,7 @@ describe("Visão geral (req. 23–27)", () => {
     renderStats();
     expect(
       screen.getByRole("img", {
-        name: "De onde vem a economia: Ignorados 32%, Precisa responder 31%, Precisa de ação 17%, Prazos 10%, Para saber 10%.",
+        name: "De onde vem o tempo de volta: Ignorados 32%, Precisa responder 31%, Precisa de ação 17%, Prazos 10%, Para saber 10%.",
       }),
     ).toBeInTheDocument();
     expect(document.querySelectorAll("[data-slice]")).toHaveLength(5);
@@ -318,24 +328,37 @@ describe("Visão geral (req. 23–27)", () => {
       GOOD_TO_KNOW: 0,
     };
     render(<StatsScreen period="7" initialTab="visao-geral" data={d} />);
-    expect(screen.getByText("Ainda não há tempo economizado neste período.")).toBeInTheDocument();
+    expect(screen.getByText("Ainda não há tempo de volta neste período.")).toBeInTheDocument();
   });
 
   it("explains the calculation and shows what's under the hood", () => {
     renderStats();
     const how = screen.getByRole("region", { name: "Como a gente calcula" });
-    expect(how).toHaveTextContent("caracteres(texto) ÷ 1.166 car/min");
-    expect(how).toHaveTextContent("1.166 caracteres por minuto:");
-    expect(how).toHaveTextContent(
-      "Quando conta: todo post-it gerado conta no dia em que a IA o criou, esteja aberto, resolvido ou rejeitado.",
+    // PRD 0004 req. 25: the formula, exactly, in the black box.
+    expect(how.querySelector("pre")?.textContent).toBe(
+      [
+        "tempo_lido(texto) = caracteres(texto) ÷ 1.166 car/min",
+        "",
+        "tempo de volta  = leitura evitada + triagem",
+        "",
+        "leitura evitada = Σ post-its [ tempo_lido(novas)",
+        "                               − tempo_lido(card) ]",
+        "triagem         = e-mails ignorados × 6 s",
+      ].join("\n"),
     );
-    expect(how).toHaveTextContent("esse tempo já estava no total: nada é somado de novo.");
-    // Ignorados count their conversation's characters, not a flat triage time (2026-12-12).
-    expect(how).toHaveTextContent("+ Σ ignorados [ tempo_lido(conversa) ]");
-    expect(how).toHaveTextContent(
-      "Ignorados: o tempo de ler a conversa inteira, contado pelos caracteres como nos post-its.",
-    );
-    expect(how).not.toHaveTextContent("6 s");
+    // Req. 26: the six items, in order.
+    expect(
+      within(how)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "1.166 caracteres por minuto: velocidade de leitura em português medida com os IReST (International Reading Speed Texts), textos padronizados para medir leitura em 17 idiomas.",
+      "Novas: as mensagens do fio que ainda não tinham entrado em um post-it, contando caracteres com espaços, depois de tirar citações de respostas, assinaturas e HTML.",
+      'Card: o que você lê no post-it: título, resumo e a linha "A fazer". Esse tempo é descontado. Se o card for maior que as mensagens novas, o post-it soma zero.',
+      "Quando conta: cada e-mail conta no dia em que chegou. Post-its abertos e resolvidos contam; os que você rejeita saem do total. Ao clicar no ✓, o aviso mostra quanto aquele post-it economizou, mas esse tempo já estava no total.",
+      "Ignorados: 6 segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters. Tipos que você desligou em Configurações contam aqui.",
+      "Com e sem Pinbox: sem, você leria as conversas e faria a triagem; com, você lê só os cards.",
+    ]);
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
     const rows = within(hood)
       .getAllByRole("term")
@@ -345,9 +368,9 @@ describe("Visão geral (req. 23–27)", () => {
       "Tokens enviados=1,4 mi",
       "Tokens recebidos=46 mil",
       "Tempo médio por conversa=2,4 s",
-      "Rejeitados (polegar para baixo)=3 (5,5%)",
-      'Marcados "Deveria estar no quadro"=1 (1,8%)',
     ]);
+    // Req. 27: the feedback rows moved to "Acerto da triagem".
+    expect(hood).not.toHaveTextContent("Rejeitados");
   });
 
   it("shows a dash without calls and says no model is connected", () => {

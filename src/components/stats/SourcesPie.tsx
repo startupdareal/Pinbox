@@ -1,7 +1,8 @@
 "use client";
 
-// "De onde vem a economia" (PRD 0002 req. 25; task 6.5): the time saved split into five
-// sources, in a fixed order and color. Each slice has a direct label with a leader line; no
+// "De onde vem o tempo de volta" (PRD 0002 req. 25; PRD 0004 req. 24): Tempo de volta split
+// into five sources, in a fixed order and color: Ignorados is triage, the four categories
+// are the reading their post-its avoided. Each slice has a direct label with a leader line; no
 // legend. Hovering a slice fades the others. The SVG is one image named by every slice.
 
 import { useState } from "react";
@@ -27,8 +28,8 @@ const sourceFill: Record<TimeSavedSource, string> = {
 };
 
 export const sourcesPieCopy = {
-  title: "De onde vem a economia",
-  empty: "Ainda não há tempo economizado neste período.",
+  title: "De onde vem o tempo de volta",
+  empty: "Ainda não há tempo de volta neste período.",
   value: (minutes: number, percent: number) => `${formatNumber(minutes)} min · ${percent}%`,
   aria: (parts: string[]) => `${sourcesPieCopy.title}: ${parts.join(", ")}.`,
 } as const;
