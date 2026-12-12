@@ -2,6 +2,7 @@ import "server-only";
 import type {
   LlmConnectionStatus,
   LlmErrorKind,
+  Prisma,
   PrismaClient,
   SkipReason,
 } from "@/generated/prisma/client";
@@ -21,6 +22,41 @@ import { noteTime } from "@/lib/time-saved";
 // search run on this list in the page (lib/board.ts). The list is bounded by the 30-day
 // import window (D4) and the lifecycle (req. 29), so it is loaded whole. v2: only threads
 // whose last message is inside the reading window (PRD 0002 req. 8), when one is given.
+// v5 (PRD 0005 req. 12, D103): an open Aguardando resposta post-it ignores the window; a
+// resolved one counts it from when its cycle closed or got its reply. With the switch
+// off they're all hidden, and nothing else moves (req. 34).
+
+/** The `where` for the reading window, with the Aguardando exemption. Exported for tests. */
+export function windowFilter(
+  windowStart: Date | undefined,
+  showAwaiting: boolean,
+): Prisma.NoteWhereInput {
+  if (!showAwaiting) {
+    return {
+      category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
+      ...(windowStart ? { thread: { lastMessageAt: { gte: windowStart } } } : {}),
+    };
+  }
+  if (!windowStart) return { category: { not: "SKIPPED" } };
+  return {
+    OR: [
+      {
+        category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
+        thread: { lastMessageAt: { gte: windowStart } },
+      },
+      { category: "AWAITING_REPLY", status: "OPEN" },
+      {
+        category: "AWAITING_REPLY",
+        status: "DONE",
+        followUps: {
+          some: {
+            OR: [{ closedAt: { gte: windowStart } }, { answeredAt: { gte: windowStart } }],
+          },
+        },
+      },
+    ],
+  };
+}
 
 export async function loadBoardNotes(
   db: Pick<PrismaClient, "note">,
@@ -31,16 +67,15 @@ export async function loadBoardNotes(
   windowStart?: Date,
   /** Also the notes marked done, for "Resolvidos" (PRD 0002 req. 13): the main board. */
   withResolved = false,
+  /** Settings › "Aguardando resposta" (PRD 0005 req. 34). */
+  showAwaiting = true,
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
     where: {
       userId,
       status: withResolved ? { in: ["OPEN", "DONE"] } : "OPEN",
-      category: { not: "SKIPPED" },
-      thread: {
-        ...(customBoardId ? { pins: { some: { boardId: customBoardId } } } : {}),
-        ...(windowStart ? { lastMessageAt: { gte: windowStart } } : {}),
-      },
+      ...(customBoardId ? { thread: { pins: { some: { boardId: customBoardId } } } } : {}),
+      ...windowFilter(windowStart, showAwaiting),
     },
     orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     select: {
@@ -170,8 +205,11 @@ export async function loadBoard(
   const saved = await savedReadWindowDays(db, userId);
   const active = requestedDays ?? saved;
   const windowStart = readWindowStart(now, active);
+  const showAwaiting =
+    (await db.settings.findUnique({ where: { userId }, select: { showAwaitingReply: true } }))
+      ?.showAwaitingReply ?? true;
   const [notes, sync, settings, summary, skippedByReason, llm, waiting] = await Promise.all([
-    loadBoardNotes(db, userId, undefined, windowStart, true),
+    loadBoardNotes(db, userId, undefined, windowStart, true, showAwaiting),
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },

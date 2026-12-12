@@ -55,7 +55,14 @@ const MAX_OUTPUT_TOKENS = 4_000;
 export type ProcessThreadDeps = {
   db: Pick<
     PrismaClient,
-    "thread" | "note" | "settings" | "googleAccount" | "llmConnection" | "contact" | "$transaction"
+    | "thread"
+    | "note"
+    | "settings"
+    | "googleAccount"
+    | "llmConnection"
+    | "contact"
+    | "followUp"
+    | "$transaction"
   >;
   gmail: (userId: string) => Pick<GmailClient, "getThread">;
   generate: typeof generateForUser;
@@ -119,7 +126,18 @@ export async function runProcessThread(
       analysisState: true,
       analyzedHistoryId: true,
       lastMessageAt: true,
-      note: { select: { status: true, statusChangedAt: true, override: true, coveredUntil: true } },
+      note: {
+        select: {
+          id: true,
+          category: true,
+          title: true,
+          summary: true,
+          status: true,
+          statusChangedAt: true,
+          override: true,
+          coveredUntil: true,
+        },
+      },
     },
   });
   if (!thread) return { status: "skipped", reason: "not_found" };
@@ -164,7 +182,10 @@ export async function runProcessThread(
   ) {
     return { status: "skipped", reason: "up_to_date" };
   }
-  const saved = await saveThread(deps.db, userId, account.email, full, { hasParts: true });
+  const saved = await saveThread(deps.db, userId, account.email, full, {
+    hasParts: true,
+    now: deps.now(),
+  });
   if (!saved.saved) {
     await removeThread(deps.db, userId, thread.gmailThreadId); // nothing visible left (D20)
     return { status: "skipped", reason: "removed" };
@@ -292,10 +313,39 @@ export async function runProcessThread(
 
   // 4. Save the note; mark the thread analyzed at the version we read.
   const now = deps.now();
+  // PRD 0005 req. 18, D102: the reply to an Aguardando post-it that gives no board category
+  // keeps the post-it as it was, closed as "Respondido". A board category takes over.
+  let answered = false;
+  if (
+    analysisState === "DONE" &&
+    !awaiting &&
+    placement.category === "SKIPPED" &&
+    thread.note?.category === "AWAITING_REPLY" &&
+    thread.note.status === "OPEN"
+  ) {
+    const last = await deps.db.followUp.findFirst({
+      where: { noteId: thread.note.id },
+      orderBy: { sentAt: "desc" },
+      select: { outcome: true },
+    });
+    if (last?.outcome === "ANSWERED") {
+      answered = true;
+      content = {
+        ...content,
+        category: "AWAITING_REPLY",
+        skipReason: null,
+        title: thread.note.title,
+        summary: thread.note.summary,
+      };
+      content.cardChars = cardChars(content);
+      placement = { category: "AWAITING_REPLY" as const, skipReason: null };
+    }
+  }
   // An email of the user's waiting for a reply is open, whatever the note was before
   // (Concluído, or a Precisa responder note D106 kept), except a rejected one (D41).
-  const status =
-    awaiting && thread.note?.status !== "REJECTED"
+  const status = answered
+    ? { status: "DONE" as const, reopened: false }
+    : awaiting && thread.note?.status !== "REJECTED"
       ? { status: "OPEN" as const, reopened: !!thread.note && thread.note.status !== "OPEN" }
       : statusAfterAnalysis(thread.note, meta.lastInboundAt);
   if (awaiting && status.status !== "OPEN") awaiting = null;
@@ -310,7 +360,7 @@ export async function runProcessThread(
   await deps.db.$transaction(async (tx) => {
     const statusFields = {
       status: status.status,
-      ...(status.reopened ? { statusChangedAt: now } : {}),
+      ...(status.reopened || answered ? { statusChangedAt: now } : {}),
     };
     const note = await tx.note.upsert({
       where: { threadId },

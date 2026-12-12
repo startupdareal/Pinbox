@@ -1023,3 +1023,185 @@ describe("awaiting_reply results (PRD 0005 req. 8–10)", () => {
     expect(await db.followUp.count()).toBe(0);
   });
 });
+
+// ─── PRD 0005: what sync does on an open cycle, and the reply's analysis (D101, D102) ──
+
+describe("an open cycle meets new messages (PRD 0005 req. 14, 18–20, D101–D102)", () => {
+  const ME = `Você <${USER_EMAIL}>`;
+  const TOMAS = "Tomás Ibarra <tomas@northwind.example>";
+  const sent = (id: string, date: string, version: string) => ({
+    ...gmailMessage(id, { date, from: ME, to: TOMAS, labels: ["SENT"] }),
+    historyId: version,
+  });
+  const fromTomas = (id: string, date: string, version: string) => ({
+    ...gmailMessage(id, { date, from: TOMAS }),
+    historyId: version,
+  });
+  const at = (date: string, v: string, m: typeof outOfOffice) => ({
+    ...m,
+    threadId: "t1",
+    internalDate: String(Date.parse(date)),
+    historyId: v,
+  });
+  const version = (v: string, ...messages: NonNullable<GmailThread["messages"]>): GmailThread => ({
+    id: "t1",
+    historyId: v,
+    messages,
+  });
+  const awaitingReply = JSON.stringify(
+    answer({
+      category: "awaiting_reply",
+      title: "Proposta enviada à Northwind",
+      summary: "Você mandou a proposta para o Tomás e perguntou se ele aprova.",
+      due_date: null,
+      waiting_on_you: [],
+      key_dates: [],
+      wait_for: "aprovação da proposta",
+      recipient: { name: "Tomás Ibarra", company: "Northwind" },
+    }),
+  );
+  const cycle = () => db.followUp.findFirstOrThrow({ orderBy: { createdAt: "desc" } });
+
+  /** Wednesday 9 Dec 10:00 in São Paulo: the user's email, analyzed into a cycle. */
+  async function openOne() {
+    await connectLlm();
+    const first = version("1010", sent("m1", "2026-12-09T13:00:00Z", "1010"));
+    const threadId = await syncedThread(first);
+    await runProcessThread(
+      userId,
+      threadId,
+      deps({ thread: first, replies: [awaitingReply] }).deps,
+    );
+    expect((await threadOf(threadId)).analysisState).toBe("DONE");
+    return threadId;
+  }
+
+  it("counts the user's new message as a follow-up, without asking the AI (req. 14)", async () => {
+    const threadId = await openOne();
+    const before = await noteOf(threadId);
+    // Thursday 08:00 in São Paulo.
+    const newer = version(
+      "1020",
+      sent("m1", "2026-12-09T13:00:00Z", "1020"),
+      sent("m2", "2026-12-10T11:00:00Z", "1020"),
+    );
+    const result = await saveThread(db, userId, USER_EMAIL, newer, { hasParts: false, now: NOW });
+    expect(result).toMatchObject({ saved: true, needsAnalysis: false });
+    expect((await threadOf(threadId)).analysisState).toBe("DONE");
+    expect(await cycle()).toMatchObject({
+      outcome: "OPEN",
+      nudgesInThread: 1,
+      lastNudgeAt: new Date("2026-12-10T11:00:00Z"),
+      // Thursday + 3 business days = Tuesday 15, 08:00 in São Paulo.
+      dueAt: new Date("2026-12-15T11:00:00Z"),
+    });
+    expect(await noteOf(threadId)).toEqual(before); // the post-it stays as it was
+
+    // Seeing the same messages again counts nothing twice.
+    await saveThread(db, userId, USER_EMAIL, newer, { hasParts: false, now: NOW });
+    expect((await cycle()).nudgesInThread).toBe(1);
+  });
+
+  it("notes an out-of-office and a bounce without the AI (req. 19–20)", async () => {
+    const threadId = await openOne();
+    const m1 = sent("m1", "2026-12-09T13:00:00Z", "1020");
+    const ooo = at("2026-12-09T13:05:00Z", "1020", outOfOffice);
+    await saveThread(db, userId, USER_EMAIL, version("1020", m1, ooo), {
+      hasParts: false,
+      now: NOW,
+    });
+    expect(await cycle()).toMatchObject({
+      outcome: "OPEN",
+      autoReplyAt: new Date("2026-12-09T13:05:00Z"),
+    });
+    const bounce = at("2026-12-09T13:06:00Z", "1030", gmailBounce);
+    const result = await saveThread(db, userId, USER_EMAIL, version("1030", m1, ooo, bounce), {
+      hasParts: false,
+      now: NOW,
+    });
+    expect(result).toMatchObject({ needsAnalysis: false });
+    expect(await cycle()).toMatchObject({
+      outcome: "BOUNCED",
+      bouncedAt: new Date("2026-12-09T13:06:00Z"),
+    });
+    expect((await threadOf(threadId)).analysisState).toBe("DONE");
+  });
+
+  it("after a bounce, the user's next message opens a new cycle through the analysis (req. 20)", async () => {
+    const threadId = await openOne();
+    const m1 = sent("m1", "2026-12-09T13:00:00Z", "1030");
+    const bounce = at("2026-12-09T13:06:00Z", "1030", gmailBounce);
+    await saveThread(db, userId, USER_EMAIL, version("1020", m1, bounce), {
+      hasParts: false,
+      now: NOW,
+    });
+    const resent = version("1030", m1, bounce, sent("m3", "2026-12-10T10:00:00Z", "1030"));
+    const result = await saveThread(db, userId, USER_EMAIL, resent, { hasParts: false, now: NOW });
+    expect(result).toMatchObject({ needsAnalysis: true });
+
+    await runProcessThread(
+      userId,
+      threadId,
+      deps({ thread: resent, replies: [awaitingReply] }).deps,
+    );
+    const cycles = await db.followUp.findMany({ orderBy: { sentAt: "asc" } });
+    expect(cycles.map((c) => [c.sentAt, c.outcome, c.closedAt !== null])).toEqual([
+      [new Date("2026-12-09T13:00:00Z"), "BOUNCED", true],
+      [new Date("2026-12-10T10:00:00Z"), "OPEN", false],
+    ]);
+  });
+
+  it("a reply that asks something takes the note over (req. 18)", async () => {
+    const threadId = await openOne();
+    const replied = version(
+      "1020",
+      sent("m1", "2026-12-09T13:00:00Z", "1020"),
+      fromTomas("m2", "2026-12-10T10:00:00Z", "1020"),
+    );
+    const result = await saveThread(db, userId, USER_EMAIL, replied, { hasParts: false, now: NOW });
+    expect(result).toMatchObject({ needsAnalysis: true });
+    expect(await cycle()).toMatchObject({
+      outcome: "ANSWERED",
+      answeredAt: new Date("2026-12-10T10:00:00Z"),
+    });
+
+    await runProcessThread(userId, threadId, deps({ thread: replied }).deps); // needs_reply
+    expect(await noteOf(threadId)).toMatchObject({ category: "NEEDS_REPLY", status: "OPEN" });
+    expect((await cycle()).outcome).toBe("ANSWERED");
+  });
+
+  it("a reply with no board category closes the post-it as Respondido (D102)", async () => {
+    const threadId = await openOne();
+    const replied = version(
+      "1020",
+      sent("m1", "2026-12-09T13:00:00Z", "1020"),
+      fromTomas("m2", "2026-12-10T10:00:00Z", "1020"),
+    );
+    await saveThread(db, userId, USER_EMAIL, replied, { hasParts: false, now: NOW });
+    const thanks = answer({
+      category: "skipped",
+      skip_reason: "other",
+      title: "Tomás agradece",
+      summary: "Tomás só agradeceu.",
+      due_date: null,
+      waiting_on_you: [],
+      key_dates: [],
+    });
+    await expect(
+      runProcessThread(
+        userId,
+        threadId,
+        deps({ thread: replied, replies: [JSON.stringify(thanks)] }).deps,
+      ),
+    ).resolves.toMatchObject({ status: "done", category: "AWAITING_REPLY" });
+    expect(await noteOf(threadId)).toMatchObject({
+      category: "AWAITING_REPLY",
+      llmCategory: "SKIPPED",
+      status: "DONE",
+      statusChangedAt: NOW,
+      title: "Proposta enviada à Northwind",
+      summary: "Você mandou a proposta para o Tomás e perguntou se ele aprova.",
+    });
+    expect((await cycle()).outcome).toBe("ANSWERED");
+  });
+});

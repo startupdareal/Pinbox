@@ -149,7 +149,7 @@ export async function runFirstSync(
   }
 }
 
-export type ImportDeps = Pick<FirstSyncDeps, "db" | "gmail" | "queueThread">;
+export type ImportDeps = Pick<FirstSyncDeps, "db" | "gmail" | "queueThread" | "now">;
 
 /**
  * Imports every thread matching FIRST_SYNC_QUERY. Used by the first sync and, when Gmail
@@ -197,6 +197,7 @@ export async function importRecentThreads(userId: string, deps: ImportDeps, log:
           }
           const result = await saveThread(deps.db, userId, profile.emailAddress, thread, {
             hasParts: false,
+            now: deps.now(),
           });
           if (!result.saved) {
             skipped++;

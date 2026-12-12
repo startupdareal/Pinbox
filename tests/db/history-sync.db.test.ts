@@ -156,6 +156,58 @@ describe("changedThreads", () => {
 });
 
 describe("history sync", () => {
+  it("records the user's follow-up on an open cycle and queues no analysis (PRD 0005 D101)", async () => {
+    const ME = `Você <${USER_EMAIL}>`;
+    const sentTo = (id: string, date: number, historyId?: string) => {
+      const m = msg(id, "t1", { date, from: ME, labels: ["SENT"], historyId });
+      const headers = m.payload!.headers!.map((h) =>
+        h.name === "To" ? { ...h, value: "Ana Souza <ana@empresa.com.br>" } : h,
+      );
+      return { ...m, payload: { ...m.payload, headers } };
+    };
+    const threads = { t1: thread("t1", "900", [sentTo("m11", 1)]) };
+    const userId = await syncedUser(threads);
+    const t1 = await db.thread.findFirstOrThrow({ where: { gmailThreadId: "t1" } });
+    await db.thread.update({ where: { id: t1.id }, data: { analysisState: "DONE" } });
+    const note = await db.note.create({
+      data: {
+        userId,
+        threadId: t1.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title: "Proposta enviada",
+        summary: "Você mandou a proposta.",
+        sortAt: new Date("2026-12-01T12:00:00Z"),
+      },
+    });
+    await db.followUp.create({
+      data: {
+        userId,
+        noteId: note.id,
+        threadId: t1.id,
+        sentAt: new Date("2026-12-01T12:00:00Z"),
+        waitFor: "aprovação",
+        recipientEmail: "ana@empresa.com.br",
+        dueAt: new Date("2026-12-04T12:00:00Z"),
+      },
+    });
+
+    threads.t1 = thread("t1", "1010", [sentTo("m11", 1), sentTo("m12", 7, "1010")]);
+    const client = fakeGmail({
+      threads,
+      history: [{ history: [added("m12", "t1", "1010")], historyId: "1015" }],
+    });
+    const { deps: d, queued } = deps(client);
+    await expect(runHistorySync(userId, d)).resolves.toMatchObject({ saved: 1, queued: 0 });
+    expect(queued).toEqual([]);
+    expect(await db.followUp.findFirstOrThrow()).toMatchObject({
+      nudgesInThread: 1,
+      lastNudgeAt: new Date("2026-12-07T12:00:00Z"),
+      // Monday 7 Dec, 09:00 in São Paulo, + 3 business days.
+      dueAt: new Date("2026-12-10T12:00:00Z"),
+    });
+  });
+
   it("saves a new message in a known thread and a brand-new thread, then moves the historyId", async () => {
     const threads = initial();
     const userId = await syncedUser(threads);

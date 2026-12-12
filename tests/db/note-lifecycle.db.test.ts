@@ -93,6 +93,7 @@ describe("note lifecycle (PRD req. 29)", () => {
       replied: 1,
       deadlinePassed: 0,
       oldNews: 0,
+      noAnswer: 0,
     });
     expect(await statusOf(replied)).toBe("EXPIRED");
     expect(await statusOf(waiting)).toBe("OPEN");
@@ -170,6 +171,69 @@ describe("note lifecycle (PRD req. 29)", () => {
       replied: 0,
       deadlinePassed: 0,
       oldNews: 0,
+      noAnswer: 0,
+    });
+  });
+
+  describe("Aguardando resposta: 30 days with no reply (PRD 0005 req. 17, D93)", () => {
+    async function cycle(
+      sentAt: Date,
+      opts: { lastNudgeAt?: Date; outcome?: "OPEN" | "BOUNCED" | "ANSWERED" } = {},
+    ) {
+      const noteId = await note("AWAITING_REPLY", { sortAt: sentAt });
+      const { threadId } = await db.note.findUniqueOrThrow({ where: { id: noteId } });
+      const row = await db.followUp.create({
+        data: {
+          userId,
+          noteId,
+          threadId,
+          sentAt,
+          lastNudgeAt: opts.lastNudgeAt ?? null,
+          waitFor: "aprovação",
+          recipientEmail: "ana@exemplo.com.br",
+          dueAt: sentAt,
+          outcome: opts.outcome ?? "OPEN",
+        },
+      });
+      return { noteId, followUpId: row.id };
+    }
+    const outcomeOf = async (id: string) =>
+      (await db.followUp.findUniqueOrThrow({ where: { id } })).outcome;
+
+    it("closes it as Sem resposta and sets the note DONE", async () => {
+      const old = await cycle(daysAgo(31));
+      const recent = await cycle(daysAgo(29));
+      await expect(runNoteLifecycle(userId, deps())).resolves.toMatchObject({ noAnswer: 1 });
+      expect(await outcomeOf(old.followUpId)).toBe("NO_ANSWER");
+      expect(await db.followUp.findUniqueOrThrow({ where: { id: old.followUpId } })).toMatchObject({
+        closedAt: NOW,
+      });
+      expect(await db.note.findUniqueOrThrow({ where: { id: old.noteId } })).toMatchObject({
+        status: "DONE",
+        statusChangedAt: NOW,
+        category: "AWAITING_REPLY",
+      });
+      expect(await outcomeOf(recent.followUpId)).toBe("OPEN");
+      expect(await statusOf(recent.noteId)).toBe("OPEN");
+    });
+
+    it("counts from the last follow-up: one on day 29 starts the 30 days again", async () => {
+      const nudged = await cycle(daysAgo(45), { lastNudgeAt: daysAgo(16) });
+      await runNoteLifecycle(userId, deps());
+      expect(await outcomeOf(nudged.followUpId)).toBe("OPEN");
+      const later = { ...deps(), now: () => new Date(NOW.getTime() + 15 * 24 * 60 * 60 * 1000) };
+      await runNoteLifecycle(userId, later);
+      expect(await outcomeOf(nudged.followUpId)).toBe("NO_ANSWER");
+    });
+
+    it("leaves bounced and answered cycles alone, and never expires the note otherwise", async () => {
+      const bounced = await cycle(daysAgo(40), { outcome: "BOUNCED" });
+      const answered = await cycle(daysAgo(40), { outcome: "ANSWERED" });
+      await runNoteLifecycle(userId, deps());
+      expect(await outcomeOf(bounced.followUpId)).toBe("BOUNCED");
+      expect(await outcomeOf(answered.followUpId)).toBe("ANSWERED");
+      expect(await statusOf(bounced.noteId)).toBe("OPEN");
+      expect(await statusOf(answered.noteId)).toBe("OPEN");
     });
   });
 

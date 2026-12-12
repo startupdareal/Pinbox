@@ -445,6 +445,29 @@ describe("first sync", () => {
     ]);
   });
 
+  it("queues a sent email that may wait for a reply, like any other (PRD 0005 req. 24)", async () => {
+    const userId = await signedInUser();
+    const toAna = (id: string, threadId: string, date: number) => {
+      const m = msg(id, threadId, { date, from: ME, labels: ["SENT"] });
+      const headers = m.payload!.headers!.map((h) =>
+        h.name === "To" ? { ...h, value: "Ana Souza <ana@empresa.com.br>" } : h,
+      );
+      return { ...m, payload: { ...m.payload, headers } };
+    };
+    const threads = {
+      // Inside the 7-day window: analyzed (PRD 0005 req. 6–7).
+      s1: { id: "s1", historyId: "600", messages: [toAna("s101", "s1", 5)] },
+      // Outside it: stored, no AI call, as D10 did.
+      s2: { id: "s2", historyId: "610", messages: [toAna("s201", "s2", 1)] },
+    };
+    const { deps: d, queued } = deps(fakeGmail(threads));
+    await runFirstSync(userId, d);
+    expect((await threadByGmailId("s1")).analysisState).toBe("PENDING");
+    expect((await threadByGmailId("s2")).analysisState).toBe("NOT_NEEDED");
+    const s1 = await threadByGmailId("s1");
+    expect(queued.map((q) => q.threadId)).toEqual([s1.id]);
+  });
+
   it("keeps attachment names that processing stored; a full fetch updates them", async () => {
     const userId = await signedInUser();
     const threads = mailbox();

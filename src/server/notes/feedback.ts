@@ -1,4 +1,12 @@
-import type { NoteOverride, PrismaClient, RejectReason } from "@/generated/prisma/client";
+import type {
+  FollowUpOutcome,
+  NoteOverride,
+  Prisma,
+  PrismaClient,
+  RejectReason,
+} from "@/generated/prisma/client";
+import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import { OPEN_CYCLE, recountCycle } from "../awaiting/cycle";
 
 // The note's "⋯" menu (PRD req. 30, D3; task 6.6). Every click is saved as a
 // FeedbackEvent, which feeds the importance-accuracy metric (PRD §8).
@@ -15,11 +23,48 @@ import type { NoteOverride, PrismaClient, RejectReason } from "@/generated/prism
 //
 // "Desfazer" puts the note back as it was and deletes the event: an undone click isn't
 // feedback. Only the user's own notes and events are touched.
+//
+// v5 (PRD 0005 req. 16, 22, 23, D104): on an Aguardando resposta post-it the same clicks
+// also close or reopen its cycle. Concluído → CLOSED_BY_USER; rejected → REJECTED (D41
+// holds); their undo puts back OPEN, or BOUNCED when the email had bounced. Reabrir:
+// CLOSED_BY_USER and NO_ANSWER wait again, due from the last send; Respondido has
+// nothing left to wait for and reopens as a Para saber note (D104).
 
 /** How long after the click "Desfazer" still works. The toast shows for 3 s. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
-export type FeedbackDb = Pick<PrismaClient, "note" | "feedbackEvent" | "$transaction">;
+export type FeedbackDb = Pick<
+  PrismaClient,
+  "note" | "feedbackEvent" | "followUp" | "settings" | "$transaction"
+>;
+
+type Tx = Prisma.TransactionClient;
+
+/** An open cycle's outcome before the user closed it: did the email bounce? */
+const openOutcome = (cycle: { bouncedAt: Date | null }): FollowUpOutcome =>
+  cycle.bouncedAt ? "BOUNCED" : "OPEN";
+
+/** Closes the note's open cycle, if it has one (req. 16, 23). */
+async function closeCycle(tx: Tx, noteId: string, outcome: FollowUpOutcome, now: Date) {
+  await tx.followUp.updateMany({
+    where: { noteId, ...OPEN_CYCLE },
+    data: { outcome, closedAt: now },
+  });
+}
+
+/** Undo of a close: the note's newest cycle, if that click closed it, opens again. */
+async function undoCloseCycle(tx: Tx, noteId: string, closedAs: FollowUpOutcome) {
+  const cycle = await tx.followUp.findFirst({
+    where: { noteId },
+    orderBy: { sentAt: "desc" },
+    select: { id: true, outcome: true, bouncedAt: true },
+  });
+  if (cycle?.outcome !== closedAs) return;
+  await tx.followUp.update({
+    where: { id: cycle.id },
+    data: { outcome: openOutcome(cycle), closedAt: null },
+  });
+}
 
 export type FeedbackResult = { ok: true; eventId: string } | { ok: false; reason: "not_found" };
 export type UndoResult = { ok: true } | { ok: false; reason: "not_found" | "too_late" | "changed" };
@@ -60,13 +105,17 @@ export async function markDone(
 ): Promise<FeedbackResult> {
   const note = await boardNote(db, userId, noteId);
   if (!note) return { ok: false, reason: "not_found" };
-  const [, event] = await db.$transaction([
-    db.note.update({ where: { id: note.id }, data: { status: "DONE", statusChangedAt: now } }),
-    db.feedbackEvent.create({
+  const event = await db.$transaction(async (tx) => {
+    await tx.note.update({
+      where: { id: note.id },
+      data: { status: "DONE", statusChangedAt: now },
+    });
+    await closeCycle(tx, note.id, "CLOSED_BY_USER", now);
+    return tx.feedbackEvent.create({
       data: { userId, threadId: note.threadId, kind: "DONE", category: note.category },
       select: { id: true },
-    }),
-  ]);
+    });
+  });
   return { ok: true, eventId: event.id };
 }
 
@@ -83,9 +132,13 @@ export async function rejectNote(
   if (unique.length === 0) return { ok: false, reason: "not_found" };
   const note = await boardNote(db, userId, noteId);
   if (!note) return { ok: false, reason: "not_found" };
-  const [, event] = await db.$transaction([
-    db.note.update({ where: { id: note.id }, data: { status: "REJECTED", statusChangedAt: now } }),
-    db.feedbackEvent.create({
+  const event = await db.$transaction(async (tx) => {
+    await tx.note.update({
+      where: { id: note.id },
+      data: { status: "REJECTED", statusChangedAt: now },
+    });
+    await closeCycle(tx, note.id, "REJECTED", now);
+    return tx.feedbackEvent.create({
       data: {
         userId,
         threadId: note.threadId,
@@ -94,8 +147,8 @@ export async function rejectNote(
         reasons: unique,
       },
       select: { id: true },
-    }),
-  ]);
+    });
+  });
   return { ok: true, eventId: event.id };
 }
 
@@ -111,13 +164,45 @@ export async function reopenNote(
     select: { id: true, threadId: true, category: true },
   });
   if (!note) return { ok: false, reason: "not_found" };
-  const [, event] = await db.$transaction([
-    db.note.update({ where: { id: note.id }, data: { status: "OPEN", statusChangedAt: now } }),
-    db.feedbackEvent.create({
+  const event = await db.$transaction(async (tx) => {
+    let category = note.category;
+    if (note.category === "AWAITING_REPLY") {
+      const cycle = await tx.followUp.findFirst({
+        where: { noteId: note.id },
+        orderBy: { sentAt: "desc" },
+        select: { id: true, outcome: true, bouncedAt: true },
+      });
+      if (cycle?.outcome === "CLOSED_BY_USER" || cycle?.outcome === "NO_ANSWER") {
+        // Req. 22: waiting again, due from the last send.
+        await tx.followUp.update({
+          where: { id: cycle.id },
+          data: { outcome: openOutcome(cycle), closedAt: null },
+        });
+        const settings = await tx.settings.findUnique({
+          where: { userId },
+          select: { followUpAfterBusinessDays: true, timeZone: true },
+        });
+        const days = settings?.followUpAfterBusinessDays ?? DEFAULT_FOLLOW_UP_DAYS;
+        await recountCycle(
+          tx,
+          cycle.id,
+          isFollowUpDays(days) ? days : DEFAULT_FOLLOW_UP_DAYS,
+          settings?.timeZone ?? "America/Sao_Paulo",
+        );
+      } else {
+        // D104: "Respondido" (or no cycle) has nothing left to wait for.
+        category = "GOOD_TO_KNOW";
+      }
+    }
+    await tx.note.update({
+      where: { id: note.id },
+      data: { status: "OPEN", statusChangedAt: now, category },
+    });
+    return tx.feedbackEvent.create({
       data: { userId, threadId: note.threadId, kind: "REOPENED", category: note.category },
       select: { id: true },
-    }),
-  ]);
+    });
+  });
   return { ok: true, eventId: event.id };
 }
 
@@ -173,10 +258,14 @@ export async function undoFeedback(
   if (event.kind === "DONE" || event.kind === "REJECTED") {
     // Something else changed the note since (a reopen): leave it.
     if (note.status !== event.kind) return { ok: false, reason: "changed" };
-    await db.$transaction([
-      db.note.update({ where: { id: note.id }, data: { status: "OPEN", statusChangedAt: null } }),
-      db.feedbackEvent.delete({ where: { id: event.id } }),
-    ]);
+    await db.$transaction(async (tx) => {
+      await tx.note.update({
+        where: { id: note.id },
+        data: { status: "OPEN", statusChangedAt: null },
+      });
+      await undoCloseCycle(tx, note.id, event.kind === "DONE" ? "CLOSED_BY_USER" : "REJECTED");
+      await tx.feedbackEvent.delete({ where: { id: event.id } });
+    });
     return { ok: true };
   }
 

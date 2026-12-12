@@ -303,3 +303,88 @@ describe("Reabrir (PRD 0002 req. 13)", () => {
     expect((await reopenNote(db, userId, theirs.id)).ok).toBe(false);
   });
 });
+
+describe("Aguardando resposta post-its (PRD 0005 req. 16, 22, 23, D104)", () => {
+  // Wednesday 2 Dec, 10:00 in São Paulo; a follow-up on Monday 7 Dec, 10:00.
+  const SENT = new Date("2026-12-02T13:00:00Z");
+  const NUDGE = new Date("2026-12-07T13:00:00Z");
+
+  async function awaiting(
+    opts: { outcome?: "OPEN" | "BOUNCED" | "ANSWERED" | "NO_ANSWER" | "CLOSED_BY_USER" } = {},
+  ) {
+    const n = await note({ category: "AWAITING_REPLY" });
+    const closed = ["ANSWERED", "NO_ANSWER", "CLOSED_BY_USER"].includes(opts.outcome ?? "OPEN");
+    if (closed) await db.note.update({ where: { id: n.id }, data: { status: "DONE" } });
+    const cycle = await db.followUp.create({
+      data: {
+        userId,
+        noteId: n.id,
+        threadId: n.threadId,
+        sentAt: SENT,
+        lastNudgeAt: NUDGE,
+        nudgesInThread: 1,
+        waitFor: "aprovação da proposta",
+        recipientEmail: "tomas@northwind.example",
+        dueAt: new Date("2026-12-01T00:00:00Z"), // stale on purpose
+        outcome: opts.outcome ?? "OPEN",
+        bouncedAt: opts.outcome === "BOUNCED" ? new Date("2026-12-02T13:05:00Z") : null,
+        closedAt: closed && opts.outcome !== "ANSWERED" ? NOW : null,
+      },
+    });
+    await db.followUpNudge.create({ data: { followUpId: cycle.id, at: NUDGE, offChannel: false } });
+    return { note: n, cycleId: cycle.id };
+  }
+  const cycleOf = (id: string) => db.followUp.findUniqueOrThrow({ where: { id } });
+
+  it("Concluído closes the cycle as CLOSED_BY_USER; undo opens it again", async () => {
+    const { note: n, cycleId } = await awaiting();
+    const done = await markDone(db, userId, n.id, NOW);
+    expect(await reload(n.id)).toMatchObject({ status: "DONE", category: "AWAITING_REPLY" });
+    expect(await cycleOf(cycleId)).toMatchObject({ outcome: "CLOSED_BY_USER", closedAt: NOW });
+
+    await undoFeedback(db, userId, done.ok ? done.eventId : "", NOW);
+    expect(await reload(n.id)).toMatchObject({ status: "OPEN" });
+    expect(await cycleOf(cycleId)).toMatchObject({ outcome: "OPEN", closedAt: null });
+  });
+
+  it("rejecting sets REJECTED; its undo puts back BOUNCED for a bounced email", async () => {
+    const { note: n, cycleId } = await awaiting({ outcome: "BOUNCED" });
+    const rejected = await rejectNote(db, userId, n.id, ["WRONG_CATEGORY"], NOW);
+    expect(await cycleOf(cycleId)).toMatchObject({ outcome: "REJECTED", closedAt: NOW });
+    await undoFeedback(db, userId, rejected.ok ? rejected.eventId : "", NOW);
+    expect(await cycleOf(cycleId)).toMatchObject({ outcome: "BOUNCED", closedAt: null });
+    expect(await reload(n.id)).toMatchObject({ status: "OPEN" });
+  });
+
+  it.each(["CLOSED_BY_USER", "NO_ANSWER"] as const)(
+    "Reabrir on %s waits again, due from the last send (req. 22)",
+    async (outcome) => {
+      const { note: n, cycleId } = await awaiting({ outcome });
+      await reopenNote(db, userId, n.id, NOW);
+      expect(await reload(n.id)).toMatchObject({ status: "OPEN", category: "AWAITING_REPLY" });
+      expect(await cycleOf(cycleId)).toMatchObject({
+        outcome: "OPEN",
+        closedAt: null,
+        // Monday 7 Dec 10:00 + 3 business days = Thursday 10 Dec 10:00 in São Paulo.
+        dueAt: new Date("2026-12-10T13:00:00Z"),
+      });
+    },
+  );
+
+  it("Reabrir on Respondido makes a Para saber note; the cycle stays ANSWERED (D104)", async () => {
+    const { note: n, cycleId } = await awaiting({ outcome: "ANSWERED" });
+    await reopenNote(db, userId, n.id, NOW);
+    expect(await reload(n.id)).toMatchObject({ status: "OPEN", category: "GOOD_TO_KNOW" });
+    expect((await cycleOf(cycleId)).outcome).toBe("ANSWERED");
+    expect((await events()).at(-1)).toMatchObject({ kind: "REOPENED", category: "AWAITING_REPLY" });
+  });
+
+  it("an undo doesn't reopen a cycle something else closed since", async () => {
+    const { note: n, cycleId } = await awaiting();
+    const done = await markDone(db, userId, n.id, NOW);
+    // The lifecycle or a reply changed the cycle meanwhile.
+    await db.followUp.update({ where: { id: cycleId }, data: { outcome: "ANSWERED" } });
+    await undoFeedback(db, userId, done.ok ? done.eventId : "", NOW);
+    expect((await cycleOf(cycleId)).outcome).toBe("ANSWERED");
+  });
+});

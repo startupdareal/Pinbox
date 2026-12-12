@@ -27,6 +27,7 @@ describe("updateSettings (task 10.1)", () => {
       patch: { tiltNotes: false, dailySummaryTime: "18:00" },
       movedNotes: 0,
       widenedWindow: false,
+      awaitingSwitchedOn: false,
     });
     expect(await getSettingsView(userId, db)).toEqual({
       ...DEFAULT_SETTINGS,

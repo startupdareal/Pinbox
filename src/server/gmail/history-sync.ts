@@ -223,7 +223,10 @@ async function syncFrom(
           }
           throw error;
         }
-        const result = await saveThread(deps.db, userId, userEmail, thread, { hasParts: false });
+        const result = await saveThread(deps.db, userId, userEmail, thread, {
+          hasParts: false,
+          now: deps.now(),
+        });
         if (!result.saved) {
           if (await removeThread(deps.db, userId, gmailThreadId)) counts.removed++; // D20
           return;

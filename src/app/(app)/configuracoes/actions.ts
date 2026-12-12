@@ -16,6 +16,7 @@ import { log } from "@/server/log";
 import { getDb } from "@/server/db";
 import { rescheduleUser } from "@/server/jobs/schedules";
 import { updateSettings } from "@/server/settings/update";
+import { markAwaitingCandidates } from "@/server/awaiting/settings";
 import { adoptBrowserTimeZone } from "@/server/settings/time-zone";
 import { touchesSchedule } from "@/lib/settings";
 
@@ -72,6 +73,15 @@ export async function saveSettings(patch: unknown): Promise<{ ok: boolean }> {
     } catch (error) {
       // Saved anyway: the worker rebuilds every schedule from Settings when it starts.
       log.error("could not update schedules", { userId: user.id, err: error });
+    }
+  }
+  if (result.awaitingSwitchedOn) {
+    try {
+      // PRD 0005 D112: emails sent while the switch was off become post-its now.
+      const marked = await markAwaitingCandidates(getDb(), user.id, user.email, new Date());
+      if (marked > 0) await enqueue("analyzePending", { userId: user.id });
+    } catch (error) {
+      log.error("could not queue sent emails", { userId: user.id, err: error });
     }
   }
   if (result.widenedWindow) {

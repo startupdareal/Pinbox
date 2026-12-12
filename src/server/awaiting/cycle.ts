@@ -30,7 +30,9 @@ export type CycleFacts = {
 
 /**
  * What the thread says about the wait (D99, D100), or null when the user's message isn't
- * the last one. Automatic replies and bounces neither end nor break the run. Oldest first.
+ * the last one. Out-of-office replies don't break the user's run. A bounce after the run
+ * belongs to it (Não foi entregue); one before it ends it, since the user wrote again
+ * after the failed delivery (req. 20). Oldest first.
  */
 export function cycleFacts(
   messages: readonly CycleMessage[],
@@ -41,10 +43,9 @@ export function cycleFacts(
   let bouncedAt: Date | null = null;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
-    if (m.isAutoReply || m.isBounce) {
-      // Only the ones after the cycle's start count; checked once the start is known.
-      continue;
-    }
+    if (m.isBounce && run.length > 0) break;
+    // Only the ones after the cycle's start count; checked once the start is known.
+    if (m.isAutoReply || m.isBounce) continue;
     if (!m.isFromUser) break;
     run.unshift(m);
   }
@@ -170,4 +171,58 @@ export async function recountCycle(
       dueAt: dueAtFor({ sentAt: cycle.sentAt, lastNudgeAt }, followUpAfterBusinessDays, timeZone),
     },
   });
+}
+
+export type NewMessagesResult = {
+  /** The thread goes to the AI: a reply arrived, or the user wrote again after a bounce. */
+  analyze: boolean;
+};
+
+/**
+ * D101: what the sync does with a thread's new messages while its cycle is open, by
+ * headers and sender only, without the AI. Oldest first; only messages after `sentAt`.
+ *   - the user's own message: a follow-up in the thread (req. 14), or, after a bounce,
+ *     a new send that the analysis turns into a new cycle (req. 20);
+ *   - an out-of-office: `autoReplyAt` (req. 19);
+ *   - a bounce: `BOUNCED`, `bouncedAt` (req. 20);
+ *   - anyone else, any recipient: the reply (req. 18): `ANSWERED`, `answeredAt`.
+ */
+export async function recordNewMessages(
+  tx: Tx,
+  cycle: { id: string; outcome: "OPEN" | "BOUNCED" | string },
+  messages: readonly CycleMessage[],
+  settings: { followUpAfterBusinessDays: number; timeZone: string },
+): Promise<NewMessagesResult> {
+  let outcome = cycle.outcome;
+  const data: Prisma.FollowUpUpdateInput = {};
+  const nudges: Date[] = [];
+  let analyze = false;
+  for (const m of messages) {
+    if (m.isBounce) {
+      outcome = "BOUNCED";
+      data.outcome = "BOUNCED";
+      data.bouncedAt = m.sentAt;
+    } else if (m.isAutoReply) {
+      data.autoReplyAt = m.sentAt;
+    } else if (m.isFromUser) {
+      if (outcome === "BOUNCED") {
+        analyze = true;
+        break;
+      }
+      nudges.push(m.sentAt);
+    } else {
+      data.outcome = "ANSWERED";
+      data.answeredAt = m.sentAt;
+      analyze = true;
+      break;
+    }
+  }
+  if (Object.keys(data).length) await tx.followUp.update({ where: { id: cycle.id }, data });
+  if (nudges.length) {
+    await tx.followUpNudge.createMany({
+      data: nudges.map((at) => ({ followUpId: cycle.id, at, offChannel: false })),
+    });
+    await recountCycle(tx, cycle.id, settings.followUpAfterBusinessDays, settings.timeZone);
+  }
+  return { analyze };
 }

@@ -1,6 +1,8 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { isReadWindowDays } from "@/lib/read-window";
+import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import { OPEN_CYCLE, recordNewMessages } from "../awaiting/cycle";
 import { awaitingCandidate } from "../awaiting/prefilter";
 import { refreshContacts, saveThreadContacts, threadPeople } from "../contacts/extract";
 import type { GmailThread } from "./client";
@@ -124,15 +126,54 @@ export async function saveThread(
       notNeeded = !awaitingCandidate(messages, settings, userEmail, now).candidate;
     }
 
+    // PRD 0005 D101: new messages on a thread whose cycle is open are read by headers and
+    // sender. Only a reply (or a send after a bounce) goes to the AI; a follow-up, an
+    // out-of-office or a bounce leaves the post-it as it is. Also with the switch off (D112).
+    let cycleHandled = false;
+    if (existing) {
+      const cycle = await tx.followUp.findFirst({
+        where: { threadId: existing.id, ...OPEN_CYCLE, note: { status: "OPEN" } },
+        orderBy: { sentAt: "desc" },
+        select: { id: true, outcome: true, sentAt: true },
+      });
+      if (cycle) {
+        const known = await tx.messageMeta.findMany({
+          where: { threadId: existing.id },
+          select: { gmailMessageId: true },
+        });
+        const knownIds = new Set(known.map((k) => k.gmailMessageId));
+        const fresh = messages.filter(
+          (m) => !knownIds.has(m.gmailMessageId) && m.sentAt > cycle.sentAt,
+        );
+        if (fresh.length) {
+          const row = await tx.settings.findUnique({
+            where: { userId },
+            select: { followUpAfterBusinessDays: true, timeZone: true },
+          });
+          const days = row?.followUpAfterBusinessDays ?? DEFAULT_FOLLOW_UP_DAYS;
+          const { analyze } = await recordNewMessages(tx, cycle, fresh, {
+            followUpAfterBusinessDays: isFollowUpDays(days) ? days : DEFAULT_FOLLOW_UP_DAYS,
+            timeZone: row?.timeZone ?? DEFAULT_SETTINGS.timeZone,
+          });
+          cycleHandled = !analyze;
+        } else {
+          // Nothing new (a label change, a repeated fetch): no reason to ask the AI again.
+          cycleHandled = true;
+        }
+      }
+    }
+
     const upToDate =
       existing?.analyzedHistoryId != null &&
       historyId !== null &&
       existing.analyzedHistoryId >= historyId;
-    const analysis = notNeeded
-      ? { analysisState: "NOT_NEEDED" as const }
-      : upToDate
-        ? {} // The current note was made from this version: leave its state alone.
-        : { analysisState: "PENDING" as const, analysisAttempts: 0 };
+    const analysis = cycleHandled
+      ? {} // D101: no analysis; the note keeps its state.
+      : notNeeded
+        ? { analysisState: "NOT_NEEDED" as const }
+        : upToDate
+          ? {} // The current note was made from this version: leave its state alone.
+          : { analysisState: "PENDING" as const, analysisAttempts: 0 };
 
     const saved = existing
       ? await tx.thread.update({
@@ -185,7 +226,7 @@ export async function saveThread(
     return {
       saved: true,
       threadId: saved.id,
-      needsAnalysis: !notNeeded && !upToDate,
+      needsAnalysis: !cycleHandled && !notNeeded && !upToDate,
     };
   });
 }
