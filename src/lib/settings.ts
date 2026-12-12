@@ -2,7 +2,7 @@
 // the Settings screen, so both check the same rules.
 
 import { z } from "zod";
-import { READ_WINDOW_DAYS } from "./read-window";
+import { DEFAULT_READ_WINDOW_DAYS, READ_WINDOW_DAYS, type ReadWindowDays } from "./read-window";
 
 /** "Resumo do dia pronto às" options. */
 export const SUMMARY_TIMES = ["07:00", "08:00", "09:00", "18:00"] as const;
@@ -49,3 +49,33 @@ export function touchesSchedule(patch: SettingsPatch): boolean {
 /** Toast copy for autosave. */
 export const settingsSavedMessage = "Salvo";
 export const settingsErrorMessage = "Não foi possível salvar. Tente de novo.";
+
+/** The values the Settings screen starts from (task 10.1). */
+export type SettingsView = {
+  showNeedsReply: boolean;
+  showNeedsAction: boolean;
+  showDeadlines: boolean;
+  showGoodToKnow: boolean;
+  showNewsletters: boolean;
+  syncFrequency: "EVERY_15_MIN" | "HOURLY" | "TWICE_DAILY";
+  dailySummaryTime: string;
+  aiLanguage: "PT_BR" | "EN" | "ES";
+  timeZone: string;
+  tiltNotes: boolean;
+  readWindowDays: ReadWindowDays;
+};
+
+/** Same defaults as the schema, for an account whose row is missing. */
+export const DEFAULT_SETTINGS: SettingsView = {
+  showNeedsReply: true,
+  showNeedsAction: true,
+  showDeadlines: true,
+  showGoodToKnow: true,
+  showNewsletters: false,
+  syncFrequency: "HOURLY",
+  dailySummaryTime: "08:00",
+  aiLanguage: "PT_BR",
+  timeZone: "America/Sao_Paulo",
+  tiltNotes: true,
+  readWindowDays: DEFAULT_READ_WINDOW_DAYS,
+};

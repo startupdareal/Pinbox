@@ -48,6 +48,10 @@ describe("proxy", () => {
   it("treats only /entrar as public, not lookalikes", () => {
     expect(isPublicPath("/entrar")).toBe(true);
     expect(isPublicPath("/entrarx")).toBe(false);
+    // The demo runs on made-up data in the browser.
+    expect(isPublicPath("/demo")).toBe(true);
+    expect(isPublicPath("/demo/quadro")).toBe(true);
+    expect(isPublicPath("/demonstracao")).toBe(false);
     expect(isPublicPath("/quadro")).toBe(false);
   });
 });

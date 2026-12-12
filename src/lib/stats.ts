@@ -6,6 +6,7 @@ import type { BoardCategory } from "./copy";
 import { addDays, daysBetween, localDay, weekday } from "./local-day";
 import { REJECT_REASONS } from "./reject";
 import type { TimeSavedGroup } from "./time-saved";
+import { routes } from "./routes";
 
 export const STATS_PERIODS = ["7", "30", "tudo"] as const;
 export type StatsPeriod = (typeof STATS_PERIODS)[number];
@@ -43,7 +44,7 @@ export function statsUrl(period: StatsPeriod, tab: StatsTab): string {
   if (period !== "7") params.set("periodo", period);
   if (tab !== "visao-geral") params.set("aba", tab);
   const query = params.toString();
-  return query ? `/stats?${query}` : "/stats";
+  return query ? `${routes.stats}?${query}` : routes.stats;
 }
 
 export type StatsRange = {

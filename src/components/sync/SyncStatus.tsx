@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { signInWithGoogle } from "@/app/entrar/actions";
 import { cx } from "@/lib/cx";
+import { inDemo } from "@/lib/routes";
 import { syncCopy, syncView, type SyncStatusData, type SyncTone } from "@/lib/sync-status";
 import { RefreshIcon } from "../icons";
 import { Button } from "../ui/Button";
@@ -26,6 +27,8 @@ function ReconnectButton() {
 
 /** Asks the server for the status again. Exported for tests. */
 export async function fetchSyncStatus(): Promise<SyncStatusData | null> {
+  // The demo has no server-side account to ask about.
+  if (inDemo()) return null;
   const response = await fetch("/api/sync-status", { cache: "no-store" });
   return response.ok ? ((await response.json()) as SyncStatusData) : null;
 }

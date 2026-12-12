@@ -6,13 +6,16 @@
 // session next to the data, in every page loader and server action.
 
 import { NextResponse, type NextRequest } from "next/server";
-import { routes } from "@/lib/routes";
+import { DEMO_BASE, routes } from "@/lib/routes";
 
 /** Auth.js's cookie names, plain on http://localhost and __Secure- on https. */
 export const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"];
 
-/** Pages anyone may open. Everything else matched below needs a session. */
-const PUBLIC_PATHS = [routes.login];
+/**
+ * Pages anyone may open. Everything else matched below needs a session. The demo runs on
+ * made-up data in the browser and never reads the database.
+ */
+const PUBLIC_PATHS = [routes.login, DEMO_BASE];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));

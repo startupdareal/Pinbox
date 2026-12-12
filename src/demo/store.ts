@@ -1,0 +1,144 @@
+// What a demo visitor changed, kept in this browser's localStorage (never sent anywhere).
+// The mailbox itself is rebuilt from the seed on every visit (world.ts), with dates
+// relative to now; this holds only the changes, by the seed's stable ids.
+
+import { useSyncExternalStore } from "react";
+import type { BoardBuildState, NoteOverride, NoteStatus } from "@/generated/prisma/enums";
+import type { SavedConnection } from "@/components/settings/LlmConnectionSection";
+import { DEFAULT_SETTINGS, type SettingsView } from "@/lib/settings";
+import { buildWorld, DEMO_TIME_ZONE, type DemoFeedback, type DemoWorld } from "./world";
+
+export const DEMO_STORAGE_KEY = "pinbox-demo-v1";
+
+export type DemoBoard = {
+  id: string;
+  name: string;
+  goal: string;
+  buildState: BoardBuildState;
+  /** When a BUILDING board is done (ISO): the demo "builds" for a few seconds. */
+  readyAt: string | null;
+  /** Thread ids. */
+  pins: string[];
+  createdAt: string;
+};
+
+export type DemoState = {
+  version: 1;
+  /** Notes the visitor resolved, rejected, reopened or moved, by note id. */
+  notes: Record<string, { status: NoteStatus; override: NoteOverride }>;
+  /** The visitor's clicks, for "Desfazer" and Stats. */
+  feedback: DemoFeedback[];
+  /** Agenda events marked "Não é um compromisso". */
+  hiddenEvents: string[];
+  boards: DemoBoard[];
+  settings: SettingsView;
+  connection: SavedConnection;
+};
+
+let world: DemoWorld | null = null;
+
+/** The made-up mailbox, built once per page load. */
+export function getWorld(): DemoWorld {
+  world ??= buildWorld(new Date());
+  return world;
+}
+
+export function initialState(source: DemoWorld = getWorld()): DemoState {
+  return {
+    version: 1,
+    notes: {},
+    feedback: [],
+    hiddenEvents: [],
+    boards: [
+      {
+        ...source.board,
+        buildState: "READY",
+        readyAt: null,
+        createdAt: source.builtAt.toISOString(),
+      },
+    ],
+    settings: { ...DEFAULT_SETTINGS, timeZone: DEMO_TIME_ZONE },
+    connection: {
+      provider: "OLLAMA",
+      model: "llama3.1",
+      baseUrl: "http://localhost:11434",
+      deployment: null,
+      apiKeyLast4: null,
+      status: "CONNECTED",
+      lastErrorMessage: null,
+    },
+  };
+}
+
+function read(): DemoState {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY) ?? "null") as DemoState | null;
+    // Another version (or something else under the key): start over.
+    if (saved?.version === 1 && Array.isArray(saved.boards)) {
+      const fresh = initialState();
+      return { ...fresh, ...saved, settings: { ...fresh.settings, ...saved.settings } };
+    }
+  } catch {
+    // Storage blocked or bad JSON: the demo still works, just without keeping changes.
+  }
+  return initialState();
+}
+
+let state: DemoState | null = null;
+const listeners = new Set<() => void>();
+
+export function getState(): DemoState {
+  state ??= read();
+  return state;
+}
+
+function publish(next: DemoState) {
+  state = next;
+  try {
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Full or blocked: keep the change for this visit only.
+  }
+  for (const listener of listeners) listener();
+}
+
+/** Applies one change and saves it. */
+export function updateState(change: (current: DemoState) => DemoState) {
+  publish(change(getState()));
+}
+
+/** "Restaurar demo": back to the seed, as on the first visit. */
+export function resetState() {
+  try {
+    localStorage.removeItem(DEMO_STORAGE_KEY);
+  } catch {
+    // Nothing saved to remove.
+  }
+  publish(initialState());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  // Another tab changed the demo: show the same.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== DEMO_STORAGE_KEY) return;
+    state = read();
+    listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/** The demo's state; re-renders on every change. Browser only (the demo never prerenders). */
+export function useDemoState(): DemoState {
+  return useSyncExternalStore(subscribe, getState, getState);
+}
+
+/** For tests: forget the cached world and state. */
+export function resetForTests(now?: Date) {
+  world = now ? buildWorld(now) : null;
+  state = null;
+}

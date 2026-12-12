@@ -30,8 +30,10 @@ import {
   type AgendaView,
 } from "@/lib/agenda";
 import { pageTitle, type BoardCategory } from "@/lib/copy";
+import { routes } from "@/lib/routes";
 import { cx } from "@/lib/cx";
 import { addDays, mondayOf } from "@/lib/local-day";
+import type { HideResult } from "@/server/calendar/hide";
 import type { AgendaData } from "@/server/queries/agenda";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -76,7 +78,27 @@ const LEGEND: BoardCategory[] = ["NEEDS_REPLY", "NEEDS_ACTION", "DEADLINE", "GOO
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function AgendaScreen({ data }: { data: AgendaData }) {
+/** "Não é um compromisso" and its undo. The page passes the server actions; the demo its own. */
+export type AgendaActions = {
+  hide: (eventId: string) => Promise<HideResult>;
+  undoHide: (feedbackId: string) => Promise<{ ok: boolean }>;
+};
+
+/** The route names the file itself; a link made in the browser names it here. */
+export type IcsLink = { href: string; fileName?: string };
+
+const serverActions: AgendaActions = { hide: hideAgendaEvent, undoHide: undoHideAgendaEvent };
+
+export function AgendaScreen({
+  data,
+  actions = serverActions,
+  ics = (event) => ({ href: routes.ics(event.id) }),
+}: {
+  data: AgendaData;
+  actions?: AgendaActions;
+  /** "Baixar .ics": the download route, or a file made in the browser (the demo). */
+  ics?: (event: AgendaEvent) => IcsLink;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
@@ -103,7 +125,7 @@ export function AgendaScreen({ data }: { data: AgendaData }) {
   };
 
   const hide = async (event: AgendaEvent) => {
-    const result = await hideAgendaEvent(event.id);
+    const result = await actions.hide(event.id);
     if (!result.ok) {
       toast.show({ message: agendaCopy.failed });
       return;
@@ -116,7 +138,7 @@ export function AgendaScreen({ data }: { data: AgendaData }) {
       action: {
         label: agendaCopy.undo,
         onClick: async () => {
-          const undone = await undoHideAgendaEvent(result.feedbackId);
+          const undone = await actions.undoHide(result.feedbackId);
           if (!undone.ok) return;
           setHidden((current) => {
             const next = new Set(current);
@@ -212,7 +234,12 @@ export function AgendaScreen({ data }: { data: AgendaData }) {
           className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 rounded-m bg-gray-300 p-6"
         >
           {selected ? (
-            <EventDetails event={selected} timeZone={timeZone} onHide={() => hide(selected)} />
+            <EventDetails
+              event={selected}
+              timeZone={timeZone}
+              ics={ics(selected)}
+              onHide={() => hide(selected)}
+            />
           ) : (
             <p className="text-body-s">{agendaCopy.pickOne}</p>
           )}
@@ -466,10 +493,12 @@ function ListView({
 function EventDetails({
   event,
   timeZone,
+  ics,
   onHide,
 }: {
   event: AgendaEvent;
   timeZone: string;
+  ics: IcsLink;
   onHide: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -501,15 +530,18 @@ function EventDetails({
       </dl>
       <div className="flex flex-col gap-1 rounded-m bg-white p-4">
         <span className="text-body-xss font-medium">{agendaCopy.from}</span>
-        <Link href={`/conversa/${event.threadId}`} className="text-body-s font-bold underline">
+        <Link
+          href={routes.conversation(event.threadId)}
+          className="text-body-s font-bold underline"
+        >
           {event.subject || "(sem assunto)"}
         </Link>
         <span className="text-body-s">{event.reason}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         <a
-          href={`/agenda/${event.id}/ics`}
-          download
+          href={ics.href}
+          download={ics.fileName ?? true}
           className="flex h-11 items-center rounded-m bg-black px-4 text-body-s font-bold text-white no-underline"
         >
           {agendaCopy.download}

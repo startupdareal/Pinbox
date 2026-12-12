@@ -5,6 +5,7 @@
 import type { CalendarEventStatus } from "@/generated/prisma/enums";
 import type { BoardCategory } from "./copy";
 import { addDays, daysBetween, localDay, mondayOf, weekday } from "./local-day";
+import { routes } from "./routes";
 
 export type AgendaView = "semana" | "lista";
 
@@ -59,7 +60,7 @@ export function agendaUrl(state: AgendaParams, today: string): string {
   if (state.view === "lista") params.set("vista", "lista");
   if (state.eventId) params.set("evento", state.eventId);
   const query = params.toString();
-  return query ? `/agenda?${query}` : "/agenda";
+  return query ? `${routes.agenda}?${query}` : routes.agenda;
 }
 
 /** The 7 days of the week starting on `monday`. */

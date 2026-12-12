@@ -6,6 +6,7 @@
 
 import type { ActionKind } from "@/generated/prisma/enums";
 import { boardFilters, type BoardCategory, type BoardFilter } from "./copy";
+import { routes } from "./routes";
 
 /** One note on the board, as the page gets it. Dates are ISO strings (serializable). */
 export type BoardNote = {
@@ -67,7 +68,7 @@ export function boardUrl(filter: BoardFilter, days: number | null): string {
   if (filtro) params.set("filtro", filtro);
   if (days !== null) params.set("dias", String(days));
   const query = params.toString();
-  return query ? `/quadro?${query}` : "/quadro";
+  return query ? `${routes.board}?${query}` : routes.board;
 }
 
 // ─── Counts, filter and search ──────────────────────────────────────────────
