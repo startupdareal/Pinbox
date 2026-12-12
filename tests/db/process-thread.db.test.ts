@@ -658,3 +658,108 @@ describe("process-thread: Agenda events", () => {
     expect(await eventsOf(threadId)).toHaveLength(2);
   });
 });
+
+// ─── Time-saved ledger (PRD 0004 req. 2; D71–D74) ───────────────────────────
+
+describe("process-thread: time-saved ledger", () => {
+  const entriesOf = async (threadId: string) => {
+    const note = await db.note.findUniqueOrThrow({ where: { threadId } });
+    return db.timeSavedEntry.findMany({ where: { noteId: note.id }, orderBy: { day: "asc" } });
+  };
+  const again = (threadId: string) =>
+    db.thread.update({
+      where: { id: threadId },
+      data: { analysisState: "PENDING", analyzedHistoryId: null },
+    });
+  const twoMessages = () =>
+    fullThread([
+      gmailMessage("m1", { date: "2026-12-09T13:00:00Z" }),
+      {
+        ...gmailMessage("m2", { date: "2026-12-10T10:00:00Z", text: "Confirmo, até sexta!" }),
+        historyId: "1030",
+      },
+    ]);
+
+  it("the first analysis writes one entry for the whole thread, dated by its newest message", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(userId, threadId, deps({}).deps);
+
+    const note = (await noteOf(threadId))!;
+    const entries = await entriesOf(threadId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      userId,
+      day: new Date("2026-12-09T00:00:00Z"),
+      newChars: note.threadChars,
+      cardChars: note.cardChars,
+      noTimeData: false,
+    });
+    expect(note.threadChars).toBeGreaterThan(0);
+    expect(note.coveredUntil).toEqual(new Date("2026-12-09T13:00:00Z"));
+  });
+
+  it("a re-analysis with no new message writes nothing", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(userId, threadId, deps({}).deps);
+    await again(threadId);
+    await runProcessThread(userId, threadId, deps({}).deps);
+    expect(await entriesOf(threadId)).toHaveLength(1);
+  });
+
+  it("a new message adds an entry for it alone, on its own day", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(userId, threadId, deps({}).deps);
+    await db.thread.update({ where: { id: threadId }, data: { analysisState: "PENDING" } });
+    const newer = { ...twoMessages(), historyId: "1030" };
+    await runProcessThread(userId, threadId, deps({ thread: newer }).deps);
+
+    const note = (await noteOf(threadId))!;
+    const [first, second] = await entriesOf(threadId);
+    expect(second).toMatchObject({ day: new Date("2026-12-10T00:00:00Z"), noTimeData: false });
+    // The two entries together are the whole conversation, each message once.
+    expect(first.newChars + second.newChars).toBe(note.threadChars);
+    expect(second.newChars).toBe("Confirmo, até sexta!".length);
+    expect(second.cardChars).toBe(note.cardChars);
+    expect(note.coveredUntil).toEqual(new Date("2026-12-10T10:00:00Z"));
+  });
+
+  it("a failed analysis writes one 'no time data' entry and doesn't move the marker (D74)", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(userId, threadId, deps({ replies: ["no", "no"] }).deps);
+    await again(threadId);
+    await runProcessThread(userId, threadId, deps({ replies: ["no", "no"] }).deps);
+
+    const entries = await entriesOf(threadId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ newChars: 0, noTimeData: true });
+    expect((await noteOf(threadId))!.coveredUntil).toBeNull();
+  });
+
+  it("a good answer after a failure replaces the flagged entry and counts the thread once", async () => {
+    await connectLlm();
+    const threadId = await syncedThread();
+    await runProcessThread(userId, threadId, deps({ replies: ["no", "no"] }).deps);
+    await again(threadId);
+    await runProcessThread(userId, threadId, deps({}).deps);
+
+    const note = (await noteOf(threadId))!;
+    const entries = await entriesOf(threadId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ newChars: note.threadChars, noTimeData: false });
+    expect(note.coveredUntil).toEqual(new Date("2026-12-09T13:00:00Z"));
+  });
+
+  it("dates the entry in the user's time zone (D73)", async () => {
+    await connectLlm();
+    await db.settings.update({ where: { userId }, data: { timeZone: "Asia/Tokyo" } });
+    // 23:00 UTC on the 9th is already the 10th in Tokyo (and still the 9th in São Paulo).
+    const late = fullThread([gmailMessage("m1", { date: "2026-12-09T23:00:00Z" })]);
+    const threadId = await syncedThread(late);
+    await runProcessThread(userId, threadId, deps({ thread: late }).deps);
+    expect((await entriesOf(threadId))[0].day).toEqual(new Date("2026-12-10T00:00:00Z"));
+  });
+});
