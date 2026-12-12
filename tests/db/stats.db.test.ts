@@ -1,10 +1,15 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { FeedbackKind, NoteCategory } from "@/generated/prisma/client";
 import { markDone, rejectNote } from "@/server/notes/feedback";
-import { loadStats } from "@/server/queries/stats";
+import { localDay } from "@/lib/local-day";
+import { groupLedger, summarizeLedger, type LedgerEntry } from "@/lib/time-saved";
+import { dayToDate } from "@/server/notes/time-entries";
+import { ledgerGroups, loadStats } from "@/server/queries/stats";
 import { createTestDb, resetTestDb } from "./test-db";
 
-// Stats for nerds (PRD 0002 §4.5; task 6.2): SQL aggregates by local day and llmCategory.
+// Stats for nerds (PRD 0002 §4.5; task 6.2), and from v4 the time-saved ledger (PRD 0004 §4,
+// task 4.0): every note() below gets one entry dated by its creation day, as the backfill
+// writes for notes analysed before v4.
 
 const db = createTestDb();
 const TZ = "America/Sao_Paulo"; // UTC−3
@@ -42,7 +47,7 @@ async function note(
 ) {
   const owner = opts.owner ?? userId;
   const t = await thread(owner);
-  return db.note.create({
+  const created = await db.note.create({
     data: {
       userId: owner,
       threadId: t.id,
@@ -57,6 +62,17 @@ async function note(
       status: "OPEN",
     },
   });
+  await db.timeSavedEntry.create({
+    data: {
+      userId: owner,
+      noteId: created.id,
+      day: dayToDate(localDay(new Date(createdAt), TZ)),
+      newChars: Math.max(0, threadChars),
+      cardChars,
+      noTimeData: threadChars <= 0,
+    },
+  });
+  return created;
 }
 
 async function feedback(kind: FeedbackKind, createdAt: string) {
@@ -278,5 +294,225 @@ describe("loadStats: Rejeitados (task 7.1)", () => {
       [null, [], true, false],
     ]);
     expect(rejections.recent[0].at).toBe("2026-12-11T17:30:00.000Z");
+  });
+});
+
+// ─── PRD 0004: the ledger, coverage and trust ───────────────────────────────
+
+/** One more entry for a note: a later analysis that read new messages. */
+async function entry(
+  noteId: string,
+  day: string,
+  newChars: number,
+  cardChars: number,
+  noTimeData = false,
+  owner = userId,
+) {
+  await db.timeSavedEntry.create({
+    data: { userId: owner, noteId, day: dayToDate(day), newChars, cardChars, noTimeData },
+  });
+}
+
+/** Rounds every number, so sums added in a different order compare equal. */
+const rounded = (value: unknown): unknown =>
+  typeof value === "number"
+    ? Math.round(value * 1e9) / 1e9
+    : Array.isArray(value)
+      ? value.map(rounded)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rounded(v)]))
+        : value;
+
+describe("loadStats: the time-saved ledger (PRD 0004 req. 2–9)", () => {
+  it("gives the same numbers in SQL as time-saved.ts over the same entries (Tech. §7)", async () => {
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com.br" } })).id;
+    const a = await note("NEEDS_REPLY", "2026-12-05T12:00:00Z", 9000, 300);
+    await entry(a.id, "2026-12-07", 1400, 340); // a reply, with the card it got then
+    await entry(a.id, "2026-12-09", 90, 360); // shorter than its card: floored at 0
+    const b = await note("DEADLINE", "2026-12-06T02:00:00Z", 5000, 200); // Dec 5 in São Paulo
+    await db.note.update({ where: { id: b.id }, data: { status: "DONE" } });
+    const c = await note("NEEDS_ACTION", "2026-12-08T12:00:00Z", 4000, 150);
+    await db.note.update({ where: { id: c.id }, data: { status: "REJECTED" } });
+    await note("GOOD_TO_KNOW", "2026-12-10T12:00:00Z", 0, 120); // no time data
+    const rescued = await note("SKIPPED", "2026-12-10T12:00:00Z", 2500, 0, {
+      category: "GOOD_TO_KNOW",
+    });
+    await entry(rescued.id, "2026-12-11", 600, 80, true); // a failed analysis
+    for (let i = 0; i < 7; i++)
+      await note("SKIPPED", `2026-12-${String((i % 6) + 5).padStart(2, "0")}T12:00:00Z`, 800);
+    await note("NEEDS_REPLY", "2026-11-20T12:00:00Z", 7000, 100); // before the period
+    await note("NEEDS_REPLY", "2026-12-08T12:00:00Z", 7000, 100, { owner: other });
+
+    // The same entries, read back with their notes' current placement.
+    const rows = await db.timeSavedEntry.findMany({
+      where: { userId },
+      select: {
+        day: true,
+        newChars: true,
+        cardChars: true,
+        noTimeData: true,
+        note: { select: { category: true, status: true } },
+      },
+    });
+    const entries: LedgerEntry[] = rows.map((r) => ({
+      day: r.day.toISOString().slice(0, 10),
+      category: r.note.category,
+      rejected: r.note.status === "REJECTED",
+      newChars: r.newChars,
+      cardChars: r.cardChars,
+      noTimeData: r.noTimeData,
+    }));
+
+    for (const period of ["7", "30", "tudo"] as const) {
+      const { overview } = await loadStats(db, userId, period, TZ, NOW);
+      const inTs = summarizeLedger(groupLedger(entries), overview.range);
+      expect(rounded(overview.ledger)).toEqual(rounded(inTs));
+    }
+    const byKey = (g: { day: string; category: string; rejected: boolean }) =>
+      `${g.day}|${g.category}|${g.rejected}`;
+    const range = { from: "2026-12-05", to: TODAY };
+    const sql = (await ledgerGroups(db, userId, range)).sort((x, y) =>
+      byKey(x).localeCompare(byKey(y)),
+    );
+    const ts = groupLedger(entries.filter((e) => e.day >= range.from && e.day <= range.to)).sort(
+      (x, y) => byKey(x).localeCompare(byKey(y)),
+    );
+    expect(sql).toEqual(ts);
+    expect(sql.length).toBeGreaterThan(5);
+  });
+
+  it("follows the note's current category and status: rescued, switched off, rejected, undone", async () => {
+    // Rescued with "Deveria estar no quadro": the AI said SKIPPED.
+    await note("SKIPPED", "2026-12-10T12:00:00Z", 1166 * 4, 0, { category: "NEEDS_ACTION" });
+    // Its type switched off in Settings (D13): SKIPPED now, so triage.
+    await note("GOOD_TO_KNOW", "2026-12-10T12:00:00Z", 1166 * 9, 0, {
+      category: "SKIPPED",
+    });
+    const rejected = await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 1166 * 2, 0);
+    await db.note.update({ where: { id: rejected.id }, data: { status: "REJECTED" } });
+
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.ledger.avoided).toBeCloseTo(4);
+    expect(overview.ledger.triage).toBeCloseTo(0.1);
+    expect(overview.ledger.bySource.NEEDS_ACTION).toBeCloseTo(4);
+    expect(overview.ledger.emails).toBe(3);
+    // The rejected one still counts as created, for "Post-its certeiros" (D81).
+    expect(overview.trust.created).toBe(2);
+    expect(overview.coverage.postIts).toBe(1);
+
+    await db.note.update({ where: { id: rejected.id }, data: { status: "OPEN" } });
+    const undone = await loadStats(db, userId, "7", TZ, NOW);
+    expect(undone.overview.ledger.avoided).toBeCloseTo(6);
+  });
+
+  it("counts a note's later entries on their own days, and flags without time data", async () => {
+    const a = await note("NEEDS_REPLY", "2026-12-01T12:00:00Z", 1166 * 30, 0); // before the week
+    await entry(a.id, "2026-12-10", 1166 * 3, 1166);
+    await entry(a.id, "2026-12-11", 0, 0, true);
+
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.ledger.avoided).toBeCloseTo(2);
+    expect(overview.ledger.noTimeData).toBe(1);
+    expect(overview.ledger.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBeCloseTo(2);
+    expect(overview.coverage.postIts).toBe(1); // one note, two entries in the period
+  });
+});
+
+describe("loadStats: coverage and trust (PRD 0004 req. 17–21)", () => {
+  async function event(noteId: string, createdAt: string, hidden = false) {
+    const n = await db.note.findUniqueOrThrow({ where: { id: noteId } });
+    await db.calendarEvent.create({
+      data: {
+        userId,
+        threadId: n.threadId,
+        noteId,
+        title: `Evento ${++seq}`,
+        start: new Date("2026-12-20T15:00:00Z"),
+        end: new Date("2026-12-20T16:00:00Z"),
+        status: "CONFIRMED",
+        reason: "Reunião marcada",
+        hidden,
+        createdAt: new Date(createdAt),
+      },
+    });
+  }
+
+  it("counts resolved post-its per category and the dates that reached the calendar", async () => {
+    const done = await note("DEADLINE", "2026-12-09T12:00:00Z", 2000, 100);
+    await db.note.update({ where: { id: done.id }, data: { status: "DONE" } });
+    const expired = await note("DEADLINE", "2026-12-09T12:00:00Z", 2000, 100);
+    await db.note.update({ where: { id: expired.id }, data: { status: "EXPIRED" } });
+    const reply = await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
+    await event(reply.id, "2026-12-10T12:00:00Z");
+    await event(reply.id, "2026-12-11T12:00:00Z", true); // "Não é um compromisso"
+    await event(done.id, "2026-11-20T12:00:00Z"); // before the period
+
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.coverage.byCategory.DEADLINE).toEqual({ postIts: 2, resolved: 1 });
+    expect(overview.coverage.byCategory.NEEDS_REPLY).toEqual({ postIts: 1, resolved: 0 });
+    expect([overview.coverage.postIts, overview.coverage.resolved]).toEqual([3, 1]);
+    expect(overview.coverage.dates).toBe(1);
+  });
+
+  it("hides a category switched off in Settings from Coverage (req. 17)", async () => {
+    await db.settings.create({ data: { userId, showGoodToKnow: false } });
+    await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
+    const { overview } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.coverage.shown).toEqual(["NEEDS_REPLY", "NEEDS_ACTION", "DEADLINE"]);
+  });
+
+  it("gives the hit rate over the post-its created, and 'de N ignorados' with the rescued", async () => {
+    for (let i = 0; i < 4; i++) await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
+    for (let i = 0; i < 3; i++) await note("SKIPPED", "2026-12-10T12:00:00Z", 800);
+    await feedback("REJECTED", "2026-12-10T15:00:00Z");
+    await feedback("SHOULD_BE_ON_BOARD", "2026-12-10T15:00:00Z");
+
+    const { overview, rejections } = await loadStats(db, userId, "7", TZ, NOW);
+    expect(overview.trust).toMatchObject({
+      created: 4,
+      rejected: 1,
+      rescued: 1,
+      ignoredSeen: 4,
+      fewData: true,
+    });
+    expect(overview.trust.hitRate).toBeCloseTo(0.75);
+    // Rejeitados divides by the same `created` (req. 28).
+    expect(rejections.postIts).toBe(4);
+  });
+});
+
+describe("loadStats: the first day with data (PRD 0004 req. 10, D79–D80)", () => {
+  it("starts 'Desde o início' at the earliest entry when it's before the first sync", async () => {
+    await db.googleAccount.create({
+      data: {
+        userId,
+        googleSub: "sub",
+        email: "voce@exemplo.com.br",
+        scope: "x",
+        firstSyncStartedAt: new Date("2026-12-09T12:00:00Z"),
+      },
+    });
+    // Notes read on the first sync carry their older messages' days.
+    await note("NEEDS_REPLY", "2026-12-02T12:00:00Z", 2000, 100);
+
+    const all = await loadStats(db, userId, "tudo", TZ, NOW);
+    expect(all.overview.range.from).toBe("2026-12-02");
+    const week = await loadStats(db, userId, "7", TZ, NOW);
+    expect(week.overview.range.days).toBe(7);
+  });
+
+  it("divides the daily mean by the days since the first data inside the period", async () => {
+    await db.googleAccount.create({
+      data: {
+        userId,
+        googleSub: "sub",
+        email: "voce@exemplo.com.br",
+        scope: "x",
+        firstSyncStartedAt: new Date("2026-12-10T12:00:00Z"),
+      },
+    });
+    await note("NEEDS_REPLY", "2026-12-10T12:00:00Z", 2000, 100);
+    const week = await loadStats(db, userId, "7", TZ, NOW);
+    expect(week.overview.range).toMatchObject({ from: "2026-12-05", days: 2 });
   });
 });

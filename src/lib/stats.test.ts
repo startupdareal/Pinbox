@@ -7,6 +7,10 @@ import {
   parseStatsTab,
   rejectionWhen,
   statsRange,
+  boardWeek,
+  createdByCategory,
+  summarizeCoverage,
+  summarizeTrust,
   summarizeRejections,
   type RejectionEvent,
   statsUrl,
@@ -76,12 +80,13 @@ describe("summarizeRejections (req. 37–39, D43)", () => {
     threadId: `t${i}`,
     title: `Post-it ${i}`,
   });
-  const groups = [
-    { day: "2026-12-09", category: "NEEDS_REPLY" as const, count: 40, charsNotRead: 0 },
-    { day: "2026-12-10", category: "NEEDS_REPLY" as const, count: 2, charsNotRead: 0 },
-    { day: "2026-12-10", category: "DEADLINE" as const, count: 10, charsNotRead: 0 },
-    { day: "2026-12-10", category: "SKIPPED" as const, count: 900, charsNotRead: 0 },
-  ];
+  // Post-its created in the period, by current category, rejected ones included (D81).
+  const groups = createdByCategory([
+    { category: "NEEDS_REPLY", status: "OPEN", count: 38 },
+    { category: "NEEDS_REPLY", status: "REJECTED", count: 4 },
+    { category: "DEADLINE", status: "DONE", count: 10 },
+    { category: "SKIPPED", status: "OPEN", count: 900 },
+  ]);
 
   it("counts reasons, the matrix, the rates and the old rejections", () => {
     const events = [
@@ -125,5 +130,99 @@ describe("rejectionWhen (req. 39)", () => {
     // 01:00 UTC on Dec 11 is still Dec 10 in São Paulo.
     expect(rejectionWhen(new Date("2026-12-11T01:00:00Z"), now, tz)).toBe("Ontem");
     expect(rejectionWhen(new Date("2026-12-07T12:00:00Z"), now, tz)).toBe("Seg 07/12");
+  });
+});
+
+describe("statsRange: the daily mean's days (PRD 0004 req. 10, D79–D80)", () => {
+  it("counts from the first day with data when it falls inside the period", () => {
+    // First email read 3 days ago: "≈ N min por dia" divides by 3, not 7.
+    expect(statsRange("7", "2026-12-11", "2026-12-09")).toMatchObject({
+      from: "2026-12-05",
+      days: 3,
+    });
+    expect(statsRange("30", "2026-12-11", "2026-12-11").days).toBe(1);
+  });
+
+  it("uses the whole period once data started before it, or with no data at all", () => {
+    expect(statsRange("7", "2026-12-11", "2026-11-01").days).toBe(7);
+    expect(statsRange("30", "2026-12-11", null).days).toBe(30);
+  });
+
+  it("starts 'Desde o início' on the first day with data", () => {
+    expect(statsRange("tudo", "2026-12-11", "2026-12-01")).toMatchObject({
+      from: "2026-12-01",
+      days: 11,
+    });
+  });
+});
+
+describe("summarizeCoverage (PRD 0004 req. 17–18, D81–D82)", () => {
+  const counts = [
+    { category: "NEEDS_REPLY", status: "OPEN", count: 3 },
+    { category: "NEEDS_REPLY", status: "DONE", count: 15 },
+    { category: "NEEDS_REPLY", status: "REJECTED", count: 2 },
+    { category: "DEADLINE", status: "EXPIRED", count: 1 },
+    { category: "DEADLINE", status: "DONE", count: 8 },
+    { category: "GOOD_TO_KNOW", status: "DONE", count: 6 },
+    { category: "SKIPPED", status: "OPEN", count: 900 },
+  ] as const;
+
+  it("counts valid post-its per category and the resolved ones; rejected and ignored stay out", () => {
+    const all = ["NEEDS_REPLY", "NEEDS_ACTION", "DEADLINE", "GOOD_TO_KNOW"] as const;
+    const result = summarizeCoverage(counts, all, 7);
+    expect(result.byCategory.NEEDS_REPLY).toEqual({ postIts: 18, resolved: 15 });
+    expect(result.byCategory.DEADLINE).toEqual({ postIts: 9, resolved: 8 });
+    expect(result.byCategory.NEEDS_ACTION).toEqual({ postIts: 0, resolved: 0 });
+    expect([result.postIts, result.resolved, result.dates]).toEqual([33, 29, 7]);
+  });
+
+  it("hides a category switched off in Settings, and the sum follows the tiles shown", () => {
+    const result = summarizeCoverage(counts, ["NEEDS_REPLY", "DEADLINE"], 0);
+    expect(result.shown).toEqual(["NEEDS_REPLY", "DEADLINE"]);
+    expect([result.postIts, result.resolved]).toEqual([27, 23]);
+  });
+});
+
+describe("summarizeTrust (PRD 0004 req. 20–21, D43, D81)", () => {
+  const counts = [
+    { category: "NEEDS_REPLY", status: "OPEN", count: 60 },
+    { category: "DEADLINE", status: "REJECTED", count: 4 },
+    { category: "SKIPPED", status: "OPEN", count: 900 },
+  ] as const;
+
+  it("divides the rejections by the post-its created, rejected ones included", () => {
+    const trust = summarizeTrust({ counts, rejected: 4, rescued: 2, ignored: 900 });
+    expect(trust.created).toBe(64);
+    expect(trust.hitRate).toBeCloseTo(60 / 64);
+    expect(trust.ignoredSeen).toBe(902);
+    expect(trust.fewData).toBe(false);
+  });
+
+  it("gives '—' with no post-it created, and never goes below 0", () => {
+    expect(summarizeTrust({ counts: [], rejected: 2, rescued: 0, ignored: 0 }).hitRate).toBeNull();
+    // D43: rejections counted by click date can outnumber the period's new post-its.
+    const few = [{ category: "NEEDS_REPLY", status: "OPEN", count: 2 }] as const;
+    expect(summarizeTrust({ counts: few, rejected: 5, rescued: 0, ignored: 0 }).hitRate).toBe(0);
+  });
+
+  it("flags fewer than 30 post-its created (req. 21)", () => {
+    const some = [{ category: "NEEDS_REPLY", status: "OPEN", count: 29 }] as const;
+    expect(summarizeTrust({ counts: some, rejected: 0, rescued: 0, ignored: 0 }).fewData).toBe(
+      true,
+    );
+  });
+});
+
+describe("boardWeek (PRD 0004 req. 29)", () => {
+  it("takes Tempo de volta, created and rejected from the 7-day Stats", () => {
+    expect(boardWeek({ ledger: { total: 292 }, trust: { created: 55, rejected: 3 } })).toEqual({
+      minutes: 292,
+      postIts: 55,
+      rejected: 3,
+    });
+  });
+
+  it("hides the line when no post-it was created in the 7 days", () => {
+    expect(boardWeek({ ledger: { total: 4 }, trust: { created: 0, rejected: 0 } })).toBeNull();
   });
 });

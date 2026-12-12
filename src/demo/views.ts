@@ -17,13 +17,26 @@ import { formatDayRelative } from "@/lib/format";
 import { addDays, localDay } from "@/lib/local-day";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import {
+  createdByCategory,
+  REJECTION_CATEGORIES,
   statsRange,
+  summarizeCoverage,
   summarizeRejections,
+  summarizeTrust,
+  type PeriodNoteCount,
   type RejectionEvent,
   type StatsPeriod,
 } from "@/lib/stats";
 import type { SyncStatusData } from "@/lib/sync-status";
-import { charsNotRead, noteTime, summarizeTimeSaved, type TimeSavedGroup } from "@/lib/time-saved";
+import {
+  charsNotRead,
+  groupLedger,
+  noteTime,
+  summarizeLedger,
+  summarizeTimeSaved,
+  type LedgerEntry,
+  type TimeSavedGroup,
+} from "@/lib/time-saved";
 import {
   boardCategory,
   switchedOffCategories,
@@ -391,7 +404,20 @@ export function statsData(
 ): StatsData {
   const timeZone = state.settings.timeZone;
   const today = localDay(now, timeZone);
-  const range = statsRange(period, today, localDay(world.firstSyncAt, timeZone));
+  // The demo's ledger: one entry per note, dated by its thread's last message (PRD 0004
+  // req. 2, 14), placed by the note's current category and status (D75).
+  const live = liveNotes(world, state);
+  const entries: LedgerEntry[] = live.map((note) => ({
+    day: localDay(note.sortAt, timeZone),
+    category: note.category,
+    rejected: note.status === "REJECTED",
+    newChars: note.threadChars,
+    cardChars: note.cardChars,
+    noTimeData: note.threadChars <= 0,
+  }));
+  const firstDay = [localDay(world.firstSyncAt, timeZone), ...entries.map((e) => e.day)].sort()[0];
+  const range = statsRange(period, today, firstDay);
+  const inPeriod = (day: string) => day >= range.from && day <= range.to;
   const inRange = (at: Date) => {
     const day = localDay(at, timeZone);
     return day >= range.from && day <= range.to;
@@ -433,14 +459,37 @@ export function statsData(
       : connection.model || connection.deployment || llmProviderLabel[connection.provider];
 
   const groupList = [...groups.values()];
+  const counts = new Map<string, PeriodNoteCount>();
+  live.forEach((note, i) => {
+    if (!inPeriod(entries[i].day)) return;
+    const key = `${note.category}|${note.status}`;
+    const c = counts.get(key) ?? { category: note.category, status: note.status, count: 0 };
+    c.count += 1;
+    counts.set(key, c);
+  });
+  const countList = [...counts.values()];
+  const hidden = new Set(state.hiddenEvents);
+  const createdAt = new Map(world.notes.map((n) => [n.id, n.createdAt]));
+  const dates = world.events.filter((e) => {
+    const at = createdAt.get(e.noteId);
+    return !hidden.has(e.id) && at !== undefined && inPeriod(localDay(at, timeZone));
+  }).length;
+  const off = switchedOffCategories(switchesFrom(state.settings));
+  const shown = REJECTION_CATEGORIES.filter((c) => !off.includes(c));
+  const ledger = summarizeLedger(groupLedger(entries), range);
+  const rejected = rejections.length;
+  const rescued = feedback.filter((f) => f.kind === "SHOULD_BE_ON_BOARD").length;
   return {
     timeZone,
     today,
     now: now.toISOString(),
-    rejections: summarizeRejections(rejections, groupList),
+    rejections: summarizeRejections(rejections, createdByCategory(countList)),
     overview: {
       range,
       timeSaved: summarizeTimeSaved(groupList, range),
+      ledger,
+      coverage: summarizeCoverage(countList, shown, dates),
+      trust: summarizeTrust({ counts: countList, rejected, rescued, ignored: ledger.ignored }),
       model,
       tokensIn: calls.reduce((sum, c) => sum + c.tokensIn, 0),
       tokensOut: calls.reduce((sum, c) => sum + c.tokensOut, 0),
@@ -448,8 +497,8 @@ export function statsData(
         classifyThreads > 0
           ? classify.reduce((sum, c) => sum + c.latencyMs, 0) / classifyThreads
           : null,
-      rejected: rejections.length,
-      shouldBeOnBoard: feedback.filter((f) => f.kind === "SHOULD_BE_ON_BOARD").length,
+      rejected,
+      shouldBeOnBoard: rescued,
     },
   };
 }

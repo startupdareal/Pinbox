@@ -1,11 +1,10 @@
 // Stats for nerds (PRD 0002 §4.5, §4.7): the period, the tab and their URL (D52), and the
 // pt-BR number formats the page uses. Pure, so the page and the query agree on dates.
 
-import type { NoteCategory, RejectReason } from "@/generated/prisma/enums";
+import type { NoteCategory, NoteStatus, RejectReason } from "@/generated/prisma/enums";
 import type { BoardCategory } from "./copy";
 import { addDays, daysBetween, localDay, weekday } from "./local-day";
 import { REJECT_REASONS } from "./reject";
-import type { TimeSavedGroup } from "./time-saved";
 import { routes } from "./routes";
 
 export const STATS_PERIODS = ["7", "30", "tudo"] as const;
@@ -52,25 +51,32 @@ export type StatsRange = {
   from: string;
   to: string;
   bucket: "day" | "week";
-  /** Days in the range, for "≈ N min por dia". */
+  /**
+   * Days for "≈ N min por dia" (PRD 0004 req. 10, D79): from the period's first day with
+   * data (or its start, if later) to today. The card, the chart and the board line share it.
+   */
   days: number;
 };
 
 /**
- * The days a period covers, up to `today` (req. 21). "Desde o início" starts on the day of
- * the first sync, `startDay`, and counts in weeks.
+ * The days a period covers, up to `today` (req. 21). `firstDay` is the first day with data:
+ * the earliest time-saved entry's day or the first sync's, whichever is earlier (D80).
+ * "Desde o início" starts there and counts in weeks.
  */
 export function statsRange(
   period: StatsPeriod,
   today: string,
-  startDay: string | null,
+  firstDay: string | null,
 ): StatsRange {
   if (period === "tudo") {
-    const from = startDay && startDay < today ? startDay : today;
+    const from = firstDay && firstDay < today ? firstDay : today;
     return { from, to: today, bucket: "week", days: daysBetween(from, today) + 1 };
   }
-  const days = Number(period);
-  return { from: addDays(today, 1 - days), to: today, bucket: "day", days };
+  const length = Number(period);
+  const from = addDays(today, 1 - length);
+  // D79: days before the first email read don't count for the daily mean.
+  const start = firstDay && firstDay > from ? (firstDay < today ? firstDay : today) : from;
+  return { from, to: today, bucket: "day", days: daysBetween(start, today) + 1 };
 }
 
 // ─── Formatting ─────────────────────────────────────────────────────────────
@@ -147,12 +153,13 @@ const zeroReasons = () =>
   Object.fromEntries(REJECT_REASONS.map((r) => [r, 0])) as Record<RejectReason, number>;
 
 /**
- * The Rejeitados tab from the period's rejections (newest first) and its notes grouped by
- * day and the AI's category. Rates divide by post-its created in the period (D43).
+ * The Rejeitados tab from the period's rejections (newest first) and the post-its created in
+ * the period per current category, rejected ones included: the same `created` as "Post-its
+ * certeiros" (PRD 0004 req. 20, 28; D43, D81).
  */
 export function summarizeRejections(
   events: readonly RejectionEvent[],
-  groups: readonly TimeSavedGroup[],
+  created: Readonly<Record<BoardCategory, number>>,
 ): StatsRejections {
   const reasonCounts = zeroReasons();
   const matrix = Object.fromEntries(REJECTION_CATEGORIES.map((c) => [c, zeroReasons()])) as Record<
@@ -163,9 +170,7 @@ export function summarizeRejections(
     REJECTION_CATEGORIES.map((c) => [c, { rejected: 0, postIts: 0 }]),
   ) as Record<BoardCategory, { rejected: number; postIts: number }>;
 
-  for (const group of groups) {
-    if (group.category !== "SKIPPED") byCategory[group.category].postIts += group.count;
-  }
+  for (const c of REJECTION_CATEGORIES) byCategory[c].postIts = created[c];
   for (const event of events) {
     const row = event.category === "SKIPPED" ? null : event.category;
     if (row) byCategory[row].rejected += 1;
@@ -195,4 +200,115 @@ export function rejectionWhen(at: Date, now: Date, timeZone: string): string {
   if (days <= 0) return "Hoje";
   if (days === 1) return "Ontem";
   return weekdayDayMonth(day);
+}
+
+// ─── Coverage and trust (PRD 0004 §4.4–4.5) ─────────────────────────────────
+
+/** Below this many post-its, "Acerto da triagem" shows the low-data strip (req. 21). */
+export const LOW_DATA_POST_ITS = 30;
+
+/** Notes with at least one time-saved entry in the period, by current category and status. */
+export type PeriodNoteCount = { category: NoteCategory; status: NoteStatus; count: number };
+
+export type StatsCoverage = {
+  /** Valid post-its per category (not rejected), and how many are resolved now (req. 17). */
+  byCategory: Record<BoardCategory, { postIts: number; resolved: number }>;
+  /** The categories switched on in Settings: the others' tiles are hidden (req. 17, D13). */
+  shown: BoardCategory[];
+  /** "N de N post-its resolvidos": the sum of the shown tiles (req. 18). */
+  postIts: number;
+  resolved: number;
+  /** "N datas entraram na agenda" (req. 18, D82). */
+  dates: number;
+};
+
+export type StatsTrust = {
+  /** Post-its created in the period, rejected ones included (req. 20, D81). */
+  created: number;
+  /** Rejections in the period, by click date (D43). */
+  rejected: number;
+  /** max(0, 1 − rejected ÷ created); null with nothing created ("—", req. 20). */
+  hitRate: number | null;
+  /** "Deveria estar no quadro" in the period. */
+  rescued: number;
+  /** "de N ignorados": ignored entries + rescued (req. 20). */
+  ignoredSeen: number;
+  /** Fewer than 30 post-its created (req. 21). */
+  fewData: boolean;
+};
+
+const zeroByCategory = <T>(make: () => T) =>
+  Object.fromEntries(REJECTION_CATEGORIES.map((c) => [c, make()])) as Record<BoardCategory, T>;
+
+/** Post-its created in the period per current category, rejected ones included (D81). */
+export function createdByCategory(
+  counts: readonly PeriodNoteCount[],
+): Record<BoardCategory, number> {
+  const created = zeroByCategory(() => 0);
+  for (const c of counts) if (c.category !== "SKIPPED") created[c.category] += c.count;
+  return created;
+}
+
+export function summarizeCoverage(
+  counts: readonly PeriodNoteCount[],
+  shown: readonly BoardCategory[],
+  dates: number,
+): StatsCoverage {
+  const byCategory = zeroByCategory(() => ({ postIts: 0, resolved: 0 }));
+  for (const c of counts) {
+    if (c.category === "SKIPPED" || c.status === "REJECTED") continue;
+    byCategory[c.category].postIts += c.count;
+    if (c.status === "DONE") byCategory[c.category].resolved += c.count;
+  }
+  const visible = REJECTION_CATEGORIES.filter((c) => shown.includes(c));
+  return {
+    byCategory,
+    shown: visible,
+    postIts: visible.reduce((sum, c) => sum + byCategory[c].postIts, 0),
+    resolved: visible.reduce((sum, c) => sum + byCategory[c].resolved, 0),
+    dates,
+  };
+}
+
+export function summarizeTrust(input: {
+  counts: readonly PeriodNoteCount[];
+  rejected: number;
+  rescued: number;
+  /** Ignored entries in the period ("Ruído filtrado"). */
+  ignored: number;
+}): StatsTrust {
+  const created = Object.values(createdByCategory(input.counts)).reduce((a, b) => a + b, 0);
+  return {
+    created,
+    rejected: input.rejected,
+    // D43 can count more rejections in a period than post-its created in it: floor at 0.
+    hitRate: created > 0 ? Math.max(0, 1 - input.rejected / created) : null,
+    rescued: input.rescued,
+    ignoredSeen: input.ignored + input.rescued,
+    fewData: created < LOW_DATA_POST_ITS,
+  };
+}
+
+// ─── The board's 7-day line (PRD 0004 req. 29) ──────────────────────────────
+
+/** "Nos últimos 7 dias: 4h 52min de volta · 55 post-its, 3 rejeitados". */
+export type BoardWeek = {
+  /** Tempo de volta, minutes (req. 6). */
+  minutes: number;
+  /** Post-its created (req. 20). */
+  postIts: number;
+  rejected: number;
+};
+
+/** The line's numbers from Stats' "7 dias"; null hides it (no post-its in the 7 days). */
+export function boardWeek(overview: {
+  ledger: { total: number };
+  trust: { created: number; rejected: number };
+}): BoardWeek | null {
+  if (overview.trust.created === 0) return null;
+  return {
+    minutes: overview.ledger.total,
+    postIts: overview.trust.created,
+    rejected: overview.trust.rejected,
+  };
 }

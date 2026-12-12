@@ -2,29 +2,53 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import type { FeedbackKind, NoteCategory, RejectReason } from "@/generated/prisma/enums";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { llmProviderLabel } from "@/lib/copy";
+import { llmProviderLabel, type BoardCategory } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
 import {
+  boardWeek,
+  createdByCategory,
+  REJECTION_CATEGORIES,
+  summarizeCoverage,
   summarizeRejections,
+  summarizeTrust,
   statsRange,
+  type BoardWeek,
+  type PeriodNoteCount,
   type RejectionEvent,
+  type StatsCoverage,
   type StatsPeriod,
   type StatsRange,
   type StatsRejections,
+  type StatsTrust,
 } from "@/lib/stats";
-import { summarizeTimeSaved, type TimeSavedGroup, type TimeSavedSummary } from "@/lib/time-saved";
+import {
+  summarizeLedger,
+  summarizeTimeSaved,
+  type LedgerGroup,
+  type LedgerSummary,
+  type TimeSavedGroup,
+  type TimeSavedSummary,
+} from "@/lib/time-saved";
+import { switchesFrom } from "../analysis/board-category";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
 
-// Stats for nerds (PRD 0002 §4.5, Tech. §7): SQL aggregates grouped by the user's local day
-// and the AI's category (D42), never every note. Days are in Settings.timeZone. The page is
-// cached per user, period and day for 60 seconds (D51).
+// Stats for nerds (PRD 0002 §4.5, Tech. §7; PRD 0004): SQL aggregates, never every note.
+// Time comes from the time-saved ledger, grouped by the entry's day and the note's CURRENT
+// category and status (PRD 0004 req. 2–9, D75). Coverage and trust count the notes with an
+// entry in the period (D81). Days are in Settings.timeZone. The page is cached per user,
+// period and day for 60 seconds (D51); the board's 7-day line reads the same data.
 
 const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
 
 export type StatsOverview = {
   range: StatsRange;
+  /** The v2 note-based numbers: the page shows them until the v4 blocks replace them (5.x). */
   timeSaved: TimeSavedSummary;
+  /** Time from the ledger (PRD 0004 §4.1, §4.3). */
+  ledger: LedgerSummary;
+  coverage: StatsCoverage;
+  trust: StatsTrust;
   /** The connected model's name, or null without a connection. */
   model: string | null;
   tokensIn: number;
@@ -45,21 +69,126 @@ export type StatsData = {
   now: string;
 };
 
-type Db = Pick<PrismaClient, "$queryRaw" | "googleAccount" | "llmConnection" | "note">;
+type Db = Pick<
+  PrismaClient,
+  "$queryRaw" | "googleAccount" | "llmConnection" | "note" | "settings" | "timeSavedEntry"
+>;
 
-/** The local day of the first sync, for "Desde o início" (req. 21). */
-async function startDay(db: Db, userId: string, timeZone: string): Promise<string | null> {
-  const account = await db.googleAccount.findUnique({
-    where: { userId },
-    select: { firstSyncStartedAt: true },
-  });
-  if (account?.firstSyncStartedAt) return localDay(account.firstSyncStartedAt, timeZone);
+/**
+ * The first day with data (D80): the first sync's local day or the earliest entry's day,
+ * whichever is earlier. "Desde o início" starts there; the daily mean counts from it (D79).
+ */
+async function firstDay(db: Db, userId: string, timeZone: string): Promise<string | null> {
+  const [account, entry] = await Promise.all([
+    db.googleAccount.findUnique({ where: { userId }, select: { firstSyncStartedAt: true } }),
+    db.timeSavedEntry.findFirst({
+      where: { userId },
+      orderBy: { day: "asc" },
+      select: { day: true },
+    }),
+  ]);
+  const days = [
+    account?.firstSyncStartedAt ? localDay(account.firstSyncStartedAt, timeZone) : null,
+    entry ? entry.day.toISOString().slice(0, 10) : null,
+  ].filter((d): d is string => d !== null);
+  if (days.length) return days.sort()[0];
   const first = await db.note.findFirst({
     where: { userId },
     orderBy: { createdAt: "asc" },
     select: { createdAt: true },
   });
   return first ? localDay(first.createdAt, timeZone) : null;
+}
+
+/**
+ * Entries of the period by day, the note's current category and rejected (PRD 0004 req. 4–9).
+ * The same sums as groupLedger() in time-saved.ts; a DB test compares them (Tech. §7).
+ */
+export async function ledgerGroups(
+  db: Pick<PrismaClient, "$queryRaw">,
+  userId: string,
+  range: Pick<StatsRange, "from" | "to">,
+): Promise<LedgerGroup[]> {
+  const rows = await db.$queryRaw<
+    {
+      day: string;
+      category: NoteCategory;
+      rejected: boolean;
+      entries: number;
+      no_time_data: number;
+      new_chars: number;
+      card_chars: number;
+      avoided_chars: number;
+    }[]
+  >`
+    SELECT to_char(e.day, 'YYYY-MM-DD') AS day,
+           n.category::text AS category,
+           (n.status = 'REJECTED') AS rejected,
+           count(*)::int AS entries,
+           count(*) FILTER (WHERE e.no_time_data)::int AS no_time_data,
+           coalesce(sum(greatest(e.new_chars, 0)) FILTER (WHERE NOT e.no_time_data), 0)::float8 AS new_chars,
+           coalesce(sum(greatest(e.card_chars, 0)) FILTER (WHERE NOT e.no_time_data), 0)::float8 AS card_chars,
+           coalesce(sum(greatest(e.new_chars - e.card_chars, 0)) FILTER (WHERE NOT e.no_time_data), 0)::float8 AS avoided_chars
+    FROM time_saved_entries e
+    JOIN notes n ON n.id = e.note_id
+    WHERE e.user_id = ${userId}::uuid
+      AND e.day BETWEEN ${range.from}::date AND ${range.to}::date
+    GROUP BY 1, 2, 3`;
+  return rows.map((r) => ({
+    day: r.day,
+    category: r.category,
+    rejected: r.rejected,
+    entries: r.entries,
+    noTimeData: r.no_time_data,
+    newChars: r.new_chars,
+    cardChars: r.card_chars,
+    avoidedChars: r.avoided_chars,
+  }));
+}
+
+/** Notes with at least one entry in the period, by current category and status (D81). */
+async function periodNoteCounts(
+  db: Db,
+  userId: string,
+  range: StatsRange,
+): Promise<PeriodNoteCount[]> {
+  return db.$queryRaw<PeriodNoteCount[]>`
+    SELECT n.category::text AS category, n.status::text AS status, count(*)::int AS count
+    FROM notes n
+    WHERE n.user_id = ${userId}::uuid
+      AND EXISTS (
+        SELECT 1 FROM time_saved_entries e
+        WHERE e.note_id = n.id AND e.day BETWEEN ${range.from}::date AND ${range.to}::date)
+    GROUP BY 1, 2`;
+}
+
+/** "N datas entraram na agenda": events created in the period, not hidden (D82). */
+async function calendarDates(
+  db: Db,
+  userId: string,
+  timeZone: string,
+  range: StatsRange,
+): Promise<number> {
+  const [row] = await db.$queryRaw<{ count: number }[]>`
+    SELECT count(*)::int AS count
+    FROM calendar_events c
+    WHERE c.user_id = ${userId}::uuid
+      AND NOT c.hidden
+      AND (c.created_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date`;
+  return row.count;
+}
+
+const SWITCH: Record<BoardCategory, keyof ReturnType<typeof switchesFrom>> = {
+  NEEDS_REPLY: "showNeedsReply",
+  NEEDS_ACTION: "showNeedsAction",
+  DEADLINE: "showDeadlines",
+  GOOD_TO_KNOW: "showGoodToKnow",
+};
+
+/** The categories switched on in Settings: Coverage hides the others (req. 17). */
+async function shownCategories(db: Db, userId: string): Promise<BoardCategory[]> {
+  const switches = switchesFrom(await db.settings.findUnique({ where: { userId } }));
+  return REJECTION_CATEGORIES.filter((c) => switches[SWITCH[c]]);
 }
 
 async function noteGroups(
@@ -174,22 +303,36 @@ export async function loadStats(
   now: Date,
 ): Promise<StatsData> {
   const today = localDay(now, timeZone);
-  const range = statsRange(period, today, await startDay(db, userId, timeZone));
-  const [groups, llm, feedback, model, rejections] = await Promise.all([
-    noteGroups(db, userId, timeZone, range),
-    llmTotals(db, userId, timeZone, range),
-    feedbackTotals(db, userId, timeZone, range),
-    modelName(db, userId),
-    rejectionEvents(db, userId, timeZone, range),
-  ]);
+  const range = statsRange(period, today, await firstDay(db, userId, timeZone));
+  const [groups, ledger, counts, dates, shown, llm, feedback, model, rejections] =
+    await Promise.all([
+      noteGroups(db, userId, timeZone, range),
+      ledgerGroups(db, userId, range),
+      periodNoteCounts(db, userId, range),
+      calendarDates(db, userId, timeZone, range),
+      shownCategories(db, userId),
+      llmTotals(db, userId, timeZone, range),
+      feedbackTotals(db, userId, timeZone, range),
+      modelName(db, userId),
+      rejectionEvents(db, userId, timeZone, range),
+    ]);
+  const time = summarizeLedger(ledger, range);
   return {
     timeZone,
     today,
     now: now.toISOString(),
-    rejections: summarizeRejections(rejections, groups),
+    rejections: summarizeRejections(rejections, createdByCategory(counts)),
     overview: {
       range,
       timeSaved: summarizeTimeSaved(groups, range),
+      ledger: time,
+      coverage: summarizeCoverage(counts, shown, dates),
+      trust: summarizeTrust({
+        counts,
+        rejected: feedback.rejected,
+        rescued: feedback.shouldBeOnBoard,
+        ignored: time.ignored,
+      }),
       model,
       ...llm,
       ...feedback,
@@ -211,12 +354,25 @@ async function cachedStats(
   return loadStats(getDb(), userId, period, timeZone, new Date());
 }
 
-export async function getStatsData(period: StatsPeriod): Promise<StatsData> {
-  const user = await requireUser();
+async function statsFor(userId: string, period: StatsPeriod): Promise<StatsData> {
   const settings = await getDb().settings.findUnique({
-    where: { userId: user.id },
+    where: { userId },
     select: { timeZone: true },
   });
   const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE;
-  return cachedStats(user.id, period, timeZone, localDay(new Date(), timeZone));
+  return cachedStats(userId, period, timeZone, localDay(new Date(), timeZone));
+}
+
+export async function getStatsData(period: StatsPeriod): Promise<StatsData> {
+  const user = await requireUser();
+  return statsFor(user.id, period);
+}
+
+/**
+ * The board's 7-day line (PRD 0004 req. 29): the same cached data as Stats' "7 dias", so the
+ * two always agree; the board's `?dias=` switch doesn't change it.
+ */
+export async function getBoardWeek(): Promise<BoardWeek | null> {
+  const user = await requireUser();
+  return boardWeek((await statsFor(user.id, "7")).overview);
 }
