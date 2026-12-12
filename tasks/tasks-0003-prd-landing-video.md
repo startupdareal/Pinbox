@@ -40,7 +40,7 @@ Each one is the simplest reasonable option, or the owner's answer from the PRD r
 
 | #   | Question | Decision |
 | --- | --- | --- |
-| D54 | "Até 90%", "4h 52min" and "142 e-mails → 6 post-its" (OQ 1, CONAR) | **Kept as in the design for now** (owner). Not labeled "Exemplo". **Waiting for the owner** before a public launch. |
+| D54 | "Até 90%", "4h 52min" and "142 e-mails → 6 post-its" (OQ 1, CONAR) | **Kept as in the design** (owner, 2026-12-12: "keep the claim"). Not labeled "Exemplo"; no change to the page, the notes or the video. |
 | D55 | Landing page at `/` (OQ 2) | **Waiting for the owner.** Today's behavior stays: `/` redirects to `/quadro`, then to `/entrar` when signed out. |
 | D56 | "Ver a demonstração" link (OQ 3) | **Waiting for the owner.** Not built (PRD non-goal). |
 | D57 | 1080p video (OQ 4) | Only the 720p file, one `src`. No second `<source>`. |
