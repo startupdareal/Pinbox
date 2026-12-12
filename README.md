@@ -157,10 +157,24 @@ After `pnpm db:migrate`, run once:
 pnpm notes:backfill-chars
 ```
 
-It fills in the card lengths that "time saved" needs for notes made before v2. Notes from
-before v2 have no conversation length, so they count as 0 minutes saved. It is safe to run
-more than once and prints only counts. Older notes get Agenda events the next time their
-conversation is analyzed.
+It fills in the card lengths that "time saved" needs for notes made before v2. It is safe
+to run more than once and prints only counts. Older notes get Agenda events the next time
+their conversation is analyzed.
+
+### Upgrading an existing database to the Stats ledger (v4)
+
+After `pnpm db:migrate` (and the v2 step above), run once, in this order:
+
+```sh
+pnpm notes:measure-chars
+pnpm notes:backfill-time-entries
+```
+
+The first re-reads, read-only, the Gmail conversation of each note made before v2 and saves
+only its character count. It calls no AI. The second writes one time-saved entry for each
+note that has none, so Stats, the board's 7-day line and the ✓ snackbar count it. Both are
+safe to run more than once and print only counts. A note that still has no length is listed
+as "without time data" and counts in Coverage, not in Time.
 
 ## Checks
 
