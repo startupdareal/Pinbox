@@ -6,8 +6,10 @@
 //                       + skippedCount × TRIAGE_SECONDS ÷ 60
 //
 // Notes count by the day they were created (when the AI analysed the thread), in the
-// user's time zone. Failed (fallback) notes count 0: their threadChars is 0. Rejected notes
-// count: the user did read the card instead of the thread (req. 35).
+// user's time zone, whatever their status: every generated post-it saved its reading time
+// when it was made, open, resolved or rejected (req. 35: the user read the card instead of
+// the thread). The resolve snackbar only shows that note's share; resolving adds nothing.
+// Failed (fallback) notes count 0: their threadChars is 0.
 
 import type { NoteCategory } from "@/generated/prisma/enums";
 import { addDays, daysBetween, localDay, mondayOf } from "./local-day";

@@ -264,6 +264,10 @@ describe("Visão geral (req. 23–27)", () => {
     const how = screen.getByRole("region", { name: "Como a gente calcula" });
     expect(how).toHaveTextContent("caracteres(texto) ÷ 1.166 car/min");
     expect(how).toHaveTextContent("1.166 caracteres por minuto:");
+    expect(how).toHaveTextContent(
+      "Quando conta: todo post-it gerado conta no dia em que a IA o criou, esteja aberto, resolvido ou rejeitado.",
+    );
+    expect(how).toHaveTextContent("esse tempo já estava no total: nada é somado de novo.");
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
     const rows = within(hood)
       .getAllByRole("term")

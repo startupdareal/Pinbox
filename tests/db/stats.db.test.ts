@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { FeedbackKind, NoteCategory } from "@/generated/prisma/client";
+import { markDone, rejectNote } from "@/server/notes/feedback";
 import { loadStats } from "@/server/queries/stats";
 import { createTestDb, resetTestDb } from "./test-db";
 
@@ -116,6 +117,25 @@ describe("loadStats: Visão geral", () => {
     expect(overview.timeSaved.bySource.TRIAGE).toBeCloseTo(0.2);
     expect(overview.timeSaved.buckets).toHaveLength(7);
     expect(overview.timeSaved.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBe(2);
+  });
+
+  it("counts every post-it once, whatever its status: resolving or rejecting adds nothing", async () => {
+    // Three 1-minute post-its created on Dec 10.
+    const open = await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166);
+    const done = await note("NEEDS_REPLY", "2026-12-10T15:00:00Z", 1166);
+    const rejected = await note("NEEDS_ACTION", "2026-12-10T15:00:00Z", 1166);
+    const before = (await loadStats(db, userId, "7", TZ, NOW)).overview.timeSaved;
+    expect(before.postIts).toBe(3);
+    expect(before.totalMinutes).toBeCloseTo(3);
+
+    // The ✓ and "Onde erramos?" today: the total and its day stay the same.
+    expect((await markDone(db, userId, done.id, NOW)).ok).toBe(true);
+    expect((await rejectNote(db, userId, rejected.id, ["BAD_SUMMARY"], NOW)).ok).toBe(true);
+    const after = (await loadStats(db, userId, "7", TZ, NOW)).overview.timeSaved;
+    expect(after).toEqual(before);
+    expect(after.buckets.find((b) => b.start === "2026-12-10")?.minutes).toBeCloseTo(3);
+    expect(after.buckets.find((b) => b.start === TODAY)?.minutes).toBe(0);
+    expect(open.status).toBe("OPEN");
   });
 
   it("counts the 30 days and, from the first sync, weeks", async () => {

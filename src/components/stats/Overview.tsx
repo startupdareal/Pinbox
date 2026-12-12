@@ -45,6 +45,10 @@ export const overviewCopy = {
       'o que você lê no post-it: título, resumo e a linha "A fazer". Esse tempo é descontado.',
     ],
     [
+      "Quando conta:",
+      "todo post-it gerado conta no dia em que a IA o criou, esteja aberto, resolvido ou rejeitado. Ao clicar no ✓, o aviso mostra quanto aquele post-it economizou, mas esse tempo já estava no total: nada é somado de novo.",
+    ],
+    [
       "Ignorados:",
       `${TRIAGE_SECONDS} segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters.`,
     ],
