@@ -109,7 +109,10 @@ export function UserDrawer({
     <dialog
       ref={ref}
       aria-labelledby="drawer-title"
-      onClose={closeDrawer}
+      // React passes a nested dialog's close up the tree: only this one's own counts.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) closeDrawer();
+      }}
       onClick={(event) => {
         if (event.target === ref.current) closeDrawer();
       }}

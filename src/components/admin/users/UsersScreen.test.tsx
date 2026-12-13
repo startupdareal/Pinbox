@@ -245,6 +245,19 @@ describe("the drawer (req. 28–31)", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("keeps the drawer open when the confirmation is cancelled", async () => {
+    window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
+    show();
+    const drawer = await screen.findByRole("dialog", { name: "Ana Souza" });
+    const opener = within(drawer).getByRole("button", { name: "Excluir conta…" });
+    fireEvent.click(opener);
+    const confirm = screen.getByRole("alertdialog", { name: "Excluir a conta de Ana Souza?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(confirm).not.toHaveAttribute("open"));
+    expect(drawer).toHaveAttribute("open");
+    expect(window.location.search).toBe(`?usuario=${ANA}`);
+  });
+
   it("hides Excluir conta… for SUPPORT and for staff accounts", async () => {
     window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
     const support = show({ canDelete: false });

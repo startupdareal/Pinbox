@@ -83,7 +83,7 @@ export function UsersScreen({ data, query, now, staffName, canDelete }: UsersScr
             maxLength={SEARCH_MAX}
             onChange={(event) => setQ(event.target.value)}
             placeholder={copy.search}
-            className="h-11 min-w-0 flex-auto bg-transparent text-body-m outline-offset-4 placeholder:text-gray-800"
+            className="h-11 min-w-0 flex-auto bg-transparent text-body-m outline-offset-4 placeholder:text-black/70"
           />
         </label>
         <div role="group" aria-label={copy.filtersLabel} className="flex flex-wrap gap-2">

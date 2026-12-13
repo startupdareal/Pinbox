@@ -63,7 +63,10 @@ export function Dialog({
       aria-modal={role ? true : undefined}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      onClose={onClose}
+      // React passes a nested dialog's close up the tree: only this one's own counts.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onClick={(event) => {
         // The click lands on <dialog> itself only outside the inner panel.
         if (dismissOnBackdrop && event.target === ref.current) onClose();
