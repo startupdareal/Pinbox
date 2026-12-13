@@ -11,8 +11,11 @@ export function createTestDb(): PrismaClient {
 
 /**
  * Empties every table. Cascades from users reach everything else, except the admin tables
- * that outlive their users on purpose (PRD 0006, D161).
+ * that outlive their users on purpose (PRD 0006: the access log, Google grants and the
+ * funnel's anonymous events; D131, D161).
  */
 export async function resetTestDb(db: PrismaClient): Promise<void> {
-  await db.$executeRawUnsafe('TRUNCATE TABLE "users", "admin_access_logs" CASCADE');
+  await db.$executeRawUnsafe(
+    'TRUNCATE TABLE "users", "admin_access_logs", "google_grants", "funnel_events" CASCADE',
+  );
 }

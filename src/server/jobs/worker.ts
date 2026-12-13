@@ -15,6 +15,8 @@ const workerLog = log.child({ module: "worker" });
 export async function registerHandlers(
   boss: Pick<PgBoss, "work">,
   handlers: JobHandlers,
+  /** Runs after every job, done or failed (the Gmail usage flush, D146). Never fails a job. */
+  afterJob: () => Promise<void> = async () => {},
 ): Promise<string[]> {
   const ids: string[] = [];
   for (const name of Object.keys(jobs) as JobName[]) {
@@ -31,6 +33,10 @@ export async function registerHandlers(
         } catch (error) {
           jobLog.error("job failed", { err: error, ms: Date.now() - started });
           throw error;
+        } finally {
+          await afterJob().catch((error: unknown) =>
+            jobLog.warn("after-job step failed", { err: error }),
+          );
         }
       }
     });

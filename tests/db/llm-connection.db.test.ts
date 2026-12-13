@@ -40,4 +40,30 @@ describe("LLM connection on Postgres", () => {
 
     expect((await loadConnectionConfig(user.id, { db, box }))?.apiKey).toBe(KEY);
   });
+
+  it("writes AI_CONNECTED for the admin funnel the first time only (PRD 0006, D134)", async () => {
+    const user = await db.user.create({ data: { email: "ana@empresa.com.br" } });
+    const save = () =>
+      saveConnection(
+        user.id,
+        { provider: "ANTHROPIC", model: "claude-opus-5-5", apiKey: KEY },
+        {
+          db,
+          box,
+          generate: (input) =>
+            generateJson(input, {
+              adapters: { ANTHROPIC: createFakeAdapter([JSON.stringify({ ok: true })]) },
+              log,
+            }),
+          allowPrivateHosts: false,
+          now: () => new Date(),
+          log,
+        },
+      );
+    await save();
+    await save();
+    expect(
+      await db.funnelEvent.findMany({ select: { name: true, userId: true, sessionId: true } }),
+    ).toEqual([{ name: "AI_CONNECTED", userId: user.id, sessionId: null }]);
+  });
 });

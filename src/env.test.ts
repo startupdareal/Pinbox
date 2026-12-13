@@ -42,6 +42,32 @@ describe("parseEnv", () => {
     ]);
   });
 
+  it("reads the admin area's Google settings (PRD 0006), with defaults", () => {
+    const env = parseEnv(valid);
+    expect(env.GOOGLE_USER_CAP).toBe(100);
+    expect(env.GOOGLE_OAUTH_STATUS).toBe("testing");
+    expect(env.GOOGLE_GRANT_SALT).toBeUndefined();
+    const set = parseEnv({
+      ...valid,
+      GOOGLE_USER_CAP: "0",
+      GOOGLE_OAUTH_STATUS: "production",
+      GOOGLE_GRANT_SALT: "g".repeat(32),
+    });
+    expect([set.GOOGLE_USER_CAP, set.GOOGLE_OAUTH_STATUS]).toEqual([0, "production"]);
+    expect(
+      problemsFor({
+        ...valid,
+        GOOGLE_USER_CAP: "-1",
+        GOOGLE_OAUTH_STATUS: "verified",
+        GOOGLE_GRANT_SALT: "short",
+      }),
+    ).toEqual([
+      "GOOGLE_USER_CAP must be a whole number, 0 or more",
+      "GOOGLE_OAUTH_STATUS must be testing or production",
+      "GOOGLE_GRANT_SALT must be at least 32 characters (run `pnpm gen:secrets`)",
+    ]);
+  });
+
   it("lists every missing variable at once", () => {
     const problems = problemsFor({});
     for (const name of Object.keys(valid)) {
@@ -128,6 +154,7 @@ describe(".env.example", () => {
       "GOOGLE_CLIENT_ID",
       "GOOGLE_CLIENT_SECRET",
       "ENCRYPTION_KEY",
+      "GOOGLE_GRANT_SALT",
     ]) {
       expect(file).toMatch(new RegExp(`^${name}=$`, "m"));
     }

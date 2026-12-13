@@ -9,6 +9,8 @@ import { DISCONNECTED_PARAM } from "@/lib/login-errors";
 import { routes } from "@/lib/routes";
 import { disconnectGmail } from "@/server/account/disconnect";
 import { secrets } from "@/server/crypto/encryption";
+import { getEnv } from "@/env";
+import { grantKey } from "@/server/funnel/server-events";
 import { requireUser } from "@/server/auth/session";
 import { enqueue, getBoss } from "@/server/jobs/queue";
 import { saveConnection, testConnection, type ConnectionResult } from "@/server/llm/connection";
@@ -110,6 +112,7 @@ export async function disconnectGmailAccount(): Promise<{ ok: false }> {
       {
         db: getDb(),
         box: secrets(),
+        grantKey: grantKey(getEnv()),
         boss: await getBoss(),
         fetch: globalThis.fetch,
         log: log.child({ module: "disconnect" }),

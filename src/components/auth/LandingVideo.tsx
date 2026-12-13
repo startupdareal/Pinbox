@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { cx } from "@/lib/cx";
+import { VIDEO_COMPLETE_SECONDS } from "@/lib/funnel";
+import { sendFunnelEvent } from "@/lib/funnel-client";
 import { Tag } from "../ui/Tag";
 import { useLandingVideo } from "./LandingVideoProvider";
 import { CHAPTERS, PLAY_LABELS, TRANSCRIPT, VIDEO, chapterAt } from "./landing-video";
@@ -70,10 +72,15 @@ export function LandingVideo() {
             onPlay={(event) => {
               setChapter(chapterAt(event.currentTarget.currentTime));
               onPlay();
+              sendFunnelEvent("VIDEO_PLAY");
             }}
             onPlaying={onPlaying}
             onEnded={onEnded}
-            onTimeUpdate={(event) => setChapter(chapterAt(event.currentTarget.currentTime))}
+            onTimeUpdate={(event) => {
+              const time = event.currentTarget.currentTime;
+              setChapter(chapterAt(time));
+              if (time >= VIDEO_COMPLETE_SECONDS) sendFunnelEvent("VIDEO_COMPLETE");
+            }}
             className="block aspect-video w-full bg-black"
           >
             <track kind="captions" srcLang="pt-BR" label="Português" src={VIDEO.captions} />

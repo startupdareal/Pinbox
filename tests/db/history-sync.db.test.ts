@@ -393,6 +393,7 @@ describe("history sync", () => {
       historyId: 1000n,
       syncState: "ERROR",
       lastSyncError: "gmail_unavailable",
+      lastSyncErrorAt: new Date("2026-12-10T12:00:00Z"), // PRD 0006, D153
     });
   });
 

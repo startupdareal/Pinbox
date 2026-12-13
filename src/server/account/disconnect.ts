@@ -13,6 +13,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { DecryptionError, type SecretBox } from "../crypto/encryption";
 import { tokenContext } from "../auth/adapter";
 import { jobs, type JobName } from "../jobs/definitions";
+import { hashGoogleSub } from "../funnel/server-events";
 import { enqueue } from "../jobs/queue";
 import { unscheduleUserJobs } from "../jobs/schedules";
 import type { Logger } from "../log";
@@ -23,7 +24,9 @@ export const SECOND_PASS_DELAY_SECONDS = 35 * 60;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export type DisconnectDeps = {
-  db: Pick<PrismaClient, "googleAccount" | "session" | "settings">;
+  db: Pick<PrismaClient, "googleAccount" | "session" | "settings" | "googleGrant">;
+  /** The key for GoogleGrant's hashes (funnel/server-events.ts). */
+  grantKey: Buffer;
   box: SecretBox;
   boss: Pick<PgBoss, "send" | "unschedule" | "getSchedules" | "findJobs" | "cancel" | "schedule">;
   fetch: typeof fetch;
@@ -89,7 +92,7 @@ export async function disconnectGmail(
 ): Promise<DisconnectResult> {
   const account = await deps.db.googleAccount.findUnique({
     where: { userId },
-    select: { refreshTokenEnc: true, accessTokenEnc: true },
+    select: { refreshTokenEnc: true, accessTokenEnc: true, googleSub: true },
   });
   if (!account) return { ok: false, reason: "not_connected" };
 
@@ -102,6 +105,7 @@ export async function disconnectGmail(
     where: { userId },
     data: {
       status: "DISCONNECTED",
+      statusChangedAt: new Date(),
       refreshTokenEnc: null,
       accessTokenEnc: null,
       accessTokenExpiresAt: null,
@@ -113,6 +117,12 @@ export async function disconnectGmail(
       lastSyncedAt: null,
       lastSyncError: null,
     },
+  });
+
+  // "Desconectaram o Gmail" in the admin area (PRD 0006 req. 17, D131): no personal data.
+  await deps.db.googleGrant.updateMany({
+    where: { subHash: hashGoogleSub(deps.grantKey, account.googleSub) },
+    data: { disconnectedAt: new Date() },
   });
 
   const revoked = token ? await revoke(deps, userId, token) : true;

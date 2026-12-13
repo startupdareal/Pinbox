@@ -90,6 +90,20 @@ async function scheduleForUser(
   }
 }
 
+/** The admin clean-up's cron: 03:30 in São Paulo, when almost nobody is using Pinbox. */
+export const ADMIN_CLEANUP_CRON = "30 3 * * *";
+
+/** Creates or updates the admin area's daily clean-up (one schedule for the whole app). */
+export async function scheduleAdminCleanup(boss: Pick<ScheduleDeps["boss"], "schedule">) {
+  const job = jobs.adminCleanup;
+  await boss.schedule(
+    job.name,
+    ADMIN_CLEANUP_CRON,
+    {},
+    { ...job.defaults, singletonKey: "admin-cleanup", missed: "once", tz: DEFAULT_TIME_ZONE },
+  );
+}
+
 /** Creates or updates the user's sync schedule from their Settings. */
 export async function scheduleHistorySync(userId: string, deps?: ScheduleDeps): Promise<string> {
   const { db, boss } = deps ?? (await defaultDeps());

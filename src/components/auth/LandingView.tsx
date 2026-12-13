@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LoginProblem } from "@/lib/login-errors";
 import { LogoMark } from "../icons";
+import { FunnelBeacon } from "./FunnelBeacon";
 import { LandingVideo, PlayTriangle } from "./LandingVideo";
 import { LandingVideoProvider } from "./LandingVideoProvider";
 import { STEP_SEEKS } from "./landing-video";
@@ -185,6 +186,7 @@ export function LandingView({ action, cta }: LandingViewProps) {
   return (
     // The design's focus ring: purple, 3 px, 3 px away (PRD 0003 §6).
     <div className="flex min-h-screen flex-col overflow-x-clip [--focus-ring:var(--color-cta)] [&_:focus-visible]:outline-3 [&_:focus-visible]:outline-offset-3">
+      <FunnelBeacon event="LANDING_VIEW" />
       <header className="mx-auto flex w-full max-w-[1368px] items-center justify-between gap-4 px-4 py-6 nav:px-10 nav:py-8">
         <div className="flex items-center gap-2">
           <LogoMark />

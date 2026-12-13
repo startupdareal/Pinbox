@@ -21,6 +21,7 @@
     "db:status": "prisma migrate status",
     "test:db": "vitest run --project db",
     "db:seed": "prisma db seed",
+    "admin:backfill": "tsx scripts/backfill-admin.ts",
     "admin:grant": "tsx scripts/admin-grant.ts",
     "contacts:backfill": "tsx scripts/backfill-contacts.ts",
     "notes:backfill-chars": "tsx scripts/backfill-note-chars.ts",

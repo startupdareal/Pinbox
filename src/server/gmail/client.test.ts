@@ -65,6 +65,16 @@ describe("quota pacing", () => {
     expect(pacer.take.mock.calls.map(([units]) => units)).toEqual([1, 10, 120, 120, 2]);
   });
 
+  it("counts every attempt for the admin area, retries and errors included (D146)", async () => {
+    const countCall = vi.fn<(userId: string, units: number, ok: boolean) => void>();
+    const { client } = setup([json(503, {}), json(200, PROFILE)], { countCall });
+    await client.getProfile();
+    expect(countCall.mock.calls).toEqual([
+      ["user-1", 1, false],
+      ["user-1", 1, true],
+    ]);
+  });
+
   it("charges metadata gets at their lower measured cost", async () => {
     const { client, pacer } = setup([
       json(200, { id: "ab", threadId: "ab" }),

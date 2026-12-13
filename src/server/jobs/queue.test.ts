@@ -89,6 +89,7 @@ describe("registerHandlers", () => {
       buildBoard: vi.fn(async () => {}),
       matchThread: vi.fn(async () => {}),
       deleteUserData: vi.fn(async () => {}),
+      adminCleanup: vi.fn(async () => {}),
     };
     const ids = await registerHandlers(boss, handlers);
     expect([...workers.keys()]).toEqual(Object.values(jobs).map((j) => j.name));
@@ -107,6 +108,7 @@ describe("registerHandlers", () => {
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
       deleteUserData: vi.fn(),
+      adminCleanup: vi.fn(),
     });
     expect(options.get("process-thread")).toEqual({ localConcurrency: 4 });
     expect(options.get("gmail-first-sync")).toEqual({ localConcurrency: 1 });
@@ -126,6 +128,7 @@ describe("registerHandlers", () => {
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
       deleteUserData: vi.fn(),
+      adminCleanup: vi.fn(),
     });
 
     await workers.get("gmail-first-sync")!([
@@ -150,10 +153,48 @@ describe("registerHandlers", () => {
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
       deleteUserData: vi.fn(),
+      adminCleanup: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
       "Gmail is down",
     );
+  });
+
+  it("runs the after-job step after every job, done or failed, without failing the job", async () => {
+    const { boss, workers } = fakeBoss();
+    const afterJob = vi.fn(async () => {
+      throw new Error("db down");
+    });
+    let fail = false;
+    await registerHandlers(
+      boss,
+      {
+        firstSync: async () => {
+          if (fail) throw new Error("Gmail is down");
+        },
+        processThread: vi.fn(),
+        historySync: vi.fn(),
+        noteLifecycle: vi.fn(),
+        analyzePending: vi.fn(),
+        dailySummary: vi.fn(),
+        buildBoard: vi.fn(),
+        matchThread: vi.fn(),
+        deleteUserData: vi.fn(),
+        adminCleanup: vi.fn(),
+      },
+      afterJob,
+    );
+    await workers.get("gmail-first-sync")!([job({ userId: USER })]);
+    fail = true;
+    await expect(workers.get("gmail-first-sync")!([job({ userId: USER })])).rejects.toThrow(
+      "Gmail is down",
+    );
+    expect(afterJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the admin clean-up's empty payload", () => {
+    expect(jobs.adminCleanup.payload.parse({})).toEqual({});
+    expect(() => jobs.adminCleanup.payload.parse({ userId: USER })).toThrow();
   });
 
   it("fails a job whose payload is invalid, without calling the handler", async () => {
@@ -169,6 +210,7 @@ describe("registerHandlers", () => {
       buildBoard: vi.fn(),
       matchThread: vi.fn(),
       deleteUserData: vi.fn(),
+      adminCleanup: vi.fn(),
     });
     await expect(workers.get("gmail-first-sync")!([job({ userId: "nope" })])).rejects.toThrow();
     expect(firstSync).not.toHaveBeenCalled();

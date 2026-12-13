@@ -12,6 +12,7 @@ import { createSecretBox } from "@/server/crypto/encryption";
 import { createStaticKeyProvider } from "@/server/crypto/key-provider";
 import { jobs } from "@/server/jobs/definitions";
 import { createLogger } from "@/server/log";
+import { hashGoogleSub, recordGoogleConsent } from "@/server/funnel/server-events";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -200,9 +201,18 @@ function fakeBoss(queued: Record<string, string[]> = {}) {
   };
 }
 
+const GRANT_KEY = Buffer.alloc(32, 3);
+
 function deps(fetchImpl?: typeof fetch, boss = fakeBoss()) {
   const fetchMock = vi.fn(fetchImpl ?? (async () => new Response("{}", { status: 200 })));
-  const d = { db, box, boss, fetch: fetchMock, log: quiet } as unknown as DisconnectDeps;
+  const d = {
+    db,
+    box,
+    grantKey: GRANT_KEY,
+    boss,
+    fetch: fetchMock,
+    log: quiet,
+  } as unknown as DisconnectDeps;
   return { d, fetchMock, boss };
 }
 
@@ -214,6 +224,21 @@ beforeEach(async () => {
 afterAll(() => db.$disconnect());
 
 describe("disconnectGmail (task 10.2)", () => {
+  it("dates the status change and the grant's disconnection (PRD 0006, D131)", async () => {
+    await recordGoogleConsent(db, GRANT_KEY, userId, "sub-voce@exemplo.com.br");
+    await recordGoogleConsent(db, GRANT_KEY, otherId, "sub-outra@exemplo.com.br");
+    const before = new Date();
+    await disconnectGmail(deps().d, userId);
+    const account = await db.googleAccount.findUniqueOrThrow({ where: { userId } });
+    expect(account.statusChangedAt!.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    const grants = await db.googleGrant.findMany({
+      select: { subHash: true, disconnectedAt: true },
+    });
+    const mine = hashGoogleSub(GRANT_KEY, "sub-voce@exemplo.com.br");
+    expect(grants.find((g) => g.subHash === mine)!.disconnectedAt).not.toBeNull();
+    expect(grants.find((g) => g.subHash !== mine)!.disconnectedAt).toBeNull();
+  });
+
   it("revokes the token at Google, drops the tokens and resets sync", async () => {
     const { d, fetchMock } = deps();
     await expect(disconnectGmail(d, userId)).resolves.toEqual({

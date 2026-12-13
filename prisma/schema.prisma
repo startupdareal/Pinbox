@@ -29,6 +29,8 @@ model User {
   image         String?
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Last time the user opened the app, at most every 10 minutes (PRD 0006 req. 27, D135).
+  lastSeenAt    DateTime? @map("last_seen_at") @db.Timestamptz(3)
 
   sessions       Session[]
   googleAccount  GoogleAccount?
@@ -46,6 +48,9 @@ model User {
   timeEntries    TimeSavedEntry[]
   followUps      FollowUp[]
   staffMember    StaffMember?
+  activityDays   UserActivityDay[]
+  funnelEvents   FunnelEvent[]
+  gmailApiUsage  GmailApiMinute[]
 
   @@map("users")
 }
@@ -81,6 +86,8 @@ model GoogleAccount {
   /// Scopes Google actually granted, space-separated.
   scope                String
   status               GoogleAccountStatus @default(ACTIVE)
+  /// When `status` last changed (PRD 0006 req. 17, D131). Null for rows from before v6.
+  statusChangedAt      DateTime?           @map("status_changed_at") @db.Timestamptz(3)
 
   // Sync state.
   /// Last Gmail historyId fully processed. Gmail IDs are unsigned 64-bit; they fit in BIGINT.
@@ -91,6 +98,8 @@ model GoogleAccount {
   lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(3)
   /// Short machine-readable reason, never message content.
   lastSyncError        String?   @map("last_sync_error")
+  /// When `lastSyncError` was set (PRD 0006 req. 28, D153).
+  lastSyncErrorAt      DateTime? @map("last_sync_error_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -247,6 +256,8 @@ model Thread {
   analyzedHistoryId BigInt?       @map("analyzed_history_id")
   analysisState     AnalysisState @default(PENDING) @map("analysis_state")
   analysisAttempts  Int           @default(0) @map("analysis_attempts")
+  /// When the last analysis ended, done or failed (PRD 0006 req. 20, D147).
+  analyzedAt        DateTime?     @map("analyzed_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -811,4 +822,76 @@ enum AdminAction {
   VIEW_USER
   RESYNC_USER
   DELETE_USER
+}
+
+/// A day the user opened the app (PRD 0006 req. 5, D135): `day` is the São Paulo date.
+/// An active user that day = has a row.
+model UserActivityDay {
+  userId String   @map("user_id") @db.Uuid
+  day    DateTime @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+  @@map("user_activity_days")
+}
+
+/// One step of the signup funnel (PRD 0006 req. 6). No IP, no cookie: `sessionId` is a
+/// random value the browser keeps in sessionStorage. Events outlive a deleted user, without
+/// the user. The three server events are once per user (a partial unique index).
+model FunnelEvent {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  name      FunnelEventName
+  sessionId String?         @map("session_id")
+  userId    String?         @map("user_id") @db.Uuid
+  at        DateTime        @default(now()) @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([name, at])
+  @@index([userId])
+  @@map("funnel_events")
+}
+
+enum FunnelEventName {
+  LANDING_VIEW
+  GOOGLE_CLICK
+  CONSENT_DENIED
+  CONSENT_GRANTED
+  AI_CONNECTED
+  FIRST_BOARD_SEEN
+  VIDEO_PLAY
+  /// The landing video reached 48 s (PRD 0003 §8).
+  VIDEO_COMPLETE
+}
+
+/// A Google account that ever granted access (PRD 0006 req. 20, D131), for Google's user cap
+/// and the exit counts. Only a keyed hash of the Google `sub`, and no link to the user, so it
+/// survives deletions without personal data.
+model GoogleGrant {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  /// HMAC-SHA256 of the Google `sub`, hex.
+  subHash        String    @unique @map("sub_hash")
+  firstGrantedAt DateTime  @default(now()) @map("first_granted_at") @db.Timestamptz(3)
+  disconnectedAt DateTime? @map("disconnected_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@map("google_grants")
+}
+
+/// Gmail API use per user per minute (PRD 0006 req. 20, D146): counts only, kept 7 days.
+model GmailApiMinute {
+  id     String   @id @default(uuid(7)) @db.Uuid
+  userId String   @map("user_id") @db.Uuid
+  minute DateTime @db.Timestamptz(3)
+  calls  Int
+  errors Int
+  units  Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, minute])
+  @@index([minute])
+  @@map("gmail_api_minutes")
 }

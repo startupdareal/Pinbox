@@ -49,6 +49,7 @@ describe("pg-boss on Postgres", () => {
         buildBoard: async () => {},
         matchThread: async () => {},
         deleteUserData: async () => {},
+        adminCleanup: async () => {},
       });
     });
 

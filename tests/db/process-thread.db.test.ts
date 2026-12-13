@@ -206,6 +206,8 @@ describe("process-thread (PRD req. 15–21)", () => {
       analysisState: "DONE",
       analyzedHistoryId: 1010n,
       analysisAttempts: 1,
+      // PRD 0006, D147: when the analysis ended.
+      analyzedAt: NOW,
     });
   });
 
@@ -342,6 +344,7 @@ describe("process-thread (PRD req. 15–21)", () => {
     expect(await threadOf(threadId)).toMatchObject({
       analysisState: "FAILED",
       analyzedHistoryId: 1010n,
+      analyzedAt: NOW,
     });
   });
 

@@ -362,7 +362,9 @@ describe("Auth.js config", () => {
       GOOGLE_CLIENT_SECRET: "secret",
     };
 
-    async function signInOnce(options: { completed?: boolean; queueFails?: boolean } = {}) {
+    async function signInOnce(
+      options: { completed?: boolean; queueFails?: boolean; consentFails?: boolean } = {},
+    ) {
       const { db, accounts } = fakeDb();
       const queueFirstSync = vi.fn(async () => {
         if (options.queueFails) throw new Error("queue unreachable");
@@ -371,7 +373,10 @@ describe("Auth.js config", () => {
       const resumeSync = vi.fn(async () => {
         if (options.queueFails) throw new Error("queue unreachable");
       });
-      const cfg = buildAuthConfig(env, db, box, { queueFirstSync, resumeSync });
+      const recordConsent = vi.fn(async () => {
+        if (options.consentFails) throw new Error("db unreachable");
+      });
+      const cfg = buildAuthConfig(env, db, box, { queueFirstSync, resumeSync, recordConsent });
       const user = await createPinboxAdapter(db, box).createUser!({
         id: "x",
         email: "ana@empresa.com.br",
@@ -385,8 +390,18 @@ describe("Auth.js config", () => {
       }
       const event = cfg.events!.signIn! as (msg: unknown) => Promise<void>;
       await event({ user, account: googleAccount(user.id), isNewUser: !options.completed });
-      return { queueFirstSync, resumeSync, user };
+      return { queueFirstSync, resumeSync, recordConsent, user };
     }
+
+    it("records the consent for the admin funnel and the user cap (PRD 0006, D131)", async () => {
+      const { recordConsent, user } = await signInOnce();
+      expect(recordConsent).toHaveBeenCalledWith(user.id, googleAccount(user.id).providerAccountId);
+    });
+
+    it("still signs the user in, and still syncs, when the consent can't be recorded", async () => {
+      const { queueFirstSync } = await signInOnce({ consentFails: true });
+      expect(queueFirstSync).toHaveBeenCalled();
+    });
 
     it("queues the 30-day import for a new user", async () => {
       const { queueFirstSync, user } = await signInOnce();

@@ -12,8 +12,10 @@ import type { BoardNoteCategory } from "@/lib/copy";
 import { gmailThreadUrl } from "@/lib/gmail-link";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { after } from "next/server";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
+import { recordFirstBoardSeen } from "../funnel/server-events";
 import { switchedOffCategories, switchesFrom } from "../analysis/board-category";
 import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
@@ -303,5 +305,11 @@ export async function getBoardData(
   requestedDays: ReadWindowDays | null = null,
 ): Promise<BoardData> {
   const user = await requireUser();
-  return loadBoard(getDb(), user.id, new Date(), requestedDays);
+  const data = await loadBoard(getDb(), user.id, new Date(), requestedDays);
+  // The admin funnel's "Viram o primeiro quadro" (PRD 0006 req. 16, D134), after the response.
+  if (data.sync.firstSyncDone) {
+    const userId = user.id;
+    after(() => recordFirstBoardSeen(getDb(), userId));
+  }
+  return data;
 }

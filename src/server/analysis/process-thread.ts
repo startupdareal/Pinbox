@@ -416,7 +416,8 @@ export async function runProcessThread(
     // job already queued for that version runs next ("stately" queue).
     await tx.thread.updateMany({
       where: { id: threadId, OR: [{ historyId: null }, { historyId: { lte: historyId ?? 0n } }] },
-      data: { analysisState, analyzedHistoryId: historyId },
+      // analyzedAt: for the admin sync delay and analysis time (PRD 0006 req. 20, D147).
+      data: { analysisState, analyzedHistoryId: historyId, analyzedAt: now },
     });
   });
 

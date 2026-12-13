@@ -339,6 +339,7 @@ describe("first sync", () => {
     expect(await db.googleAccount.findUniqueOrThrow({ where: { userId } })).toMatchObject({
       syncState: "ERROR",
       lastSyncError: "gmail_unavailable",
+      lastSyncErrorAt: new Date("2026-12-09T12:00:00Z"), // PRD 0006, D153
       firstSyncCompletedAt: null,
       historyId: null,
     });

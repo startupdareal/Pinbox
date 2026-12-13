@@ -131,7 +131,8 @@ export async function runFirstSync(
     const errorCode = syncErrorCode(error);
     await deps.db.googleAccount.update({
       where: { userId },
-      data: { syncState: "ERROR", lastSyncError: errorCode },
+      // When it happened, for the admin drawer (PRD 0006 req. 28, D153).
+      data: { syncState: "ERROR", lastSyncError: errorCode, lastSyncErrorAt: deps.now() },
     });
     if (error instanceof GoogleReconnectRequired) {
       // The account is already marked; retrying can't help until the user signs in again.

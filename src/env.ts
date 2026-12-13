@@ -68,6 +68,35 @@ export const envSchema = z.object({
     )
     .transform((v) => v === "true"),
 
+  /**
+   * Google's cap on users of an unverified app (PRD 0006 req. 20). 0 after verification
+   * hides the meter.
+   */
+  GOOGLE_USER_CAP: z
+    .preprocess(
+      (v) => (v === "" || v === undefined ? "100" : v),
+      z.string().regex(/^\d+$/, { error: "must be a whole number, 0 or more" }),
+    )
+    .transform(Number),
+  /** The OAuth app's publishing status in Google Cloud: test-mode grants expire every 7 days. */
+  GOOGLE_OAUTH_STATUS: z.preprocess(
+    (v) => (v === "" || v === undefined ? "testing" : v),
+    z.enum(["testing", "production"], { error: "must be testing or production" }),
+  ),
+  /**
+   * Key for the Google account hashes behind the cap (D131). Optional: without it, a key is
+   * derived from ENCRYPTION_KEY, so rotating that key would start the count over.
+   */
+  GOOGLE_GRANT_SALT: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .refine((v) => v.length >= 32, {
+        error: "must be at least 32 characters (run `pnpm gen:secrets`)",
+      })
+      .optional(),
+  ),
+
   LOG_LEVEL: z.preprocess(
     (v) => (v === "" || v === undefined ? "info" : v),
     z.enum(["debug", "info", "warn", "error"], {

@@ -12,6 +12,7 @@ import { secrets, type SecretBox } from "../crypto/encryption";
 import { getDb } from "../db";
 import { enqueue } from "../jobs/queue";
 import { scheduleUserJobs } from "../jobs/schedules";
+import { recordGoogleConsent, grantKey } from "../funnel/server-events";
 import { log } from "../log";
 import { createPinboxAdapter, GOOGLE_PROVIDER, saveGoogleAccount } from "./adapter";
 
@@ -47,6 +48,11 @@ export type AuthDeps = {
    * revoked access, 4.7): make sure the schedules exist and sync now instead of waiting.
    */
   resumeSync: (userId: string) => Promise<unknown>;
+  /**
+   * The admin funnel's CONSENT_GRANTED and the Google grant behind the user cap (PRD 0006
+   * req. 6, 20; D131). Default: the app's database. Optional, so tests can leave it out.
+   */
+  recordConsent?: (userId: string, googleSub: string) => Promise<unknown>;
 };
 
 const defaultAuthDeps: AuthDeps = {
@@ -55,6 +61,8 @@ const defaultAuthDeps: AuthDeps = {
     await scheduleUserJobs(userId);
     await enqueue("historySync", { userId });
   },
+  recordConsent: (userId, googleSub) =>
+    recordGoogleConsent(getDb(), grantKey(getEnv()), userId, googleSub),
 };
 
 export function buildAuthConfig(
@@ -108,6 +116,12 @@ export function buildAuthConfig(
       async signIn({ user, account }) {
         if (account?.provider !== GOOGLE_PROVIDER || !user.id) return;
         const { firstSyncCompletedAt } = await saveGoogleAccount(db, box, user.id, account);
+        try {
+          // The admin funnel and Google's user cap (PRD 0006 req. 6, 20; D131).
+          await deps.recordConsent?.(user.id, account.providerAccountId);
+        } catch (error) {
+          authLog.error("could not record the consent", { userId: user.id, err: error });
+        }
         try {
           // The queues allow one sync per user at a time, so repeated sign-ins are safe.
           if (firstSyncCompletedAt) await deps.resumeSync(user.id);

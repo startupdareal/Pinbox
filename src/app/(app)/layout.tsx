@@ -1,4 +1,5 @@
 import { UserSidebar } from "@/components/sidebar/Sidebar";
+import { FunnelLink } from "@/components/auth/FunnelBeacon";
 import { BrowserTimeZone } from "@/components/settings/BrowserTimeZone";
 import { ToastProvider } from "@/components/ui/Toast";
 import { saveBrowserTimeZone } from "./configuracoes/actions";
@@ -12,6 +13,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <ToastProvider>
       <BrowserTimeZone action={saveBrowserTimeZone} />
+      {/* Links a signup to the landing visit in this tab, once (PRD 0006, D133). */}
+      <FunnelLink />
       <a
         href="#conteudo"
         // not-sr-only resets padding to 0, so the padding must also be set on focus.

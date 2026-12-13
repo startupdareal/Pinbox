@@ -124,7 +124,8 @@ export async function runHistorySync(
     const errorCode = syncErrorCode(error);
     await deps.db.googleAccount.update({
       where: { userId },
-      data: { syncState: "ERROR", lastSyncError: errorCode },
+      // When it happened, for the admin drawer (PRD 0006 req. 28, D153).
+      data: { syncState: "ERROR", lastSyncError: errorCode, lastSyncErrorAt: deps.now() },
     });
     if (error instanceof GoogleReconnectRequired) {
       log.warn("history sync stopped: Google account needs reconnecting", {

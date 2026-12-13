@@ -11,6 +11,11 @@ const io = vi.fn(async () => {});
 vi.mock("./config", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/cache", () => ({ io }));
+const after = vi.fn();
+const recordActivity = vi.fn(async () => {});
+vi.mock("next/server", () => ({ after }));
+vi.mock("../activity/record", () => ({ recordActivity }));
+vi.mock("../db", () => ({ getDb: () => "db" }));
 
 const { getCurrentUser, requireUser, unauthorized } = await import("./session");
 
@@ -63,5 +68,27 @@ describe("unauthorized", () => {
     const response = unauthorized();
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "unauthorized" });
+  });
+});
+
+describe("activity (PRD 0006 req. 5, D135)", () => {
+  beforeEach(() => {
+    after.mockReset();
+    recordActivity.mockClear();
+  });
+
+  it("records the signed-in user as active, after the response", async () => {
+    auth.mockResolvedValue({ expires: "2027-01-01T00:00:00.000Z", user });
+    await getCurrentUser();
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(recordActivity).not.toHaveBeenCalled();
+    await after.mock.calls[0][0]();
+    expect(recordActivity).toHaveBeenCalledWith("db", "u1");
+  });
+
+  it("records nothing without a session", async () => {
+    auth.mockResolvedValue(null);
+    await getCurrentUser();
+    expect(after).not.toHaveBeenCalled();
   });
 });
