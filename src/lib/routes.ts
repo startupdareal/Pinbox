@@ -31,6 +31,8 @@ const paths = {
 
 export const routes = {
   login: "/entrar",
+  /** Public: what Pinbox does with your data (PRD 0006 req. 32, D158). */
+  privacy: "/privacidade",
   admin: ADMIN_BASE,
   adminUsers: `${ADMIN_BASE}/usuarios`,
   get board() {

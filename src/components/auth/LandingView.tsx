@@ -1,4 +1,6 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { routes } from "@/lib/routes";
 import type { LoginProblem } from "@/lib/login-errors";
 import { LogoMark } from "../icons";
 import { FunnelBeacon } from "./FunnelBeacon";
@@ -331,6 +333,14 @@ export function LandingView({ action, cta }: LandingViewProps) {
             </div>
           </section>
         </main>
+        <footer className="bg-black px-4 pb-10 text-center text-body-s text-gray-700">
+          <Link
+            href={routes.privacy}
+            className="text-white underline decoration-secondary decoration-2 underline-offset-[3px]"
+          >
+            Privacidade
+          </Link>
+        </footer>
       </LandingVideoProvider>
     </div>
   );

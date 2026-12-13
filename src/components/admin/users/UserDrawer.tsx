@@ -219,7 +219,7 @@ function DrawerBody({
                   .then(() => setCopied(true))
                   .catch(() => undefined)
               }
-              className="h-8 shrink-0 rounded-s bg-gray-400 px-3 text-body-xss font-bold hover:bg-gray-500"
+              className="h-10 shrink-0 rounded-s bg-gray-400 px-3 text-body-xss font-bold hover:bg-gray-500"
             >
               {copied ? copy.copied : copy.copy}
             </button>

@@ -56,6 +56,11 @@ describe("proxy", () => {
     ).toBeNull();
   });
 
+  it("lets anyone read the privacy page (D158)", async () => {
+    expect((await proxy(request("/privacidade"))).headers.get("location")).toBeNull();
+    expect(isPublicPath("/privacidadex")).toBe(false);
+  });
+
   it("treats only /entrar as public, not lookalikes", () => {
     expect(isPublicPath("/entrar")).toBe(true);
     expect(isPublicPath("/entrarx")).toBe(false);

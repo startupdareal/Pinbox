@@ -19,9 +19,10 @@ export const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session
 
 /**
  * Pages anyone may open. Everything else matched below needs a session. The demo runs on
- * made-up data in the browser and never reads the database.
+ * made-up data in the browser and never reads the database. The privacy page is linked
+ * from the login page.
  */
-const PUBLIC_PATHS = [routes.login, DEMO_BASE];
+const PUBLIC_PATHS = [routes.login, routes.privacy, DEMO_BASE];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
