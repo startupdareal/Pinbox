@@ -263,7 +263,22 @@ beforeAll(async () => {
     );
   }
   // OpenAI: 2 ignored entries, one of them a failed analysis.
-  await note(B[0], "SKIPPED", "2026-12-10", "OPENAI");
+  const bNote = await note(B[0], "SKIPPED", "2026-12-10", "OPENAI");
+  // B[0]'s old follow-up (sent before the period) got an answer this week, by email: a loop
+  // closed by someone who didn't open Pinbox this week.
+  await db.followUp.create({
+    data: {
+      userId: B[0],
+      noteId: bNote.noteId,
+      threadId: bNote.threadId,
+      sentAt: at("2026-11-01T12:00:00Z"),
+      waitFor: "o contrato",
+      recipientEmail: "contato@cliente.example",
+      dueAt: at("2026-11-04T12:00:00Z"),
+      outcome: "ANSWERED",
+      answeredAt: at("2026-12-15T12:00:00Z"),
+    },
+  });
   await note(B[1], "SKIPPED", "2026-12-10", "OPENAI", { failed: true });
   for (const [threadId, reasons] of [
     [anthropic[0], ["WRONG_CATEGORY"]],
@@ -372,10 +387,11 @@ afterAll(() => db.$disconnect());
 
 describe("North Star and weekly actives (3.3; req. 14, 15; D137, D142, D143)", () => {
   it("counts people who closed a loop this week and last week, staff left out", () => {
-    expect(m30.northStar).toMatchObject({ thisWeek: 5, lastWeek: 6, change: -1 });
+    expect(m30.northStar).toMatchObject({ thisWeek: 6, lastWeek: 6, change: 0 });
+    // B[0] closed one by email without opening Pinbox: 5 of the 10 actives closed one.
     expect(m30.northStar.shareOfActives).toBeCloseTo(5 / 10);
     expect(m30.northStar.weeks).toHaveLength(12);
-    expect(m30.northStar.weeks.slice(-2)).toEqual([6, 5]);
+    expect(m30.northStar.weeks.slice(-2)).toEqual([6, 6]);
   });
 
   it("counts this week's actives, the change and the connected accounts", () => {
@@ -396,7 +412,8 @@ describe("acquisition (3.4; req. 15, 16; D133, D144)", () => {
     ]);
     expect(a.bars[0].rate).toBeCloseTo(0.4);
     expect(a.bars[3].rate).toBeCloseTo(8 / 9);
-    expect(a.biggestDrop).toBe("clicked");
+    // 8/9 from "Conectaram uma IA" to "Viram o primeiro quadro".
+    expect(a.biggestDrop).toBe("firstBoard");
   });
 
   it("counts signups, refusals by tab, time to the first board and activation", () => {

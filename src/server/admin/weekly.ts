@@ -12,7 +12,11 @@ export type NorthStar = {
   lastWeek: number;
   /** thisWeek − lastWeek. */
   change: number;
-  /** thisWeek ÷ this week's actives; null with no actives. */
+  /**
+   * This week's closers who were also active ÷ this week's actives; null with no actives.
+   * An Aguardando answer arrives by email, so someone can close a loop without opening
+   * Pinbox: counting only the active ones keeps the share at 100% or less.
+   */
   shareOfActives: number | null;
   /** 12 weekly values, oldest first, ending with this week. */
   weeks: number[];
@@ -72,12 +76,23 @@ export async function loadWeekly(
   db: Db,
   window: MetricWindow,
 ): Promise<{ northStar: NorthStar; actives: WeeklyActives }> {
-  const [loops, actives, [connected]] = await Promise.all([
+  const [loops, actives, [connected], [activeClosers]] = await Promise.all([
     loopsByWeek(db, window),
     activesByWeek(db, window),
     db.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM google_accounts g
       WHERE g.status = 'ACTIVE' AND ${notStaff("g.user_id")}`,
+    db.$queryRaw<{ n: number }[]>`
+      SELECT count(DISTINCT a.user_id)::int AS n
+      FROM user_activity_days a
+      WHERE a.day BETWEEN ${window.weekDay}::date AND ${window.today}::date
+        AND ${notStaff("a.user_id")}
+        AND (
+          EXISTS (SELECT 1 FROM feedback_events f WHERE f.user_id = a.user_id AND f.kind = 'DONE'
+                  AND f.created_at >= ${window.weekStart} AND f.created_at <= ${window.now})
+          OR EXISTS (SELECT 1 FROM follow_ups u WHERE u.user_id = a.user_id AND u.outcome = 'ANSWERED'
+                  AND u.answered_at >= ${window.weekStart} AND u.answered_at <= ${window.now})
+        )`,
   ]);
   const [lastLoops, thisLoops] = loops.slice(-2);
   const [lastActives, thisActives] = actives.slice(-2);
@@ -86,7 +101,7 @@ export async function loadWeekly(
       thisWeek: thisLoops,
       lastWeek: lastLoops,
       change: thisLoops - lastLoops,
-      shareOfActives: thisActives > 0 ? thisLoops / thisActives : null,
+      shareOfActives: thisActives > 0 ? activeClosers.n / thisActives : null,
       weeks: loops,
     },
     actives: { thisWeek: thisActives, change: thisActives - lastActives, connected: connected.n },

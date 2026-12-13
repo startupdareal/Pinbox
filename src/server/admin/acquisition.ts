@@ -22,7 +22,7 @@ export type Acquisition = {
   /** Distinct tabs that saw the landing page. */
   visits: number;
   bars: FunnelBar[];
-  /** The step with the lowest rate (the biggest drop); null when no rate exists. */
+  /** The step after the first with the lowest rate under 100%; null when none loses anyone. */
   biggestDrop: FunnelStep | null;
   /** "Novos cadastros": CONSENT_GRANTED in the period. */
   signups: number;
@@ -90,8 +90,11 @@ export async function loadAcquisition(db: Db, window: MetricWindow): Promise<Acq
   });
   let biggestDrop: FunnelStep | null = null;
   let lowest = Infinity;
-  for (const bar of bars) {
-    if (bar.rate !== null && bar.rate < lowest) {
+  // From the second step on, as the design does: visits → click is always the lowest and
+  // would hide the drop worth acting on.
+  for (const bar of bars.slice(1)) {
+    // A step everyone passes isn't a drop.
+    if (bar.rate !== null && bar.rate < 1 && bar.rate < lowest) {
       lowest = bar.rate;
       biggestDrop = bar.step;
     }
