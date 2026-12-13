@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 const openUser = vi.fn();
 const resyncUser = vi.fn();
 const deleteUser = vi.fn();
-vi.mock("@/app/admin/usuarios/actions", () => ({ openUser, resyncUser, deleteUser }));
+const actions = { openUser, resyncUser, deleteUser };
 
 const { UsersScreen } = await import("./UsersScreen");
 
@@ -84,6 +84,7 @@ function show(props: Partial<Parameters<typeof UsersScreen>[0]> = {}) {
         now={now}
         staffName="Equipe Teste"
         canDelete
+        actions={actions}
         {...props}
       />
     </ToastProvider>,
@@ -185,6 +186,7 @@ describe("the drawer (req. 28–31)", () => {
           now={now}
           staffName="Equipe Teste"
           canDelete
+          actions={actions}
         />
       </ToastProvider>,
     );

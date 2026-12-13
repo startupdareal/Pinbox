@@ -6,7 +6,10 @@
  */
 export const DEMO_BASE = "/demo";
 
-/** The staff-only admin area (PRD 0006). Not linked from the app, not in the demo. */
+/**
+ * The staff-only admin area (PRD 0006). Not linked from the app. The demo has a copy on
+ * made-up numbers and accounts at /demo/admin, so its links follow the demo prefix too.
+ */
 export const ADMIN_BASE = "/admin";
 
 /** True in the browser while the demo is open; always false on the server. */
@@ -40,8 +43,12 @@ export const routes = {
   login: "/entrar",
   /** Public: what Pinbox does with your data (PRD 0006 req. 32, D158). */
   privacy: "/privacidade",
-  admin: ADMIN_BASE,
-  adminUsers: `${ADMIN_BASE}/usuarios`,
+  get admin() {
+    return `${base()}${ADMIN_BASE}`;
+  },
+  get adminUsers() {
+    return `${base()}${ADMIN_BASE}/usuarios`;
+  },
   get board() {
     return `${base()}${paths.board}`;
   },

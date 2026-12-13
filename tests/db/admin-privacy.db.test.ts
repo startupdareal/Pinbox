@@ -207,6 +207,7 @@ describe("nothing from Gmail reaches staff (req. 29)", () => {
             now,
             staffName: staff.name,
             canDelete: true,
+            actions: { openUser, resyncUser, deleteUser },
           }),
         ),
       );

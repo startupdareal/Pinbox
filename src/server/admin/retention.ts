@@ -1,14 +1,14 @@
 // Retention (PRD 0006 req. 15, 17; D131, D139, D140): signup-week cohorts and the exits.
 
 import type { PrismaClient } from "@/generated/prisma/client";
+import { COHORT_ROWS, COHORT_WEEKS } from "@/lib/admin-cohorts";
 import { minGroup, type Guarded } from "./min-group";
 import { notStaff } from "./staff-sql";
 import { addDays, ADMIN_TIME_ZONE, type MetricWindow } from "./time";
 
 type Db = Pick<PrismaClient, "$queryRaw">;
 
-export const COHORT_WEEKS = [1, 2, 4, 8] as const;
-export const COHORT_ROWS = 8;
+export { COHORT_ROWS, COHORT_WEEKS };
 
 /** A cohort cell: a share, or "·" for a week that hasn't ended. */
 export type CohortCell = { future: true } | { future: false; share: number };

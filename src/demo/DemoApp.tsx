@@ -8,6 +8,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { use, useEffect, useMemo, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
+import { AdminShell } from "@/components/admin/AdminShell";
+import { KpisScreen } from "@/components/admin/KpisScreen";
+import { UsersScreen } from "@/components/admin/users/UsersScreen";
 import { AgendaScreen } from "@/components/agenda/AgendaScreen";
 import { BoardScreen } from "@/components/board/BoardScreen";
 import { DailySummaryCard } from "@/components/board/DailySummaryCard";
@@ -31,6 +34,8 @@ import { ActiveSidebar } from "@/components/sidebar/ActiveSidebar";
 import { StatsScreen } from "@/components/stats/StatsScreen";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
+import { adminCopy, adminUsersCopy } from "@/lib/admin-copy";
+import { parseUsersQuery } from "@/lib/admin-users";
 import { parseAgendaParams } from "@/lib/agenda";
 import { filterFromParam, onBoardCount } from "@/lib/board";
 import { pageTitle } from "@/lib/copy";
@@ -39,6 +44,7 @@ import { parseReadWindowParam } from "@/lib/read-window";
 import { routes } from "@/lib/routes";
 import { boardWeek, parseStatsPeriod, parseStatsTab } from "@/lib/stats";
 import { knownTimeZones, timeZoneOptions } from "@/lib/time-zones";
+import { parseAdminPeriod } from "@/server/admin/time";
 import { buildIcs, icsFileName } from "@/server/calendar/ics";
 import {
   demoAgendaActions,
@@ -51,6 +57,14 @@ import {
   demoTestConnection,
   finishBuilds,
 } from "./actions";
+import {
+  DEMO_STAFF_NAME,
+  DEMO_USER_CAP,
+  demoAccounts,
+  demoMetrics,
+  demoUserActions,
+  demoUsersPage,
+} from "./admin";
 import { getWorld, resetState, useDemoState } from "./store";
 import {
   agendaData,
@@ -67,6 +81,30 @@ import { DEMO_EMAIL } from "./world";
 
 /** Boards deleted in this visit: their page shows nothing while the board page opens. */
 const deletedBoards = new Set<string>();
+
+/** The tab title the newest demo screen wants, kept by one observer for the whole page. */
+let wantedTitle: string | null = null;
+let titleObserver: MutationObserver | null = null;
+
+/**
+ * Next puts the page's own title back after a same-page navigation (?periodo=, a filter) or
+ * a refresh, so the screen's title is put back whenever the <head> changes. One observer
+ * and one wanted title: screens Next keeps mounted never fight over it.
+ */
+function keepTitle(title: string): () => void {
+  wantedTitle = title;
+  const apply = () => {
+    if (wantedTitle !== null && document.title !== wantedTitle) document.title = wantedTitle;
+  };
+  apply();
+  if (!titleObserver) {
+    titleObserver = new MutationObserver(apply);
+    titleObserver.observe(document.head, { subtree: true, childList: true, characterData: true });
+  }
+  return () => {
+    if (wantedTitle === title) wantedTitle = null;
+  };
+}
 
 /** Refreshes "now" every 30 s, so relative times and the reading window stay current. */
 function useNow(): Date {
@@ -116,25 +154,37 @@ function DemoShell({ path }: { path: string }) {
     return () => clearTimeout(timer);
   }, [nextBuild]);
 
+  // The staff area's two pages, in their own frame (AdminShell) as in the app.
+  const adminPage = path === "/admin" || path === "/admin/usuarios";
+
   function reset() {
     resetState();
     deletedBoards.clear();
     toast.show({ message: demoCopy.resetDone });
-    router.push(routes.board);
+    if (!adminPage) router.push(routes.board);
   }
 
   const query = useMemo(() => Object.fromEntries(search.entries()), [search]);
-  const { title, screen } = renderScreen(path, query, {
-    world,
-    state,
-    now,
-    onNavigate: (href) => router.push(href),
-    onReset: reset,
-  });
+  const { title, screen } = adminPage
+    ? renderAdminScreen(path, query, state.deletedAccounts, now)
+    : renderScreen(path, query, {
+        world,
+        state,
+        now,
+        onNavigate: (href) => router.push(href),
+        onReset: reset,
+      });
 
-  useEffect(() => {
-    document.title = `${title} · ${demoCopy.label} · Pinbox`;
-  }, [title]);
+  useEffect(() => keepTitle(`${title} · ${demoCopy.label} · Pinbox`), [title]);
+
+  if (adminPage) {
+    return (
+      <AdminShell staffName={DEMO_STAFF_NAME}>
+        <DemoBanner onReset={reset} text={demoCopy.adminText} className="" />
+        {screen}
+      </AdminShell>
+    );
+  }
 
   return (
     <>
@@ -161,14 +211,22 @@ function DemoShell({ path }: { path: string }) {
   );
 }
 
-function DemoBanner({ onReset }: { onReset: () => void }) {
+function DemoBanner({
+  onReset,
+  text = demoCopy.text,
+  className = "mb-8",
+}: {
+  onReset: () => void;
+  text?: string;
+  className?: string;
+}) {
   return (
     <aside
       aria-label={demoCopy.label}
-      className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-m border-2 border-black bg-tertiary p-4"
+      className={`${className} flex flex-wrap items-center justify-between gap-4 rounded-m border-2 border-black bg-tertiary p-4`}
     >
       <p className="min-w-0 flex-[1_1_420px] text-body-s">
-        <strong>{demoCopy.label}.</strong> {demoCopy.text}
+        <strong>{demoCopy.label}.</strong> {text}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="s" onClick={onReset}>
@@ -181,6 +239,42 @@ function DemoBanner({ onReset }: { onReset: () => void }) {
       </div>
     </aside>
   );
+}
+
+/** /demo/admin and /demo/admin/usuarios, on the made-up accounts (admin.ts). */
+function renderAdminScreen(
+  path: string,
+  query: Record<string, string>,
+  deleted: readonly string[],
+  now: Date,
+): { title: string; screen: ReactNode } {
+  const accounts = demoAccounts(deleted);
+  if (path === "/admin") {
+    return {
+      title: `${adminCopy.kpis} · Admin`,
+      screen: (
+        <KpisScreen
+          metrics={demoMetrics(accounts, parseAdminPeriod(query.periodo), now)}
+          cap={DEMO_USER_CAP}
+          oauthTesting={false}
+        />
+      ),
+    };
+  }
+  const usersQuery = parseUsersQuery(query);
+  return {
+    title: `${adminUsersCopy.title} · Admin`,
+    screen: (
+      <UsersScreen
+        data={demoUsersPage(accounts, usersQuery, now)}
+        query={usersQuery}
+        now={now}
+        staffName={DEMO_STAFF_NAME}
+        canDelete
+        actions={demoUserActions}
+      />
+    ),
+  };
 }
 
 type ScreenContext = {
