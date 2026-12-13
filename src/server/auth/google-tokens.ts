@@ -85,6 +85,8 @@ async function markNeedsReconnect(deps: GoogleTokenDeps, userId: string, why: st
     where: { userId },
     data: {
       status: "NEEDS_RECONNECT",
+      // "Precisam reconectar há 7+ dias" in the admin area (PRD 0006 req. 17, D131).
+      statusChangedAt: new Date(),
       refreshTokenEnc: null,
       accessTokenEnc: null,
       accessTokenExpiresAt: null,

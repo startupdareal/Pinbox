@@ -16,6 +16,8 @@ import {
   type FeedbackResult,
   type UndoResult,
 } from "@/server/notes/feedback";
+import { writeNudgeText } from "@/server/awaiting/nudge-text";
+import { nudgeOffChannel, undoOffChannel } from "@/server/awaiting/off-channel";
 
 const id = z.uuid();
 const reasons = z.array(z.enum(REJECT_REASONS)).min(1).max(REJECT_REASONS.length);
@@ -62,4 +64,39 @@ export async function moveNoteToBoard(noteId: string): Promise<FeedbackResult> {
   const parsed = id.safeParse(noteId);
   if (!parsed.success) return { ok: false, reason: "not_found" };
   return moveToBoard(getDb(), user.id, parsed.data);
+}
+
+// ─── "Cobrar resposta" (PRD 0005 req. 27, D111) ───────────────────────────────
+
+/**
+ * The follow-up text, written when the dialog opens. It comes back to the browser only:
+ * never stored or logged. Any failure is one answer, so the dialog offers "Abrir no Gmail".
+ */
+export async function writeNudge(
+  noteId: string,
+): Promise<{ ok: true; text: string } | { ok: false }> {
+  const user = await requireUser();
+  const parsed = id.safeParse(noteId);
+  if (!parsed.success) return { ok: false };
+  const result = await writeNudgeText(user.id, parsed.data);
+  return result.ok ? { ok: true, text: result.text } : { ok: false };
+}
+
+/** "Já cobrei por outro canal" (req. 15): the wait starts again from now. */
+export async function markNudgedOffChannel(
+  noteId: string,
+): Promise<{ ok: true; nudgeId: string; businessDays: number } | { ok: false }> {
+  const user = await requireUser();
+  const parsed = id.safeParse(noteId);
+  if (!parsed.success) return { ok: false };
+  const result = await nudgeOffChannel(getDb(), user.id, parsed.data);
+  return result.ok ? result : { ok: false };
+}
+
+/** Its "DESFAZER". */
+export async function undoNudgedOffChannel(nudgeId: string): Promise<{ ok: boolean }> {
+  const user = await requireUser();
+  const parsed = id.safeParse(nudgeId);
+  if (!parsed.success) return { ok: false };
+  return { ok: (await undoOffChannel(getDb(), user.id, parsed.data)).ok };
 }

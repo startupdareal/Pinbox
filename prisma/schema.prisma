@@ -29,6 +29,8 @@ model User {
   image         String?
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Last time the user opened the app, at most every 10 minutes (PRD 0006 req. 27, D135).
+  lastSeenAt    DateTime? @map("last_seen_at") @db.Timestamptz(3)
 
   sessions       Session[]
   googleAccount  GoogleAccount?
@@ -44,6 +46,11 @@ model User {
   calendarEvents CalendarEvent[]
   llmCalls       LlmCall[]
   timeEntries    TimeSavedEntry[]
+  followUps      FollowUp[]
+  staffMember    StaffMember?
+  activityDays   UserActivityDay[]
+  funnelEvents   FunnelEvent[]
+  gmailApiUsage  GmailApiMinute[]
 
   @@map("users")
 }
@@ -79,6 +86,8 @@ model GoogleAccount {
   /// Scopes Google actually granted, space-separated.
   scope                String
   status               GoogleAccountStatus @default(ACTIVE)
+  /// When `status` last changed (PRD 0006 req. 17, D131). Null for rows from before v6.
+  statusChangedAt      DateTime?           @map("status_changed_at") @db.Timestamptz(3)
 
   // Sync state.
   /// Last Gmail historyId fully processed. Gmail IDs are unsigned 64-bit; they fit in BIGINT.
@@ -89,6 +98,8 @@ model GoogleAccount {
   lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(3)
   /// Short machine-readable reason, never message content.
   lastSyncError        String?   @map("last_sync_error")
+  /// When `lastSyncError` was set (PRD 0006 req. 28, D153).
+  lastSyncErrorAt      DateTime? @map("last_sync_error_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -120,12 +131,17 @@ model Settings {
   userId String @id @map("user_id") @db.Uuid
 
   // O que vira post-it
-  showNeedsReply  Boolean @default(true) @map("show_needs_reply")
-  showNeedsAction Boolean @default(true) @map("show_needs_action")
-  showDeadlines   Boolean @default(true) @map("show_deadlines")
-  showGoodToKnow  Boolean @default(true) @map("show_good_to_know")
+  showNeedsReply            Boolean @default(true) @map("show_needs_reply")
+  showNeedsAction           Boolean @default(true) @map("show_needs_action")
+  showDeadlines             Boolean @default(true) @map("show_deadlines")
+  showGoodToKnow            Boolean @default(true) @map("show_good_to_know")
   /// "Newsletters e promoções": when on, they become Good to know notes.
-  showNewsletters Boolean @default(false) @map("show_newsletters")
+  showNewsletters           Boolean @default(false) @map("show_newsletters")
+  /// "Aguardando resposta" (PRD 0005 req. 3). Off hides these post-its; it never sends them
+  /// to Ignorados (req. 34, a D13 exception).
+  showAwaitingReply         Boolean @default(true) @map("show_awaiting_reply")
+  /// "Avisar para cobrar depois de": 2, 3, 5 or 7 business days (a database check, D89).
+  followUpAfterBusinessDays Int     @default(3) @map("follow_up_after_business_days")
 
   // Atualização e resumo
   syncFrequency    SyncFrequency @default(HOURLY) @map("sync_frequency")
@@ -240,18 +256,21 @@ model Thread {
   analyzedHistoryId BigInt?       @map("analyzed_history_id")
   analysisState     AnalysisState @default(PENDING) @map("analysis_state")
   analysisAttempts  Int           @default(0) @map("analysis_attempts")
+  /// When the last analysis ended, done or failed (PRD 0006 req. 20, D147).
+  analyzedAt        DateTime?     @map("analyzed_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages MessageMeta[]
-  note     Note?
-  contacts ThreadContact[]
-  pins     CustomBoardPin[]
-  feedback FeedbackEvent[]
-  events   CalendarEvent[]
-  llmCalls LlmCall[]
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  MessageMeta[]
+  note      Note?
+  contacts  ThreadContact[]
+  pins      CustomBoardPin[]
+  feedback  FeedbackEvent[]
+  events    CalendarEvent[]
+  llmCalls  LlmCall[]
+  followUps FollowUp[]
 
   @@unique([userId, gmailThreadId])
   @@index([userId, lastMessageAt(sort: Desc)])
@@ -286,6 +305,11 @@ model MessageMeta {
   isFromUser      Boolean  @map("is_from_user")
   /// File names only; attachments are never downloaded (PRD req. 13).
   attachmentNames String[] @map("attachment_names")
+  /// An automatic out-of-office reply, from its headers or subject (PRD 0005 req. 19, D100).
+  /// Only the flag: the headers themselves aren't stored.
+  isAutoReply     Boolean  @default(false) @map("is_auto_reply")
+  /// A delivery failure notice (PRD 0005 req. 20, D100).
+  isBounce        Boolean  @default(false) @map("is_bounce")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -350,9 +374,77 @@ model Note {
   thread      Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
   events      CalendarEvent[]
   timeEntries TimeSavedEntry[]
+  followUps   FollowUp[]
 
   @@index([userId, status, category, sortAt(sort: Desc)])
   @@map("notes")
+}
+
+/// One waiting cycle of an "Aguardando resposta" post-it (PRD 0005 req. 2): from the user's
+/// message that asked for something until a reply, a close or 30 days of silence. Dates,
+/// counts, the recipient and the AI's short `waitFor` line only; never email text, and never
+/// the follow-up text the dialog writes (req. 27).
+model FollowUp {
+  id       String @id @default(uuid(7)) @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  noteId   String @map("note_id") @db.Uuid
+  threadId String @map("thread_id") @db.Uuid
+
+  /// The user's message that started the cycle (D99).
+  sentAt           DateTime        @map("sent_at") @db.Timestamptz(3)
+  /// The expected reply, written by the AI, at most 60 characters (D110).
+  waitFor          String          @map("wait_for")
+  /// The main recipient, as notes keep their sender (D98). Initials are computed when read.
+  recipientName    String?         @map("recipient_name")
+  recipientCompany String?         @map("recipient_company")
+  recipientEmail   String          @map("recipient_email")
+  /// Kept equal to the newest FollowUpNudge.at (D96). Null until the first follow-up.
+  lastNudgeAt      DateTime?       @map("last_nudge_at") @db.Timestamptz(3)
+  nudgesInThread   Int             @default(0) @map("nudges_in_thread")
+  nudgesOffChannel Int             @default(0) @map("nudges_off_channel")
+  /// max(sentAt, lastNudgeAt) + Settings.followUpAfterBusinessDays business days (D105).
+  dueAt            DateTime        @map("due_at") @db.Timestamptz(3)
+  autoReplyAt      DateTime?       @map("auto_reply_at") @db.Timestamptz(3)
+  /// When a bounce arrived (D97); Não foi entregue sorts by it.
+  bouncedAt        DateTime?       @map("bounced_at") @db.Timestamptz(3)
+  outcome          FollowUpOutcome @default(OPEN)
+  answeredAt       DateTime?       @map("answered_at") @db.Timestamptz(3)
+  closedAt         DateTime?       @map("closed_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note   Note            @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  thread Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  nudges FollowUpNudge[]
+
+  @@index([userId, outcome, dueAt])
+  @@index([noteId])
+  @@map("follow_ups")
+}
+
+enum FollowUpOutcome {
+  OPEN
+  ANSWERED
+  CLOSED_BY_USER
+  NO_ANSWER
+  BOUNCED
+  REJECTED
+}
+
+/// One follow-up of a cycle (D96): a new message from the user in the thread, or "Já cobrei
+/// por outro canal". A date and a flag only. Stats counts the ones that got a reply.
+model FollowUpNudge {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  followUpId String   @map("follow_up_id") @db.Uuid
+  at         DateTime @db.Timestamptz(3)
+  offChannel Boolean  @map("off_channel")
+
+  followUp FollowUp @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+
+  @@index([followUpId, at])
+  @@map("follow_up_nudges")
 }
 
 /// One analysis's share of a note's time saved (PRD 0004 req. 2, D71): the messages it
@@ -388,6 +480,9 @@ enum NoteCategory {
   DEADLINE
   GOOD_TO_KNOW
   SKIPPED
+  /// An email the user sent that is still waiting for a reply (PRD 0005). Its state lives
+  /// in the note's open FollowUp.
+  AWAITING_REPLY
 }
 
 enum SkipReason {
@@ -677,4 +772,126 @@ enum LlmCallPurpose {
   BOARD_NAME
   BOARD_RELEVANCE
   TEST
+  /// The "Cobrar resposta" text (PRD 0005 req. 27). The text itself is never stored.
+  NUDGE
+}
+
+// ─── Admin area (PRD 0006) ──────────────────────────────────────────────────
+
+/// A Pinbox staff member (PRD 0006 req. 1). Their normal Pinbox account is what makes them
+/// staff. Granted with `pnpm admin:grant`, never in the UI.
+model StaffMember {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @unique @map("user_id") @db.Uuid
+  role      StaffRole
+  /// Who granted it: "cli" in this version (D160).
+  createdBy String    @map("created_by")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("staff_members")
+}
+
+enum StaffRole {
+  ADMIN
+  SUPPORT
+}
+
+/// Every look at the admin area (PRD 0006 req. 3). Written before any data is returned.
+/// Plain IDs, no foreign keys, so a row outlives both accounts (D161). Kept 2 years.
+model AdminAccessLog {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  staffUserId  String      @map("staff_user_id") @db.Uuid
+  action       AdminAction
+  targetUserId String?     @map("target_user_id") @db.Uuid
+  at           DateTime    @default(now()) @db.Timestamptz(3)
+  /// Truncated before it's written: /24 for IPv4, /48 for IPv6. Null when unknown.
+  ip           String?
+
+  @@index([staffUserId, at])
+  @@index([at])
+  @@map("admin_access_logs")
+}
+
+enum AdminAction {
+  VIEW_KPIS
+  /// Stores no search text.
+  SEARCH_USERS
+  VIEW_USER
+  RESYNC_USER
+  DELETE_USER
+}
+
+/// A day the user opened the app (PRD 0006 req. 5, D135): `day` is the São Paulo date.
+/// An active user that day = has a row.
+model UserActivityDay {
+  userId String   @map("user_id") @db.Uuid
+  day    DateTime @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+  @@map("user_activity_days")
+}
+
+/// One step of the signup funnel (PRD 0006 req. 6). No IP, no cookie: `sessionId` is a
+/// random value the browser keeps in sessionStorage. Events outlive a deleted user, without
+/// the user. The three server events are once per user (a partial unique index).
+model FunnelEvent {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  name      FunnelEventName
+  sessionId String?         @map("session_id")
+  userId    String?         @map("user_id") @db.Uuid
+  at        DateTime        @default(now()) @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([name, at])
+  @@index([userId])
+  @@map("funnel_events")
+}
+
+enum FunnelEventName {
+  LANDING_VIEW
+  GOOGLE_CLICK
+  CONSENT_DENIED
+  CONSENT_GRANTED
+  AI_CONNECTED
+  FIRST_BOARD_SEEN
+  VIDEO_PLAY
+  /// The landing video reached 48 s (PRD 0003 §8).
+  VIDEO_COMPLETE
+}
+
+/// A Google account that ever granted access (PRD 0006 req. 20, D131), for Google's user cap
+/// and the exit counts. Only a keyed hash of the Google `sub`, and no link to the user, so it
+/// survives deletions without personal data.
+model GoogleGrant {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  /// HMAC-SHA256 of the Google `sub`, hex.
+  subHash        String    @unique @map("sub_hash")
+  firstGrantedAt DateTime  @default(now()) @map("first_granted_at") @db.Timestamptz(3)
+  disconnectedAt DateTime? @map("disconnected_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@map("google_grants")
+}
+
+/// Gmail API use per user per minute (PRD 0006 req. 20, D146): counts only, kept 7 days.
+model GmailApiMinute {
+  id     String   @id @default(uuid(7)) @db.Uuid
+  userId String   @map("user_id") @db.Uuid
+  minute DateTime @db.Timestamptz(3)
+  calls  Int
+  errors Int
+  units  Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, minute])
+  @@index([minute])
+  @@map("gmail_api_minutes")
 }

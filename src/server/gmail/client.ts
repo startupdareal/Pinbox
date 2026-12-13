@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getGoogleAccessToken } from "../auth/google-tokens";
 import { log as rootLog, type Logger } from "../log";
 import { assertReadOnlyGmailRequest, GMAIL_API_BASE } from "./guard";
+import { countGmailCall } from "./usage";
 import { quotaPacerFor, quotaUnits, type GmailEndpoint, type QuotaPacer } from "./quota";
 
 // The one way Pinbox talks to Gmail: GET requests to a short list of read endpoints
@@ -177,6 +178,8 @@ export type GmailClientDeps = {
   /** When Gmail names a retry time (Retry-After, "Retry after <time>"), wait up to this long. */
   maxRetryAfterMs: number;
   timeoutMs: number;
+  /** Counts each attempt for the admin area (usage.ts, D146). */
+  countCall: (userId: string, units: number, ok: boolean) => void;
 };
 
 export const GMAIL_CLIENT_DEFAULTS = {
@@ -196,6 +199,7 @@ function defaultDeps(userId: string): GmailClientDeps {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random: Math.random,
     log: rootLog.child({ module: "gmail-client" }),
+    countCall: (userId, units, ok) => countGmailCall(userId, units, ok),
     ...GMAIL_CLIENT_DEFAULTS,
   };
 }
@@ -292,6 +296,12 @@ export function createGmailClient(
   type Outcome = { ok: true; body: unknown } | { ok: false; error: GmailApiError };
 
   async function attemptOnce(endpoint: GmailEndpoint, url: URL, units: number): Promise<Outcome> {
+    const outcome = await tryOnce(endpoint, url, units);
+    deps.countCall(userId, units, outcome.ok);
+    return outcome;
+  }
+
+  async function tryOnce(endpoint: GmailEndpoint, url: URL, units: number): Promise<Outcome> {
     // Every attempt costs quota, retries included.
     await deps.pacer.take(units);
     // Asked each attempt: a long backoff can outlast a token.

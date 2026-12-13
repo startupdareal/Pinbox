@@ -2,15 +2,20 @@ import "server-only";
 import type {
   LlmConnectionStatus,
   LlmErrorKind,
+  Prisma,
   PrismaClient,
   SkipReason,
 } from "@/generated/prisma/client";
+import { awaitingSortAt, boardAwaiting } from "@/lib/awaiting";
 import type { BoardNote } from "@/lib/board";
-import type { BoardCategory } from "@/lib/copy";
+import type { BoardNoteCategory } from "@/lib/copy";
+import { gmailThreadUrl } from "@/lib/gmail-link";
 import { readWindowStart, type ReadWindowDays } from "@/lib/read-window";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { after } from "next/server";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
+import { recordFirstBoardSeen } from "../funnel/server-events";
 import { switchedOffCategories, switchesFrom } from "../analysis/board-category";
 import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
@@ -21,6 +26,41 @@ import { noteTime } from "@/lib/time-saved";
 // search run on this list in the page (lib/board.ts). The list is bounded by the 30-day
 // import window (D4) and the lifecycle (req. 29), so it is loaded whole. v2: only threads
 // whose last message is inside the reading window (PRD 0002 req. 8), when one is given.
+// v5 (PRD 0005 req. 12, D103): an open Aguardando resposta post-it ignores the window; a
+// resolved one counts it from when its cycle closed or got its reply. With the switch
+// off they're all hidden, and nothing else moves (req. 34).
+
+/** The `where` for the reading window, with the Aguardando exemption. Exported for tests. */
+export function windowFilter(
+  windowStart: Date | undefined,
+  showAwaiting: boolean,
+): Prisma.NoteWhereInput {
+  if (!showAwaiting) {
+    return {
+      category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
+      ...(windowStart ? { thread: { lastMessageAt: { gte: windowStart } } } : {}),
+    };
+  }
+  if (!windowStart) return { category: { not: "SKIPPED" } };
+  return {
+    OR: [
+      {
+        category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
+        thread: { lastMessageAt: { gte: windowStart } },
+      },
+      { category: "AWAITING_REPLY", status: "OPEN" },
+      {
+        category: "AWAITING_REPLY",
+        status: "DONE",
+        followUps: {
+          some: {
+            OR: [{ closedAt: { gte: windowStart } }, { answeredAt: { gte: windowStart } }],
+          },
+        },
+      },
+    ],
+  };
+}
 
 export async function loadBoardNotes(
   db: Pick<PrismaClient, "note">,
@@ -31,16 +71,17 @@ export async function loadBoardNotes(
   windowStart?: Date,
   /** Also the notes marked done, for "Resolvidos" (PRD 0002 req. 13): the main board. */
   withResolved = false,
+  /** Settings › "Aguardando resposta" (PRD 0005 req. 34). */
+  showAwaiting = true,
+  /** For the Aguardando post-its: the clock for their state, the account for Gmail links. */
+  { now = new Date(), accountEmail = null }: { now?: Date; accountEmail?: string | null } = {},
 ): Promise<BoardNote[]> {
   const notes = await db.note.findMany({
     where: {
       userId,
       status: withResolved ? { in: ["OPEN", "DONE"] } : "OPEN",
-      category: { not: "SKIPPED" },
-      thread: {
-        ...(customBoardId ? { pins: { some: { boardId: customBoardId } } } : {}),
-        ...(windowStart ? { lastMessageAt: { gte: windowStart } } : {}),
-      },
+      ...(customBoardId ? { thread: { pins: { some: { boardId: customBoardId } } } } : {}),
+      ...windowFilter(windowStart, showAwaiting),
     },
     orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     select: {
@@ -56,8 +97,11 @@ export async function loadBoardNotes(
       status: true,
       cardChars: true,
       timeEntries: { select: { newChars: true, cardChars: true, noTimeData: true } },
+      // PRD 0005: the newest cycle, for an Aguardando post-it.
+      followUps: LATEST_CYCLE,
       thread: {
         select: {
+          gmailThreadId: true,
           messageCount: true,
           analysisState: true,
           // The sender: the newest message not from the user.
@@ -80,10 +124,17 @@ export async function loadBoardNotes(
     // Every thread with a note has an inbound message (D10); the first contact is a guard.
     const email = from?.fromEmail.toLowerCase() ?? contacts[0]?.email ?? "";
     const contact = contacts.find((c) => c.email === email);
+    const awaiting =
+      note.category === "AWAITING_REPLY" && note.followUps[0]
+        ? boardAwaiting(note.followUps[0], note.status === "OPEN", now, {
+            gmailUrl: gmailThreadUrl(thread.gmailThreadId, accountEmail),
+          })
+        : null;
     return {
       id: note.id,
       threadId: note.threadId,
       category: note.category as BoardNote["category"],
+      awaiting,
       resolved: note.status === "DONE",
       time: noteTime(note.timeEntries, note.cardChars),
       actionKind: note.actionKind,
@@ -91,7 +142,7 @@ export async function loadBoardNotes(
       summary: note.summary,
       task: note.task,
       dueDate: note.dueDate?.toISOString().slice(0, 10) ?? null,
-      sortAt: note.sortAt.toISOString(),
+      sortAt: (awaiting ? awaitingSortAt(awaiting) : note.sortAt).toISOString(),
       messageCount: thread.messageCount,
       sender: {
         name: from?.fromName ?? contact?.name ?? null,
@@ -103,6 +154,26 @@ export async function loadBoardNotes(
     };
   });
 }
+
+/** The newest cycle of a note, as `boardAwaiting` reads it (board and conversation page). */
+export const LATEST_CYCLE = {
+  orderBy: { sentAt: "desc" },
+  take: 1,
+  select: {
+    outcome: true,
+    sentAt: true,
+    lastNudgeAt: true,
+    dueAt: true,
+    bouncedAt: true,
+    autoReplyAt: true,
+    waitFor: true,
+    recipientName: true,
+    recipientCompany: true,
+    recipientEmail: true,
+    nudgesInThread: true,
+    nudgesOffChannel: true,
+  },
+} as const;
 
 /** Open skipped notes by reason; every reason present, zero when none. */
 export async function countSkipped(
@@ -153,7 +224,7 @@ export type BoardData = {
   /** The window the board shows (`?dias=`, else the saved one) and the saved one (D37). */
   readWindow: { active: ReadWindowDays; saved: ReadWindowDays };
   /** Categories switched off in Settings › "O que vira post-it": no filter button. */
-  hiddenCategories: BoardCategory[];
+  hiddenCategories: BoardNoteCategory[];
 };
 
 /** Everything the board page shows (6.3). */
@@ -170,8 +241,16 @@ export async function loadBoard(
   const saved = await savedReadWindowDays(db, userId);
   const active = requestedDays ?? saved;
   const windowStart = readWindowStart(now, active);
+  const [awaitingSetting, account] = await Promise.all([
+    db.settings.findUnique({ where: { userId }, select: { showAwaitingReply: true } }),
+    db.googleAccount.findUnique({ where: { userId }, select: { email: true } }),
+  ]);
+  const showAwaiting = awaitingSetting?.showAwaitingReply ?? true;
   const [notes, sync, settings, summary, skippedByReason, llm, waiting] = await Promise.all([
-    loadBoardNotes(db, userId, undefined, windowStart, true),
+    loadBoardNotes(db, userId, undefined, windowStart, true, showAwaiting, {
+      now,
+      accountEmail: account?.email ?? null,
+    }),
     loadSyncStatus(db, userId),
     db.settings.findUnique({
       where: { userId },
@@ -214,7 +293,10 @@ export async function loadBoard(
     llm: llm ?? { status: "NOT_CONFIGURED", lastError: null },
     waiting,
     readWindow: { active, saved },
-    hiddenCategories: switchedOffCategories(switchesFrom(settings)),
+    hiddenCategories: [
+      ...switchedOffCategories(switchesFrom(settings)),
+      ...(showAwaiting ? [] : (["AWAITING_REPLY"] as const)),
+    ],
   };
 }
 
@@ -223,5 +305,11 @@ export async function getBoardData(
   requestedDays: ReadWindowDays | null = null,
 ): Promise<BoardData> {
   const user = await requireUser();
-  return loadBoard(getDb(), user.id, new Date(), requestedDays);
+  const data = await loadBoard(getDb(), user.id, new Date(), requestedDays);
+  // The admin funnel's "Viram o primeiro quadro" (PRD 0006 req. 16, D134), after the response.
+  if (data.sync.firstSyncDone) {
+    const userId = user.id;
+    after(() => recordFirstBoardSeen(getDb(), userId));
+  }
+  return data;
 }

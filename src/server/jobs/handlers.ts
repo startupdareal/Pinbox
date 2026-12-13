@@ -10,6 +10,8 @@ import { runBuildBoard } from "../boards/build";
 import { runMatchThread } from "../boards/match-thread";
 import { runNoteLifecycle } from "../notes/lifecycle";
 import { getDb } from "../db";
+import { runAdminCleanup } from "../admin/cleanup";
+import { log } from "../log";
 import { enqueue } from "./queue";
 import type { JobName, JobPayload } from "./definitions";
 
@@ -23,6 +25,10 @@ async function afterSync(userId: string) {
 }
 
 export const handlers: JobHandlers = {
+  async adminCleanup() {
+    const counts = await runAdminCleanup(getDb());
+    log.info("admin clean-up done", { module: "admin-cleanup", ...counts });
+  },
   async firstSync({ userId }) {
     const result = await runFirstSync(userId);
     if (result.status === "done") await afterSync(userId);
@@ -46,6 +52,10 @@ export const handlers: JobHandlers = {
     // removed (D20) loses its pins with it (cascade).
     if (result.status === "done" || result.status === "fallback") {
       await enqueue("matchThread", { userId, threadId });
+    }
+    // D106: a Precisa responder note whose reply waited for this analysis expires now (D11).
+    if (result.status === "done" && result.category === "NEEDS_REPLY") {
+      await enqueue("noteLifecycle", { userId });
     }
   },
   async matchThread({ userId, threadId }) {

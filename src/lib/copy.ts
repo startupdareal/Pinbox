@@ -63,12 +63,31 @@ export const categoryLabel: Record<NoteCategory, string> = {
   DEADLINE: "Prazo",
   GOOD_TO_KNOW: "Para saber",
   SKIPPED: "Ignorado",
+  AWAITING_REPLY: "Aguardando resposta",
 };
 
-/** A category a note on the board can have. */
-export type BoardCategory = Exclude<NoteCategory, "SKIPPED">;
+/**
+ * The four kinds of post-it the AI files incoming email under. "Aguardando resposta"
+ * (PRD 0005) is a board post-it too, but it has its own card, filter, Stats tile and
+ * switch rules, so it is handled by name where it appears.
+ */
+export type BoardCategory = Exclude<NoteCategory, "SKIPPED" | "AWAITING_REPLY">;
+
+export const isBoardCategory = (category: NoteCategory): category is BoardCategory =>
+  category !== "SKIPPED" && category !== "AWAITING_REPLY";
+
+/** The colour an event or a note takes when its own category has none of its own. */
+export const agendaCategory = (category: NoteCategory, llmCategory: NoteCategory): BoardCategory =>
+  isBoardCategory(category)
+    ? category
+    : isBoardCategory(llmCategory)
+      ? llmCategory
+      : "GOOD_TO_KNOW";
+/** A note on the board: the four incoming kinds, or an email waiting for a reply (PRD 0005). */
+export type BoardNoteCategory = BoardCategory | "AWAITING_REPLY";
+
 /** "Resolvidos" lists the notes marked done (PRD 0002 req. 13). */
-export type BoardFilter = "ALL" | BoardCategory | "RESOLVED";
+export type BoardFilter = "ALL" | BoardNoteCategory | "RESOLVED";
 
 /** Board filter buttons, in display order (PRD req. 24). */
 export const boardFilters: { id: BoardFilter; label: string }[] = [
@@ -77,6 +96,8 @@ export const boardFilters: { id: BoardFilter; label: string }[] = [
   { id: "NEEDS_ACTION", label: "Precisa de ação" },
   { id: "DEADLINE", label: "Prazos" },
   { id: "GOOD_TO_KNOW", label: "Para saber" },
+  // PRD 0005 req. 26: after Para saber, hidden when the switch is off.
+  { id: "AWAITING_REPLY", label: "Aguardando" },
   { id: "RESOLVED", label: "Resolvidos" },
 ];
 
@@ -174,6 +195,7 @@ export type ContactStatus =
   | { kind: "WAITING_ON_YOU" }
   | { kind: "NEEDS_ACTION" }
   | { kind: "DEADLINE"; dueDate: Date }
+  | { kind: "AWAITING_REPLY" }
   | { kind: "UP_TO_DATE" }
   | { kind: "OUT_OF_TOUCH" };
 
@@ -186,6 +208,8 @@ export function contactStatusLabel(status: ContactStatus): string {
       return "Precisa de ação";
     case "DEADLINE":
       return `Prazo ${formatDueDate(status.dueDate)}`;
+    case "AWAITING_REPLY":
+      return "Aguardando resposta";
     case "UP_TO_DATE":
       return "Em dia";
     case "OUT_OF_TOUCH":

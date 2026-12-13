@@ -81,7 +81,19 @@ export async function loadMatchThreads(
     select: {
       id: true,
       subject: true,
-      note: { select: { title: true, summary: true, task: true } },
+      note: {
+        select: {
+          title: true,
+          summary: true,
+          task: true,
+          // PRD 0005 req. 30: a thread only the user wrote has no sender; name the recipient.
+          followUps: {
+            orderBy: { sentAt: "desc" },
+            take: 1,
+            select: { recipientName: true, recipientEmail: true },
+          },
+        },
+      },
       messages: {
         where: { isFromUser: false },
         orderBy: { sentAt: "desc" },
@@ -92,6 +104,7 @@ export async function loadMatchThreads(
   });
   return threads.map((t) => {
     const sender = t.messages[0];
+    const recipient = t.note?.followUps[0];
     return {
       threadId: t.id,
       subject: t.subject,
@@ -102,7 +115,9 @@ export async function loadMatchThreads(
         ? sender.fromName
           ? `${sender.fromName} <${sender.fromEmail}>`
           : sender.fromEmail
-        : "",
+        : recipient
+          ? `(the user wrote to) ${recipient.recipientName ? `${recipient.recipientName} <${recipient.recipientEmail}>` : recipient.recipientEmail}`
+          : "",
     };
   });
 }

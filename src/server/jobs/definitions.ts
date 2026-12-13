@@ -13,6 +13,8 @@ const threadPayload = z.object({ userId: z.uuid(), threadId: z.uuid() }).strict(
 const deletePayload = z
   .object({ userId: z.uuid(), pass: z.union([z.literal(1), z.literal(2)]) })
   .strict();
+/** Jobs for the whole app, not one user. */
+const noPayload = z.object({}).strict();
 
 export type JobDefinition<S extends z.ZodType> = {
   /** Queue name in pg-boss. */
@@ -138,6 +140,17 @@ export const jobs = {
     policy: "stately",
     defaults: { retryLimit: 5, retryDelay: 60, retryBackoff: true, expireInSeconds: 10 * 60 },
     singletonKey: ({ userId, pass }) => `${userId}:${pass}`,
+  }),
+  /**
+   * The admin area's daily clean-up (PRD 0006; D136, D146, D163), for the whole app.
+   * Scheduled once a day when the worker starts.
+   */
+  adminCleanup: define({
+    name: "admin-cleanup",
+    payload: noPayload,
+    policy: "stately",
+    defaults: { retryLimit: 3, retryDelay: 300, retryBackoff: true, expireInSeconds: 10 * 60 },
+    singletonKey: () => "admin-cleanup",
   }),
 } as const;
 

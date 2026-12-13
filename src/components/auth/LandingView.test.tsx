@@ -49,6 +49,13 @@ describe("LandingView", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent?.replace(/^ · /, ""));
     expect(items(can)).toEqual([...CAN]);
+    // v5 (PRD 0005 req. 40): the sent emails, for "Aguardando resposta"; NEVER is unchanged.
+    expect(items(can)).toEqual([
+      "Ler e-mails para resumi-los",
+      "Ver remetentes e destinatários para montar os contatos",
+      "Ler os e-mails que você enviou para saber quem ainda não respondeu",
+    ]);
+    expect(NEVER).toHaveLength(3);
     expect(items(never)).toEqual([...NEVER]);
     const trust = screen.getByRole("region", { name: "Seus e-mails continuam seus." });
     expect(trust).toHaveTextContent("Permissão pedida: somente leitura do Gmail (gmail.readonly)");
@@ -69,6 +76,15 @@ describe("LandingView", () => {
     ]) {
       expect(text).toContain(verb);
     }
+  });
+
+  it("links the privacy page from the footer (PRD 0006 req. 32, D158)", () => {
+    renderLanding();
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getByRole("link", { name: "Privacidade" })).toHaveAttribute(
+      "href",
+      "/privacidade",
+    );
   });
 
   it("shows the trust items as decided (D58, D60)", () => {
@@ -153,7 +169,9 @@ describe("LandingView", () => {
   it("drops the old tag and links nowhere, pinbox.app included (D62)", () => {
     const { container } = renderLanding();
     expect(screen.queryByText("Leva menos de 1 minuto")).toBeNull();
-    expect(container.querySelectorAll("a")).toHaveLength(0);
+    // The privacy page (PRD 0006 D158) is the only link; nothing points to pinbox.app.
+    const links = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/privacidade"]);
   });
 
   it("has no axe violations", async () => {

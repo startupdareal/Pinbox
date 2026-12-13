@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { routes } from "@/lib/routes";
 import { getCurrentUser } from "@/server/auth/session";
+import { FunnelBeacon } from "@/components/auth/FunnelBeacon";
 import { LandingHeroCta, LandingView } from "@/components/auth/LandingView";
 import { cameFromDisconnect, DISCONNECTED_PARAM, loginProblem } from "@/lib/login-errors";
 import { signInWithGoogle } from "./actions";
@@ -25,12 +26,17 @@ async function CtaFromUrl({
 }) {
   if (await getCurrentUser()) redirect(routes.board);
   const params = await searchParams;
+  const problem = loginProblem(params.error);
   return (
-    <LandingHeroCta
-      action={signInWithGoogle}
-      problem={loginProblem(params.error)}
-      disconnected={cameFromDisconnect(params[DISCONNECTED_PARAM])}
-    />
+    <>
+      {/* Back from Google without the Gmail permission (PRD 0006 req. 16, D132). */}
+      {problem === "gmail-declined" && <FunnelBeacon event="CONSENT_DENIED" />}
+      <LandingHeroCta
+        action={signInWithGoogle}
+        problem={problem}
+        disconnected={cameFromDisconnect(params[DISCONNECTED_PARAM])}
+      />
+    </>
   );
 }
 

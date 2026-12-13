@@ -1,6 +1,9 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { routes } from "@/lib/routes";
 import type { LoginProblem } from "@/lib/login-errors";
 import { LogoMark } from "../icons";
+import { FunnelBeacon } from "./FunnelBeacon";
 import { LandingVideo, PlayTriangle } from "./LandingVideo";
 import { LandingVideoProvider } from "./LandingVideoProvider";
 import { STEP_SEEKS } from "./landing-video";
@@ -16,6 +19,8 @@ import { VideoSeekButton } from "./VideoSeekButton";
 export const CAN = [
   "Ler e-mails para resumi-los",
   "Ver remetentes e destinatários para montar os contatos",
+  // PRD 0005 req. 40, written like the other two (D121): still gmail.readonly.
+  "Ler os e-mails que você enviou para saber quem ainda não respondeu",
 ] as const;
 
 /** What it never does (PRD 0001 req. 6): send, reply, forward, delete, archive, move, label, mark read. */
@@ -183,6 +188,7 @@ export function LandingView({ action, cta }: LandingViewProps) {
   return (
     // The design's focus ring: purple, 3 px, 3 px away (PRD 0003 §6).
     <div className="flex min-h-screen flex-col overflow-x-clip [--focus-ring:var(--color-cta)] [&_:focus-visible]:outline-3 [&_:focus-visible]:outline-offset-3">
+      <FunnelBeacon event="LANDING_VIEW" />
       <header className="mx-auto flex w-full max-w-[1368px] items-center justify-between gap-4 px-4 py-6 nav:px-10 nav:py-8">
         <div className="flex items-center gap-2">
           <LogoMark />
@@ -327,6 +333,14 @@ export function LandingView({ action, cta }: LandingViewProps) {
             </div>
           </section>
         </main>
+        <footer className="bg-black px-4 pb-10 text-center text-body-s text-gray-700">
+          <Link
+            href={routes.privacy}
+            className="text-white underline decoration-secondary decoration-2 underline-offset-[3px]"
+          >
+            Privacidade
+          </Link>
+        </footer>
       </LandingVideoProvider>
     </div>
   );

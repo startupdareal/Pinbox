@@ -2,6 +2,7 @@
 // the Settings screen, so both check the same rules.
 
 import { z } from "zod";
+import { DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, type FollowUpDays } from "./awaiting";
 import { DEFAULT_READ_WINDOW_DAYS, READ_WINDOW_DAYS, type ReadWindowDays } from "./read-window";
 
 /** "Resumo do dia pronto às" options. */
@@ -26,6 +27,8 @@ export const settingsPatchSchema = z
     showDeadlines: z.boolean(),
     showGoodToKnow: z.boolean(),
     showNewsletters: z.boolean(),
+    showAwaitingReply: z.boolean(),
+    followUpAfterBusinessDays: z.union(FOLLOW_UP_DAYS.map((days) => z.literal(days))),
     syncFrequency: z.enum(["EVERY_15_MIN", "HOURLY", "TWICE_DAILY"]),
     dailySummaryTime: z.enum(SUMMARY_TIMES),
     aiLanguage: z.enum(["PT_BR", "EN", "ES"]),
@@ -57,6 +60,9 @@ export type SettingsView = {
   showDeadlines: boolean;
   showGoodToKnow: boolean;
   showNewsletters: boolean;
+  /** "Aguardando resposta" (PRD 0005 req. 3). */
+  showAwaitingReply: boolean;
+  followUpAfterBusinessDays: FollowUpDays;
   syncFrequency: "EVERY_15_MIN" | "HOURLY" | "TWICE_DAILY";
   dailySummaryTime: string;
   aiLanguage: "PT_BR" | "EN" | "ES";
@@ -72,6 +78,8 @@ export const DEFAULT_SETTINGS: SettingsView = {
   showDeadlines: true,
   showGoodToKnow: true,
   showNewsletters: false,
+  showAwaitingReply: true,
+  followUpAfterBusinessDays: DEFAULT_FOLLOW_UP_DAYS,
   syncFrequency: "HOURLY",
   dailySummaryTime: "08:00",
   aiLanguage: "PT_BR",

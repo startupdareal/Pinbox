@@ -18,7 +18,11 @@ function setup(result = { ok: true }) {
   const saveAction = vi.fn<SaveSettingsAction>(async () => result);
   const view = render(
     <ToastProvider>
-      <NoteKindsSection values={defaults} saveAction={saveAction} />
+      <NoteKindsSection
+        values={defaults}
+        awaiting={{ showAwaitingReply: true, followUpAfterBusinessDays: 3 }}
+        saveAction={saveAction}
+      />
     </ToastProvider>,
   );
   const section = screen.getByRole("region", { name: "O que vira post-it" });
@@ -26,7 +30,7 @@ function setup(result = { ok: true }) {
 }
 
 describe("NoteKindsSection (task 10.3)", () => {
-  it("has the design's five switches, newsletters off by default", async () => {
+  it("has the design's six switches, newsletters off by default", async () => {
     const { section, view } = setup();
     expect(section).toHaveTextContent("Desligue um tipo e esses e-mails vão para Ignorados");
     const switches = within(section).getAllByRole("switch");
@@ -36,6 +40,7 @@ describe("NoteKindsSection (task 10.3)", () => {
       "true",
       "true",
       "false",
+      "true",
     ]);
     expect(
       within(section).getByRole("switch", { name: "Newsletters e promoções" }),
@@ -61,5 +66,39 @@ describe("NoteKindsSection (task 10.3)", () => {
     await user.click(reply);
     expect(await screen.findByText("Não foi possível salvar. Tente de novo.")).toBeInTheDocument();
     expect(reply).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("Aguardando resposta (PRD 0005 req. 33, D117, D120)", () => {
+  it("is the last switch, with the new subtitle and the wait while it's on", async () => {
+    const { section, view } = setup();
+    expect(section).toHaveTextContent(
+      "Aguardando resposta é a exceção: desligado, só sai do quadro.",
+    );
+    const switches = within(section).getAllByRole("switch");
+    expect(switches.at(-1)).toHaveAccessibleName("Aguardando resposta");
+    expect(switches.at(-1)).toHaveAccessibleDescription(
+      "E-mails que você enviou e que ainda não tiveram retorno.",
+    );
+    const wait = within(section).getByRole("radiogroup", { name: "Avisar para cobrar depois de" });
+    const radios = within(wait).getAllByRole("radio");
+    expect(radios.map((r) => r.textContent)).toEqual([
+      "2 dias úteis",
+      "3 dias úteis",
+      "5 dias úteis",
+      "7 dias úteis",
+    ]);
+    expect(within(wait).getByRole("radio", { checked: true })).toHaveTextContent("3 dias úteis");
+    for (const radio of radios) expect(radio).toHaveClass("min-h-11");
+    await expectNoAxeViolations(view.container);
+  });
+
+  it("saves the wait and the switch, and hides the wait when off", async () => {
+    const { saveAction, section, user } = setup();
+    await user.click(within(section).getByRole("radio", { name: "5 dias úteis" }));
+    expect(saveAction).toHaveBeenLastCalledWith({ followUpAfterBusinessDays: 5 });
+    await user.click(within(section).getByRole("switch", { name: "Aguardando resposta" }));
+    expect(saveAction).toHaveBeenLastCalledWith({ showAwaitingReply: false });
+    expect(within(section).queryByRole("radiogroup")).toBeNull();
   });
 });

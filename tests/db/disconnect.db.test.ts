@@ -12,6 +12,7 @@ import { createSecretBox } from "@/server/crypto/encryption";
 import { createStaticKeyProvider } from "@/server/crypto/key-provider";
 import { jobs } from "@/server/jobs/definitions";
 import { createLogger } from "@/server/log";
+import { hashGoogleSub, recordGoogleConsent } from "@/server/funnel/server-events";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -73,6 +74,19 @@ async function makeUser(email: string) {
   });
   await db.timeSavedEntry.create({
     data: { userId: id, noteId: note.id, day: at, newChars: 2400, cardChars: 150 },
+  });
+  // An "Aguardando resposta" cycle with one follow-up (PRD 0005; D1 extended).
+  await db.followUp.create({
+    data: {
+      userId: id,
+      noteId: note.id,
+      threadId: thread.id,
+      sentAt: at,
+      waitFor: "aprovação da proposta",
+      recipientEmail: `r${seq}@exemplo.com`,
+      dueAt: at,
+      nudges: { create: { at, offChannel: true } },
+    },
   });
   const contact = await db.contact.create({
     data: { userId: id, email: `c${seq}@exemplo.com`, lastEmailAt: at },
@@ -146,6 +160,8 @@ async function emailData(id: string) {
     messages: await db.messageMeta.count(where),
     notes: await db.note.count(where),
     timeEntries: await db.timeSavedEntry.count(where),
+    followUps: await db.followUp.count(where),
+    nudges: await db.followUpNudge.count({ where: { followUp: { userId: id } } }),
     contacts: await db.contact.count(where),
     threadContacts: await db.threadContact.count({ where: { thread: { userId: id } } }),
     customBoards: await db.customBoard.count(where),
@@ -162,6 +178,8 @@ const nothing = {
   messages: 0,
   notes: 0,
   timeEntries: 0,
+  followUps: 0,
+  nudges: 0,
   contacts: 0,
   threadContacts: 0,
   customBoards: 0,
@@ -183,9 +201,18 @@ function fakeBoss(queued: Record<string, string[]> = {}) {
   };
 }
 
+const GRANT_KEY = Buffer.alloc(32, 3);
+
 function deps(fetchImpl?: typeof fetch, boss = fakeBoss()) {
   const fetchMock = vi.fn(fetchImpl ?? (async () => new Response("{}", { status: 200 })));
-  const d = { db, box, boss, fetch: fetchMock, log: quiet } as unknown as DisconnectDeps;
+  const d = {
+    db,
+    box,
+    grantKey: GRANT_KEY,
+    boss,
+    fetch: fetchMock,
+    log: quiet,
+  } as unknown as DisconnectDeps;
   return { d, fetchMock, boss };
 }
 
@@ -197,6 +224,21 @@ beforeEach(async () => {
 afterAll(() => db.$disconnect());
 
 describe("disconnectGmail (task 10.2)", () => {
+  it("dates the status change and the grant's disconnection (PRD 0006, D131)", async () => {
+    await recordGoogleConsent(db, GRANT_KEY, userId, "sub-voce@exemplo.com.br");
+    await recordGoogleConsent(db, GRANT_KEY, otherId, "sub-outra@exemplo.com.br");
+    const before = new Date();
+    await disconnectGmail(deps().d, userId);
+    const account = await db.googleAccount.findUniqueOrThrow({ where: { userId } });
+    expect(account.statusChangedAt!.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    const grants = await db.googleGrant.findMany({
+      select: { subHash: true, disconnectedAt: true },
+    });
+    const mine = hashGoogleSub(GRANT_KEY, "sub-voce@exemplo.com.br");
+    expect(grants.find((g) => g.subHash === mine)!.disconnectedAt).not.toBeNull();
+    expect(grants.find((g) => g.subHash !== mine)!.disconnectedAt).toBeNull();
+  });
+
   it("revokes the token at Google, drops the tokens and resets sync", async () => {
     const { d, fetchMock } = deps();
     await expect(disconnectGmail(d, userId)).resolves.toEqual({
@@ -306,6 +348,8 @@ describe("delete-user-data (D1)", () => {
     expect(other.threads).toBe(1);
     expect(other.notes).toBe(1);
     expect(other.timeEntries).toBe(1);
+    expect(other.followUps).toBe(1);
+    expect(other.nudges).toBe(1);
     expect(other.customBoards).toBe(1);
   });
 

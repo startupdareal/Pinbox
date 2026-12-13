@@ -19,6 +19,8 @@ export const rejectCopy = {
 export type RejectDialogProps = {
   /** The note being rejected, or null when closed. */
   note: { id: string; title: string } | null;
+  /** Other words for some reasons on this note (PRD 0005 req. 4: Aguardando post-its). */
+  labels?: Partial<Record<RejectReason, string>>;
   onClose: () => void;
   onSend: (noteId: string, reasons: RejectReason[]) => void;
 };
@@ -28,7 +30,7 @@ export type RejectDialogProps = {
  * starts on the first checkbox; the native dialog handles Esc and returns focus to the
  * thumbs-down button that opened it.
  */
-export function RejectDialog({ note, onClose, onSend }: RejectDialogProps) {
+export function RejectDialog({ note, labels, onClose, onSend }: RejectDialogProps) {
   const [picked, setPicked] = useState<ReadonlySet<RejectReason>>(() => new Set());
   const first = useRef<HTMLInputElement>(null);
   const open = note !== null;
@@ -102,7 +104,7 @@ export function RejectDialog({ note, onClose, onSend }: RejectDialogProps) {
               onChange={(event) => toggle(reason, event.target.checked)}
               className="size-5 flex-none accent-black"
             />
-            {rejectReasonLabel[reason]}
+            {labels?.[reason] ?? rejectReasonLabel[reason]}
           </label>
         ))}
       </fieldset>

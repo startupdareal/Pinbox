@@ -1,12 +1,22 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import type { NoteCategory } from "@/generated/prisma/enums";
-import type { BoardNote } from "@/lib/board";
+import type { BoardAwaiting, BoardNote } from "@/lib/board";
+import { waitingSince } from "@/lib/awaiting";
+import {
+  awaitingCopy,
+  awaitingTag,
+  nudgeCountLine,
+  recipientLine,
+  resolvedAwaitingTag,
+  sentLine,
+} from "@/lib/awaiting-copy";
 import { noteCopy, noteTag, threadSize } from "@/lib/copy";
 import { cx } from "@/lib/cx";
-import { formatRelative, initials } from "@/lib/format";
+import { formatDayMonth, formatRelative, initials } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import { Tag, type TagTone } from "@/components/ui/Tag";
+import { HourglassIcon } from "../icons";
 
 // A sticky note on the board (PRD req. 25; task 6.2), as on the design's Board screen:
 // category color and tag, relative time, title, summary, the "A fazer:" line for Needs
@@ -15,6 +25,11 @@ import { Tag, type TagTone } from "@/components/ui/Tag";
 // v2 (PRD 0002 req. 10–11): the title is a link whose clickable area covers the whole
 // card (a stretched link), so "Ler resumo" is gone; the footer holds the card's buttons
 // (check and thumbs-down, or "Reabrir"), which sit above that area.
+//
+// v5 (PRD 0005 req. 25): an "Aguardando resposta" post-it is white with a dashed border.
+// Its tag is the state (req. 11), the date is when the user sent or last followed up, a
+// strip says what they wait for, "Cobrar" opens the dialog, and the footer names the
+// recipient and the follow-ups.
 
 type Style = { note: string; tag: TagTone; avatar: string };
 
@@ -23,7 +38,19 @@ const styles: Record<BoardNote["category"], Style> = {
   NEEDS_ACTION: { note: "bg-note-action", tag: "lime", avatar: "bg-gray-400" },
   DEADLINE: { note: "bg-note-deadline", tag: "orange", avatar: "bg-white" },
   GOOD_TO_KNOW: { note: "bg-note-fyi", tag: "white", avatar: "bg-white" },
+  AWAITING_REPLY: {
+    note: "bg-white border-2 border-dashed border-black",
+    tag: "white",
+    avatar: "bg-gray-400",
+  },
 };
+
+/** The Aguardando post-it's tag (req. 11): white with a border, orange, or red. */
+function awaitingTagStyle(awaiting: BoardAwaiting): { tone: TagTone; className?: string } {
+  if (awaiting.state === "DUE") return { tone: "orange" };
+  if (awaiting.state === "UNDELIVERED") return { tone: "error" };
+  return { tone: "white", className: "border border-black" };
+}
 
 /**
  * The card buttons' background (req. 11): white on lime, cream and gray notes, #F3F3F3
@@ -40,6 +67,7 @@ export const categoryTagTone: Record<NoteCategory, TagTone> = {
   DEADLINE: "orange",
   GOOD_TO_KNOW: "white",
   SKIPPED: "gray",
+  AWAITING_REPLY: "white",
 };
 
 /** Largest tilt either way, in degrees; the design's notes lean up to 0.9°. */
@@ -75,9 +103,19 @@ export type NoteProps = {
   tilt: boolean;
   /** The footer's buttons, after the sender (req. 11, 13). */
   actions?: ReactNode;
+  /** "Cobrar" on an open Aguardando post-it (PRD 0005 req. 27). Without it, no button. */
+  onNudge?: () => void;
 };
 
-export function Note({ note, now, timeZone, tilt, actions }: NoteProps) {
+export function Note(props: NoteProps) {
+  const { note } = props;
+  if (note.category === "AWAITING_REPLY" && note.awaiting) {
+    return <AwaitingNote {...props} awaiting={note.awaiting} />;
+  }
+  return <IncomingNote {...props} />;
+}
+
+function IncomingNote({ note, now, timeZone, tilt, actions }: NoteProps) {
   const style = styles[note.category];
   const titleId = `note-${note.id}-title`;
   const dueDate = note.dueDate ? new Date(`${note.dueDate}T00:00:00Z`) : null;
@@ -169,5 +207,121 @@ function TaskIcon() {
       <rect x="4" y="3" width="16" height="18" rx="2" />
       <path d="M8 8h8M8 12h8M8 16h4" />
     </svg>
+  );
+}
+
+/** PRD 0005 req. 25: the post-it for an email the user sent and is waiting on. */
+function AwaitingNote({
+  note,
+  now,
+  timeZone,
+  tilt,
+  actions,
+  onNudge,
+  awaiting,
+}: NoteProps & { awaiting: BoardAwaiting }) {
+  const titleId = `note-${note.id}-title`;
+  const angle = tilt && !note.resolved ? noteTilt(note.threadId) : 0;
+  const sentAt = new Date(awaiting.sentAt);
+  const lastNudgeAt = awaiting.lastNudgeAt ? new Date(awaiting.lastNudgeAt) : null;
+  const since = waitingSince({ sentAt, lastNudgeAt });
+  const tag = awaiting.state
+    ? awaitingTag(awaiting.state, since, now, timeZone)
+    : resolvedAwaitingTag(awaiting.outcome);
+  const tagStyle = awaiting.state
+    ? awaitingTagStyle(awaiting)
+    : { tone: "white" as const, className: "border border-black" };
+  const bounced = awaiting.state === "UNDELIVERED";
+  // Hidden once bounced and in Resolvidos (req. 25).
+  const canNudge = !note.resolved && !bounced && onNudge;
+
+  return (
+    <article
+      aria-labelledby={titleId}
+      data-category={note.category}
+      data-state={awaiting.state ?? "RESOLVED"}
+      style={{ "--note-tilt": `${angle}deg` } as CSSProperties}
+      className={cx(
+        "relative flex min-h-[300px] flex-col gap-4 rounded-m p-6",
+        "rotate-(--note-tilt) motion-reduce:rotate-0",
+        "shadow-card transition-shadow duration-200 hover:shadow-note-hover",
+        "has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-black",
+        note.resolved && "opacity-85",
+        styles.AWAITING_REPLY.note,
+      )}
+    >
+      {/* The tag and the date wrap on narrow cards: "Sem resposta há N dias" is long. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <Tag tone={tagStyle.tone} className={tagStyle.className}>
+          {tag}
+        </Tag>
+        <time
+          dateTime={(lastNudgeAt ?? sentAt).toISOString()}
+          className="text-body-s whitespace-nowrap"
+        >
+          {sentLine(sentAt, lastNudgeAt, now, timeZone)}
+        </time>
+      </div>
+
+      <h3 id={titleId} className="font-display text-content-m">
+        <Link
+          href={routes.conversation(note.threadId)}
+          className="no-underline outline-none after:absolute after:inset-0 after:rounded-m after:content-['']"
+        >
+          {note.title}
+        </Link>
+      </h3>
+      <p className="line-clamp-2 grow text-body-s">{note.summary}</p>
+
+      <div className="flex flex-col gap-2">
+        <p className="flex items-center gap-2 rounded-m bg-gray-400 px-3 py-2 text-body-s font-semibold">
+          <HourglassIcon aria-hidden="true" className="flex-none" />
+          <span>{bounced ? awaitingCopy.bounced : awaitingCopy.waitingFor(awaiting.waitFor)}</span>
+        </p>
+        {awaiting.autoReplyAt && !bounced && (
+          <p className="text-body-s">
+            {awaitingCopy.autoReply(formatDayMonth(new Date(awaiting.autoReplyAt), timeZone, now))}
+          </p>
+        )}
+      </div>
+
+      {canNudge && (
+        <button
+          type="button"
+          data-note-action
+          aria-haspopup="dialog"
+          aria-label={awaitingCopy.nudgeLabel(note.title)}
+          onClick={onNudge}
+          className={cx(
+            "relative z-10 h-11 w-full rounded-m text-body-s font-bold transition-colors duration-200",
+            awaiting.state === "DUE"
+              ? "bg-black text-white hover:bg-black/85"
+              : "bg-gray-400 text-black hover:bg-gray-500",
+          )}
+        >
+          {awaitingCopy.nudge}
+        </button>
+      )}
+
+      <div className="flex items-center gap-2 border-t border-black/14 pt-4">
+        <span
+          aria-hidden="true"
+          className="flex size-9 flex-none items-center justify-center rounded-full bg-gray-400 text-[13px] font-bold"
+        >
+          {initials(awaiting.recipient.name, awaiting.recipient.email)}
+        </span>
+        <div className="flex min-w-0 grow flex-col">
+          <span className="truncate text-body-s font-semibold">
+            {recipientLine(awaiting.recipient)}
+          </span>
+          <span className="text-body-xss">
+            {nudgeCountLine(note.messageCount, awaiting.nudgesInThread, awaiting.nudgesOffChannel)}
+          </span>
+        </div>
+        {actions && (
+          <div className="relative z-10 flex flex-none items-center gap-2">{actions}</div>
+        )}
+      </div>
+    </article>
   );
 }

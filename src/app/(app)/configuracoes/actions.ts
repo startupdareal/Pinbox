@@ -9,6 +9,8 @@ import { DISCONNECTED_PARAM } from "@/lib/login-errors";
 import { routes } from "@/lib/routes";
 import { disconnectGmail } from "@/server/account/disconnect";
 import { secrets } from "@/server/crypto/encryption";
+import { getEnv } from "@/env";
+import { grantKey } from "@/server/funnel/server-events";
 import { requireUser } from "@/server/auth/session";
 import { enqueue, getBoss } from "@/server/jobs/queue";
 import { saveConnection, testConnection, type ConnectionResult } from "@/server/llm/connection";
@@ -16,6 +18,7 @@ import { log } from "@/server/log";
 import { getDb } from "@/server/db";
 import { rescheduleUser } from "@/server/jobs/schedules";
 import { updateSettings } from "@/server/settings/update";
+import { markAwaitingCandidates } from "@/server/awaiting/settings";
 import { adoptBrowserTimeZone } from "@/server/settings/time-zone";
 import { touchesSchedule } from "@/lib/settings";
 
@@ -74,6 +77,15 @@ export async function saveSettings(patch: unknown): Promise<{ ok: boolean }> {
       log.error("could not update schedules", { userId: user.id, err: error });
     }
   }
+  if (result.awaitingSwitchedOn) {
+    try {
+      // PRD 0005 D112: emails sent while the switch was off become post-its now.
+      const marked = await markAwaitingCandidates(getDb(), user.id, user.email, new Date());
+      if (marked > 0) await enqueue("analyzePending", { userId: user.id });
+    } catch (error) {
+      log.error("could not queue sent emails", { userId: user.id, err: error });
+    }
+  }
   if (result.widenedWindow) {
     try {
       // PRD 0002 req. 9: threads the wider window brings in are analysed now; the board
@@ -100,6 +112,7 @@ export async function disconnectGmailAccount(): Promise<{ ok: false }> {
       {
         db: getDb(),
         box: secrets(),
+        grantKey: grantKey(getEnv()),
         boss: await getBoss(),
         fetch: globalThis.fetch,
         log: log.child({ module: "disconnect" }),

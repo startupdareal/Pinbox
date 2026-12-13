@@ -5,6 +5,8 @@
 // keeps what the LLM said (llmCategory, llmSkipReason) and is placed again from that.
 // Notes with feedback (an override) are left alone: the user's choice wins over switches.
 // So are rejected notes (D41): they're only in Stats, whatever their category.
+// "Aguardando resposta" isn't one of these switches (PRD 0005 req. 34): its post-its never
+// move, and a note reopened from "Respondido" as Para saber (D104) is placed as one.
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { boardCategory, switchesFrom, type Placement } from "../analysis/board-category";
@@ -16,15 +18,21 @@ export async function applyCategorySwitches(db: Db, userId: string): Promise<num
   const settings = await db.settings.findUnique({ where: { userId } });
   const switches = switchesFrom(settings);
   const notes = await db.note.findMany({
-    where: { userId, override: "NONE", status: { not: "REJECTED" } },
+    where: {
+      userId,
+      override: "NONE",
+      status: { not: "REJECTED" },
+      category: { not: "AWAITING_REPLY" },
+    },
     select: { id: true, llmCategory: true, llmSkipReason: true, category: true, skipReason: true },
   });
 
   // Group the notes that move by where they go, so it's one update per destination.
   const moves = new Map<string, { placement: Placement; ids: string[] }>();
   for (const note of notes) {
+    const llmCategory = note.llmCategory === "AWAITING_REPLY" ? "GOOD_TO_KNOW" : note.llmCategory;
     const placement = boardCategory(
-      { category: note.llmCategory, skipReason: note.llmSkipReason },
+      { category: llmCategory, skipReason: note.llmSkipReason },
       switches,
     );
     if (placement.category === note.category && placement.skipReason === note.skipReason) continue;

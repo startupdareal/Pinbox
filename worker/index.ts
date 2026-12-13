@@ -6,8 +6,9 @@ import { getDb } from "@/server/db";
 import { log } from "@/server/log";
 import { handlers } from "@/server/jobs/handlers";
 import { getBoss } from "@/server/jobs/queue";
-import { reconcileSyncSchedules } from "@/server/jobs/schedules";
+import { reconcileSyncSchedules, scheduleAdminCleanup } from "@/server/jobs/schedules";
 import { registerHandlers } from "@/server/jobs/worker";
+import { flushGmailUsage } from "@/server/gmail/usage";
 
 async function main() {
   try {
@@ -19,13 +20,19 @@ async function main() {
 
   // The same instance jobs use to enqueue (process-thread, schedules): one per process.
   const boss = await getBoss();
-  const workers = await registerHandlers(boss, handlers);
+  // Gmail call counts for the admin area (D146), written after each job.
+  const workers = await registerHandlers(boss, handlers, () => flushGmailUsage(getDb()));
   log.info("worker started", { queues: workers.length });
   try {
     await reconcileSyncSchedules({ db: getDb(), boss });
   } catch (error) {
     // Jobs still run; the schedules are checked again on the next start.
     log.error("could not reconcile sync schedules", { err: error });
+  }
+  try {
+    await scheduleAdminCleanup(boss);
+  } catch (error) {
+    log.error("could not schedule the admin clean-up", { err: error });
   }
 
   let stopping = false;

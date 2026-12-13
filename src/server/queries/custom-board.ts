@@ -56,19 +56,32 @@ export async function getCustomBoard(boardId: string): Promise<CustomBoardPageDa
   // Not a UUID: no such board (and no database error).
   if (!/^[0-9a-f-]{36}$/i.test(boardId)) notFound();
   const db = getDb();
-  const [board, settings] = await Promise.all([
+  const [board, settings, account] = await Promise.all([
     loadCustomBoard(db, user.id, boardId),
     db.settings.findUnique({
       where: { userId: user.id },
-      select: { timeZone: true, tiltNotes: true },
+      select: { timeZone: true, tiltNotes: true, showAwaitingReply: true },
     }),
+    db.googleAccount.findUnique({ where: { userId: user.id }, select: { email: true } }),
   ]);
   if (!board) notFound();
   // Only pins inside the saved reading window (PRD 0002 req. 8; D27 still matches 30 days).
   const now = new Date();
   const windowStart = readWindowStart(now, await savedReadWindowDays(db, user.id));
+  // PRD 0005 req. 30: Aguardando post-its are pinned like the others, and hidden with the
+  // switch (req. 34).
   const notes =
-    board.buildState === "READY" ? await loadBoardNotes(db, user.id, board.id, windowStart) : [];
+    board.buildState === "READY"
+      ? await loadBoardNotes(
+          db,
+          user.id,
+          board.id,
+          windowStart,
+          false,
+          settings?.showAwaitingReply ?? true,
+          { now, accountEmail: account?.email ?? null },
+        )
+      : [];
   return {
     board,
     notes,

@@ -67,7 +67,7 @@ export async function saveGoogleAccount(
 
   const existing = await db.googleAccount.findUnique({
     where: { userId },
-    select: { googleSub: true },
+    select: { googleSub: true, status: true },
   });
   if (existing && existing.googleSub !== account.providerAccountId) {
     // One Gmail account per user (PRD §5). Never mix two inboxes in one user.
@@ -97,6 +97,7 @@ export async function saveGoogleAccount(
       accessTokenExpiresAt,
       scope,
       status: "ACTIVE",
+      statusChangedAt: new Date(),
     },
     update: {
       email: user.email,
@@ -106,6 +107,8 @@ export async function saveGoogleAccount(
       accessTokenExpiresAt,
       scope,
       status: "ACTIVE",
+      // Only a real change moves the date (PRD 0006, D131).
+      ...(existing?.status !== "ACTIVE" ? { statusChangedAt: new Date() } : {}),
     },
   });
 }

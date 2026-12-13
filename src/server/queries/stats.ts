@@ -7,6 +7,9 @@ import { localDay } from "@/lib/local-day";
 import {
   boardWeek,
   createdByCategory,
+  summarizeClosedConversations,
+  type AwaitingTotals,
+  type StatsClosedConversations,
   REJECTION_CATEGORIES,
   summarizeCoverage,
   summarizeRejections,
@@ -49,6 +52,8 @@ export type StatsOverview = {
   /** Rejections in the period, old NOT_IMPORTANT ones included (req. 38, D43). */
   rejected: number;
   shouldBeOnBoard: number;
+  /** "Conversas que você fechou" (PRD 0005 req. 36); null when the switch is off. */
+  closed: StatsClosedConversations | null;
 };
 
 export type StatsData = {
@@ -176,10 +181,76 @@ const SWITCH: Record<BoardCategory, keyof ReturnType<typeof switchesFrom>> = {
   GOOD_TO_KNOW: "showGoodToKnow",
 };
 
-/** The categories switched on in Settings: Coverage hides the others (req. 17). */
-async function shownCategories(db: Db, userId: string): Promise<BoardCategory[]> {
-  const switches = switchesFrom(await db.settings.findUnique({ where: { userId } }));
-  return REJECTION_CATEGORIES.filter((c) => switches[SWITCH[c]]);
+/**
+ * The categories switched on in Settings: Coverage hides the others (req. 17). And
+ * "Aguardando resposta": off, its tile and "Conversas que você fechou" are hidden.
+ */
+async function shownCategories(
+  db: Db,
+  userId: string,
+): Promise<{ categories: BoardCategory[]; awaiting: boolean }> {
+  const row = await db.settings.findUnique({ where: { userId } });
+  const switches = switchesFrom(row);
+  return {
+    categories: REJECTION_CATEGORIES.filter((c) => switches[SWITCH[c]]),
+    awaiting: row?.showAwaitingReply ?? true,
+  };
+}
+
+/**
+ * The period's cycle numbers (PRD 0005 req. 35–39, D96): the same rules as awaitingTotals()
+ * in lib/stats.ts, which a DB test compares. A cycle belongs to the period of its email's
+ * local day; a follow-up, to its own. One follow-up worked when the reply came within 7 days
+ * and no other follow-up of the cycle came in between.
+ */
+export async function awaitingTotalsSql(
+  db: Pick<PrismaClient, "$queryRaw">,
+  userId: string,
+  timeZone: string,
+  range: Pick<StatsRange, "from" | "to">,
+): Promise<AwaitingTotals> {
+  const [[cycles], [nudges]] = await Promise.all([
+    db.$queryRaw<
+      {
+        started: number;
+        answered: number;
+        closed_by_user: number;
+        answer_ms: number;
+        answer_count: number;
+      }[]
+    >`
+      SELECT count(*)::int AS started,
+             count(*) FILTER (WHERE f.outcome = 'ANSWERED')::int AS answered,
+             count(*) FILTER (WHERE f.outcome = 'CLOSED_BY_USER')::int AS closed_by_user,
+             coalesce(sum(extract(epoch FROM f.answered_at - greatest(f.sent_at, coalesce(f.last_nudge_at, f.sent_at))) * 1000)
+               FILTER (WHERE f.outcome = 'ANSWERED' AND f.answered_at IS NOT NULL), 0)::float8 AS answer_ms,
+             count(*) FILTER (WHERE f.outcome = 'ANSWERED' AND f.answered_at IS NOT NULL)::int AS answer_count
+      FROM follow_ups f
+      WHERE f.user_id = ${userId}::uuid
+        AND (f.sent_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date`,
+    db.$queryRaw<{ made: number; worked: number }[]>`
+      SELECT count(*)::int AS made,
+             count(*) FILTER (
+               WHERE f.answered_at > n.at
+                 AND f.answered_at <= n.at + interval '7 days'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM follow_up_nudges m
+                   WHERE m.follow_up_id = n.follow_up_id AND m.at > n.at AND m.at < f.answered_at)
+             )::int AS worked
+      FROM follow_up_nudges n
+      JOIN follow_ups f ON f.id = n.follow_up_id
+      WHERE f.user_id = ${userId}::uuid
+        AND (n.at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date`,
+  ]);
+  return {
+    started: cycles.started,
+    answered: cycles.answered,
+    closedByUser: cycles.closed_by_user,
+    nudgesMade: nudges.made,
+    nudgesWorked: nudges.worked,
+    answerMs: cycles.answer_ms,
+    answerCount: cycles.answer_count,
+  };
 }
 
 async function llmTotals(db: Db, userId: string, timeZone: string, range: StatsRange) {
@@ -268,35 +339,40 @@ export async function loadStats(
 ): Promise<StatsData> {
   const today = localDay(now, timeZone);
   const range = statsRange(period, today, await firstDay(db, userId, timeZone));
-  const [ledger, counts, dates, shown, llm, feedback, model, rejections] = await Promise.all([
-    ledgerGroups(db, userId, range),
-    periodNoteCounts(db, userId, range),
-    calendarDates(db, userId, timeZone, range),
-    shownCategories(db, userId),
-    llmTotals(db, userId, timeZone, range),
-    feedbackTotals(db, userId, timeZone, range),
-    modelName(db, userId),
-    rejectionEvents(db, userId, timeZone, range),
-  ]);
+  const [ledger, counts, dates, shown, llm, feedback, model, rejections, cycles] =
+    await Promise.all([
+      ledgerGroups(db, userId, range),
+      periodNoteCounts(db, userId, range),
+      calendarDates(db, userId, timeZone, range),
+      shownCategories(db, userId),
+      llmTotals(db, userId, timeZone, range),
+      feedbackTotals(db, userId, timeZone, range),
+      modelName(db, userId),
+      rejectionEvents(db, userId, timeZone, range),
+      awaitingTotalsSql(db, userId, timeZone, range),
+    ]);
   const time = summarizeLedger(ledger, range);
   return {
     timeZone,
     today,
     now: now.toISOString(),
-    rejections: summarizeRejections(rejections, createdByCategory(counts)),
+    rejections: summarizeRejections(rejections, createdByCategory(counts), cycles.started),
     overview: {
       range,
       ledger: time,
-      coverage: summarizeCoverage(counts, shown, dates),
+      coverage: summarizeCoverage(counts, shown.categories, dates, shown.awaiting ? cycles : null),
+      // "created" adds the cycles started, whatever the switch: they happened (D108).
       trust: summarizeTrust({
         counts,
         rejected: feedback.rejected,
         rescued: feedback.shouldBeOnBoard,
         ignored: time.ignored,
+        cyclesStarted: cycles.started,
       }),
       model,
       ...llm,
       ...feedback,
+      closed: shown.awaiting ? summarizeClosedConversations(cycles) : null,
     },
   };
 }

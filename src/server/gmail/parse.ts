@@ -20,6 +20,10 @@ export type ParsedMessage = {
   labelIds: string[];
   /** Sent by the user: has the SENT label or comes from the user's address (D11). */
   isFromUser: boolean;
+  /** An automatic out-of-office reply (PRD 0005 req. 19, D100). */
+  isAutoReply: boolean;
+  /** A delivery failure notice (PRD 0005 req. 20, D100). */
+  isBounce: boolean;
   attachmentNames: string[];
   body: MessageBody;
 };
@@ -208,6 +212,36 @@ export function attachmentNames(payload: GmailMessagePart | undefined): string[]
 }
 
 // ---------------------------------------------------------------------------
+// Automatic messages (PRD 0005 req. 19–21). Only the two flags are kept, never the headers.
+
+const BOUNCE_SENDER = /^(mailer-daemon|postmaster)@/i;
+const AUTO_REPLY_SUBJECT = /^(resposta automática|automatic reply|out of office|ausente)(\s|:|$)/i;
+
+/** A delivery failure: from mailer-daemon@ or postmaster@, or a delivery-status report. */
+export function isBounceMessage(payload: GmailMessagePart | undefined, from: Address): boolean {
+  if (BOUNCE_SENDER.test(from.email)) return true;
+  if (!payload) return false;
+  const header = headerValue(payload, "Content-Type") ?? "";
+  const type = (payload.mimeType ?? header.split(";")[0] ?? "").trim().toLowerCase();
+  return type === "multipart/report" && /report-type\s*=\s*"?delivery-status/i.test(header);
+}
+
+/**
+ * An automatic out-of-office reply, by its headers (`Auto-Submitted: auto-replied`,
+ * `X-Autoreply`, `X-Autorespond`, `Precedence: auto_reply`), or else by its subject.
+ */
+export function isAutoReplyMessage(
+  payload: GmailMessagePart | undefined,
+  subject: string,
+): boolean {
+  const header = (name: string) => headerValue(payload, name)?.trim().toLowerCase();
+  if (header("Auto-Submitted")?.startsWith("auto-replied")) return true;
+  if (header("X-Autoreply") !== undefined || header("X-Autorespond") !== undefined) return true;
+  if (header("Precedence") === "auto_reply") return true;
+  return AUTO_REPLY_SUBJECT.test(subject);
+}
+
+// ---------------------------------------------------------------------------
 // Message
 
 function sentAt(message: GmailMessage): Date {
@@ -223,6 +257,13 @@ export function parseMessage(message: GmailMessage, userEmail: string): ParsedMe
   const payload = message.payload;
   const from = parseAddressList(headerValue(payload, "From"))[0] ?? { name: null, email: "" };
   const labelIds = message.labelIds ?? [];
+  const subject = (headerValue(payload, "Subject") ?? "").replace(/\s+/g, " ").trim();
+  const isFromUser =
+    labelIds.includes("SENT") ||
+    (from.email !== "" && from.email === userEmail.trim().toLowerCase());
+  // A bounce also carries "Auto-Submitted: auto-replied" (RFC 3834); it is a bounce, not an
+  // out-of-office. Nothing the user sent is either.
+  const isBounce = !isFromUser && isBounceMessage(payload, from);
   return {
     gmailMessageId: message.id,
     gmailThreadId: message.threadId,
@@ -230,11 +271,11 @@ export function parseMessage(message: GmailMessage, userEmail: string): ParsedMe
     from,
     to: parseAddressList(headerValue(payload, "To")),
     cc: parseAddressList(headerValue(payload, "Cc")),
-    subject: (headerValue(payload, "Subject") ?? "").replace(/\s+/g, " ").trim(),
+    subject,
     labelIds,
-    isFromUser:
-      labelIds.includes("SENT") ||
-      (from.email !== "" && from.email === userEmail.trim().toLowerCase()),
+    isFromUser,
+    isAutoReply: !isFromUser && !isBounce && isAutoReplyMessage(payload, subject),
+    isBounce,
     attachmentNames: attachmentNames(payload),
     body: extractBody(payload),
   };

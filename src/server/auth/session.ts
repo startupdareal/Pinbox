@@ -7,9 +7,13 @@
 import "server-only";
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import type { Session } from "next-auth";
 import { cache } from "react";
 import { routes } from "@/lib/routes";
+import { recordActivity } from "../activity/record";
+import { getDb } from "../db";
+import { log } from "../log";
 import { auth } from "./config";
 
 export type SessionUser = Session["user"];
@@ -24,7 +28,18 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   // resolves at once during a request).
   await io();
   const session = await auth();
-  return session?.user?.id ? session.user : null;
+  const user = session?.user?.id ? session.user : null;
+  // Admin metrics (PRD 0006 req. 5, D135): a signed-in request makes the user active today.
+  // After the response, so it never slows a page; best effort.
+  if (user) {
+    const userId = user.id;
+    after(() =>
+      recordActivity(getDb(), userId).catch((error: unknown) =>
+        log.warn("could not record activity", { userId, err: error }),
+      ),
+    );
+  }
+  return user;
 });
 
 /** The signed-in user. Anyone else is sent to /entrar. For pages and server actions. */

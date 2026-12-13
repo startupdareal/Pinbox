@@ -2,10 +2,16 @@
 
 // "O que vira post-it" (PRD req. 52, D13; task 10.3): one switch per category plus
 // "Newsletters e promoções". Each change saves at once and moves existing notes too.
+//
+// v5 (PRD 0005 req. 33, D117, D120): "Aguardando resposta" is the last row, with a dashed
+// swatch; while it's on, "Avisar para cobrar depois de" picks 2, 3, 5 or 7 business days.
+// Switched off, those post-its only leave the board (they don't go to Ignorados).
 
 import { useState } from "react";
+import { FOLLOW_UP_DAYS, type FollowUpDays } from "@/lib/awaiting";
 import { cx } from "@/lib/cx";
 import type { SettingsPatch } from "@/lib/settings";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { SettingsSection, SwitchList } from "./SettingsSection";
 import { SwitchRow } from "./SwitchRow";
 import { useAutosave, type SaveSettingsAction } from "./useAutosave";
@@ -50,15 +56,38 @@ export const noteKinds: { key: NoteKindKey; label: string; description: string; 
     },
   ];
 
+export const awaitingSettingsCopy = {
+  label: "Aguardando resposta",
+  description: "E-mails que você enviou e que ainda não tiveram retorno.",
+  wait: "Avisar para cobrar depois de",
+  days: (n: number) => `${n} dias úteis`,
+  subtitle:
+    "Desligue um tipo e esses e-mails vão para Ignorados em vez do quadro. Aguardando resposta é a exceção: desligado, só sai do quadro.",
+} as const;
+
+export type AwaitingSettingsValues = {
+  showAwaitingReply: boolean;
+  followUpAfterBusinessDays: FollowUpDays;
+};
+
 export function NoteKindsSection({
   values,
+  awaiting,
   saveAction,
 }: {
   values: NoteKindValues;
+  awaiting: AwaitingSettingsValues;
   saveAction: SaveSettingsAction;
 }) {
   const { save } = useAutosave(saveAction);
   const [current, setCurrent] = useState(values);
+  const [waiting, setWaiting] = useState(awaiting);
+
+  function changeAwaiting(patch: Partial<AwaitingSettingsValues>) {
+    const before = waiting;
+    setWaiting({ ...before, ...patch });
+    save(patch as SettingsPatch, () => setWaiting(before));
+  }
 
   function change(key: NoteKindKey, next: boolean) {
     setCurrent((before) => ({ ...before, [key]: next }));
@@ -68,10 +97,7 @@ export function NoteKindsSection({
   }
 
   return (
-    <SettingsSection
-      title="O que vira post-it"
-      description="Desligue um tipo e esses e-mails vão para Ignorados em vez do quadro."
-    >
+    <SettingsSection title="O que vira post-it" description={awaitingSettingsCopy.subtitle}>
       <SwitchList>
         {noteKinds.map((kind) => (
           <SwitchRow
@@ -88,6 +114,31 @@ export function NoteKindsSection({
             }
           />
         ))}
+        <SwitchRow
+          label={awaitingSettingsCopy.label}
+          description={awaitingSettingsCopy.description}
+          checked={waiting.showAwaitingReply}
+          onCheckedChange={(next) => changeAwaiting({ showAwaitingReply: next })}
+          swatch={
+            <span
+              aria-hidden="true"
+              className="box-border size-6 flex-none rounded-[6px] border-2 border-dashed border-black bg-white"
+            />
+          }
+        />
+        {waiting.showAwaitingReply && (
+          <li className="py-4 pl-10">
+            <SegmentedControl
+              label={awaitingSettingsCopy.wait}
+              options={FOLLOW_UP_DAYS.map((value) => ({
+                value,
+                label: awaitingSettingsCopy.days(value),
+              }))}
+              value={waiting.followUpAfterBusinessDays}
+              onChange={(next) => changeAwaiting({ followUpAfterBusinessDays: next })}
+            />
+          </li>
+        )}
       </SwitchList>
     </SettingsSection>
   );

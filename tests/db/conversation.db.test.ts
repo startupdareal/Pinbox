@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
-import { gmailThreadUrl, loadConversation } from "@/server/queries/conversation";
+import { loadConversation } from "@/server/queries/conversation";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -144,9 +144,11 @@ describe("loadConversation (task 7.1)", () => {
         { date: "2026-12-15", label: "Pedido assinado" },
       ],
       whyFlagged: ["Uma pergunta direta para você"],
-      gmailUrl: gmailThreadUrl(thread.gmailThreadId),
     });
-    expect(data?.gmailUrl).toBe(`https://mail.google.com/mail/u/0/#all/${thread.gmailThreadId}`);
+    // D91: opens the connected account, whichever one the browser has first.
+    expect(data?.gmailUrl).toBe(
+      `https://mail.google.com/mail/?authuser=${encodeURIComponent(ME)}#all/${thread.gmailThreadId}`,
+    );
   });
 
   it("lists everyone in the headers except the user, with companies", async () => {
@@ -219,5 +221,81 @@ describe("loadConversation (task 7.1)", () => {
     for (const id of [theirs.id, noNote.id, "0193a1b2-0000-7000-8000-000000000000", "abc", ""]) {
       expect(await loadConversation(db, userId, id)).toBeNull();
     }
+  });
+});
+
+describe("an Aguardando resposta thread (PRD 0005 req. 31, D118)", () => {
+  const NOW = new Date("2026-12-10T15:00:00Z");
+
+  async function awaiting(opts: { status?: "OPEN" | "DONE"; autoReplyAt?: Date } = {}) {
+    const thread = await conversation({
+      messages: [
+        {
+          from: ["Você", ME],
+          to: [{ name: "Tomás Ibarra", email: "tomas@northwind.com" }],
+          mine: true,
+          at: "2026-12-03T13:00:00Z",
+        },
+      ],
+      note: false,
+    });
+    const note = await db.note.create({
+      data: {
+        userId,
+        threadId: thread.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title: "Proposta para a Northwind",
+        summary: "Você mandou a proposta e pediu a aprovação.",
+        output: { why_flagged: ["Motivo da IA"] },
+        sortAt: new Date("2026-12-03T13:00:00Z"),
+        status: opts.status ?? "OPEN",
+      },
+    });
+    await db.followUp.create({
+      data: {
+        userId,
+        noteId: note.id,
+        threadId: thread.id,
+        sentAt: new Date("2026-12-03T13:00:00Z"),
+        waitFor: "aprovação da proposta",
+        recipientEmail: "tomas@northwind.com",
+        recipientName: "Tomás Ibarra",
+        dueAt: new Date("2026-12-08T13:00:00Z"),
+        outcome: opts.status === "DONE" ? "CLOSED_BY_USER" : "OPEN",
+        closedAt: opts.status === "DONE" ? NOW : null,
+        autoReplyAt: opts.autoReplyAt ?? null,
+      },
+    });
+    return { thread, note };
+  }
+
+  it("brings the cycle and the reasons from rules, not the AI's", async () => {
+    await db.settings.create({ data: { userId, followUpAfterBusinessDays: 3 } });
+    const { thread, note } = await awaiting({ autoReplyAt: new Date("2026-12-03T14:00:00Z") });
+    const data = await loadConversation(db, userId, thread.id, NOW);
+    expect(data?.awaiting).toMatchObject({
+      noteId: note.id,
+      state: "DUE",
+      waitFor: "aprovação da proposta",
+      gmailUrl: `https://mail.google.com/mail/?authuser=${encodeURIComponent(ME)}#all/${thread.gmailThreadId}`,
+    });
+    expect(data?.whyFlagged).toEqual([
+      "Você fez uma pergunta direta e ninguém respondeu",
+      "Já passou o prazo de espera de 3 dias úteis",
+      "Resposta automática em 03/12",
+    ]);
+  });
+
+  it("has no state once closed, and keeps the AI's reasons", async () => {
+    const { thread } = await awaiting({ status: "DONE" });
+    const data = await loadConversation(db, userId, thread.id, NOW);
+    expect(data?.awaiting).toMatchObject({ state: null, outcome: "CLOSED_BY_USER" });
+    expect(data?.whyFlagged).toEqual(["Motivo da IA"]);
+  });
+
+  it("is null on other notes", async () => {
+    const thread = await conversation();
+    expect((await loadConversation(db, userId, thread.id, NOW))?.awaiting).toBeNull();
   });
 });

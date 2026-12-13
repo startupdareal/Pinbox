@@ -45,6 +45,7 @@ export const contactStatusTone: Record<ContactStatusKind, TagTone> = {
   WAITING_ON_YOU: "lime",
   DEADLINE: "orange",
   NEEDS_ACTION: "black",
+  AWAITING_REPLY: "white",
   OUT_OF_TOUCH: "cream",
   UP_TO_DATE: "gray",
 };
@@ -195,7 +196,13 @@ function ContactTableRow({ row }: { row: ContactRow }) {
         )}
       </td>
       <td className={cx(cell, "pr-6")}>
-        <Tag tone={contactStatusTone[row.status.kind]}>{row.status.label}</Tag>
+        <Tag
+          tone={contactStatusTone[row.status.kind]}
+          // PRD 0005 req. 32: a white chip with a 1 px black border.
+          className={row.status.kind === "AWAITING_REPLY" ? "border border-black" : undefined}
+        >
+          {row.status.label}
+        </Tag>
       </td>
     </tr>
   );

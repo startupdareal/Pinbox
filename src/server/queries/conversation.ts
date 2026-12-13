@@ -2,8 +2,13 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import type { ActionKind, NoteCategory, PrismaClient } from "@/generated/prisma/client";
+import { boardAwaiting, DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import { awaitingReasons } from "@/lib/awaiting-copy";
+import type { BoardAwaiting } from "@/lib/board";
+import { gmailThreadUrl } from "@/lib/gmail-link";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
+import { LATEST_CYCLE } from "./board";
 import { loadSyncStatus } from "./sync-status";
 
 // The conversation page, /conversa/<threadId> (PRD req. 32–35; task 7.1): the stored
@@ -52,6 +57,8 @@ export type ConversationData = {
   whyFlagged: string[];
   /** Opens the thread in Gmail (PRD req. 34). */
   gmailUrl: string;
+  /** An "Aguardando resposta" note's cycle (PRD 0005 req. 31); null for other notes. */
+  awaiting: (BoardAwaiting & { noteId: string }) | null;
 };
 
 const address = z.object({ name: z.string().nullable().optional(), email: z.string() });
@@ -76,16 +83,13 @@ const timelineSchema = z.object({
 });
 const companySchema = z.object({ email: z.string(), company: z.string().min(1) });
 
-export function gmailThreadUrl(gmailThreadId: string): string {
-  return `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(gmailThreadId)}`;
-}
-
 const normalize = (value: string) => value.trim().toLowerCase();
 
 export async function loadConversation(
-  db: Pick<PrismaClient, "thread" | "contact" | "googleAccount">,
+  db: Pick<PrismaClient, "thread" | "contact" | "googleAccount" | "settings">,
   userId: string,
   threadId: string,
+  now: Date = new Date(),
 ): Promise<ConversationData | null> {
   if (!z.uuid().safeParse(threadId).success) return null;
   const thread = await db.thread.findFirst({
@@ -99,6 +103,9 @@ export async function loadConversation(
       analysisState: true,
       note: {
         select: {
+          id: true,
+          status: true,
+          followUps: LATEST_CYCLE,
           category: true,
           actionKind: true,
           title: true,
@@ -165,6 +172,31 @@ export async function loadConversation(
     return userNames.has(key) || userEmails.has(key);
   };
 
+  // PRD 0005 req. 31, D118: the cycle, and the reasons from rules instead of the AI's.
+  const cycle = note.category === "AWAITING_REPLY" ? note.followUps[0] : undefined;
+  const gmailUrl = gmailThreadUrl(thread.gmailThreadId, account?.email);
+  let awaiting: ConversationData["awaiting"] = null;
+  let whyFlagged = items(output.why_flagged, z.string().min(1));
+  if (cycle) {
+    const settings = await db.settings.findUnique({
+      where: { userId },
+      select: { timeZone: true, followUpAfterBusinessDays: true },
+    });
+    const days = settings?.followUpAfterBusinessDays ?? DEFAULT_FOLLOW_UP_DAYS;
+    awaiting = {
+      ...boardAwaiting(cycle, note.status === "OPEN", now, { gmailUrl }),
+      noteId: note.id,
+    };
+    if (note.status === "OPEN") {
+      whyFlagged = awaitingReasons(
+        { state: awaiting.state, autoReplyAt: cycle.autoReplyAt },
+        isFollowUpDays(days) ? days : DEFAULT_FOLLOW_UP_DAYS,
+        now,
+        settings?.timeZone ?? "America/Sao_Paulo",
+      );
+    }
+  }
+
   return {
     threadId: thread.id,
     category: note.category,
@@ -191,8 +223,10 @@ export async function loadConversation(
     timeline: items(output.timeline, timelineSchema)
       .map((t) => ({ ...t, fromUser: isUser(t.from) }))
       .sort((a, b) => a.date.localeCompare(b.date)),
-    whyFlagged: items(output.why_flagged, z.string().min(1)),
-    gmailUrl: gmailThreadUrl(thread.gmailThreadId),
+    whyFlagged,
+    // D91: the connected account's link, the same builder as the board's "Cobrar".
+    gmailUrl,
+    awaiting,
   };
 }
 

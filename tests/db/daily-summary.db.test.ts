@@ -122,6 +122,7 @@ describe("daily summary (PRD req. 22–23, D15)", () => {
     expect(request.prompt).not.toContain("needs_action");
     expect(request.prompt).toContain("Skipped in the same period: 2 (1 newsletter, 1 receipt)");
     expect(request.prompt).toContain("(3 notes are on the board in total)");
+    expect(request.prompt).toContain("past their follow-up date: 0");
 
     expect(await summaries()).toEqual([
       expect.objectContaining({
@@ -132,7 +133,7 @@ describe("daily summary (PRD req. 22–23, D15)", () => {
         text: PARAGRAPH,
         onBoardCount: 3,
         skippedCount: 2,
-        promptVersion: "daily-summary.v1",
+        promptVersion: "daily-summary.v2",
       }),
     ]);
   });
@@ -232,5 +233,84 @@ describe("daily summary (PRD req. 22–23, D15)", () => {
     const all = lines.join("\n");
     expect(all).toContain("daily summary written");
     expect(all).not.toMatch(/Ana pede|Resumo 1|reunião de sexta/);
+  });
+});
+
+describe("Hora de cobrar in the summary (PRD 0005 req. 29)", () => {
+  /** An Aguardando post-it whose follow-up date is `dueAt`. */
+  async function awaiting(dueAt: string, title: string, outcome: "OPEN" | "BOUNCED" = "OPEN") {
+    const sent = new Date("2026-12-01T13:00:00Z");
+    const thread = await db.thread.create({
+      data: {
+        userId,
+        gmailThreadId: `t${++seq}`,
+        subject: "Assunto",
+        messageCount: 1,
+        firstMessageAt: sent,
+        lastMessageAt: sent,
+      },
+    });
+    const n = await db.note.create({
+      data: {
+        userId,
+        threadId: thread.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        title,
+        summary: "Resumo",
+        sortAt: sent,
+      },
+    });
+    await db.followUp.create({
+      data: {
+        userId,
+        noteId: n.id,
+        threadId: thread.id,
+        sentAt: sent,
+        waitFor: "a proposta",
+        recipientEmail: "tomas@northwind.example",
+        recipientName: "Tomás Ibarra",
+        dueAt: new Date(dueAt),
+        outcome,
+        bouncedAt: outcome === "BOUNCED" ? sent : null,
+      },
+    });
+  }
+
+  it("passes the count only, never names, and counts only due ones on the board", async () => {
+    await note("NEEDS_REPLY", "2026-12-09T15:00:00Z", { title: "Ana pede confirmação" });
+    await awaiting("2026-12-04T13:00:00Z", "Proposta para Tomás");
+    await awaiting("2026-12-08T13:00:00Z", "Orçamento da gráfica");
+    await awaiting("2026-12-14T13:00:00Z", "Ainda no prazo");
+    await awaiting("2026-12-04T13:00:00Z", "Voltou", "BOUNCED");
+    const { deps: d, adapter } = deps();
+    await expect(runDailySummary(userId, d)).resolves.toMatchObject({ onBoard: 3 });
+    const { prompt, system } = adapter.calls[0].request;
+    expect(prompt).toContain("Emails the user sent that are past their follow-up date: 2");
+    expect(system).toContain("Never name them");
+    for (const text of ["Proposta para Tomás", "Orçamento", "Tomás Ibarra", "a proposta"]) {
+      expect(prompt).not.toContain(text);
+    }
+  });
+
+  it("adds the fixed sentence when nothing else arrived, without the LLM", async () => {
+    await awaiting("2026-12-04T13:00:00Z", "Proposta");
+    await awaiting("2026-12-08T13:00:00Z", "Orçamento");
+    const { deps: d, adapter } = deps();
+    await runDailySummary(userId, d);
+    expect(adapter.calls).toHaveLength(0);
+    expect((await summaries())[0].text).toBe(
+      "Nada novo chegou desde o último resumo. E 2 pessoas ainda não responderam você.",
+    );
+  });
+
+  it("leaves them out when the switch is off", async () => {
+    await db.settings.update({ where: { userId }, data: { showAwaitingReply: false } });
+    await awaiting("2026-12-04T13:00:00Z", "Proposta");
+    await runDailySummary(userId, deps().deps);
+    expect((await summaries())[0]).toMatchObject({
+      text: "Nada novo chegou desde o último resumo.",
+      onBoardCount: 0,
+    });
   });
 });

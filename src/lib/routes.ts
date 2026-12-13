@@ -6,6 +6,9 @@
  */
 export const DEMO_BASE = "/demo";
 
+/** The staff-only admin area (PRD 0006). Not linked from the app, not in the demo. */
+export const ADMIN_BASE = "/admin";
+
 /** True in the browser while the demo is open; always false on the server. */
 export function inDemo(): boolean {
   return typeof window !== "undefined" && isUnder(window.location.pathname, DEMO_BASE);
@@ -28,6 +31,10 @@ const paths = {
 
 export const routes = {
   login: "/entrar",
+  /** Public: what Pinbox does with your data (PRD 0006 req. 32, D158). */
+  privacy: "/privacidade",
+  admin: ADMIN_BASE,
+  adminUsers: `${ADMIN_BASE}/usuarios`,
   get board() {
     return `${base()}${paths.board}`;
   },

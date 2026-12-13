@@ -36,6 +36,7 @@ const full: ConversationData = {
   ],
   whyFlagged: ["Uma pergunta direta para você"],
   gmailUrl: "https://mail.google.com/mail/u/0/#all/18c1abc",
+  awaiting: null,
 };
 
 function show(change: Partial<ConversationData> = {}) {
@@ -142,5 +143,60 @@ describe("ConversationScreen, main column (PRD req. 32, 33)", () => {
       />,
     );
     expect(screen.getByRole("complementary")).toHaveTextContent("lado");
+  });
+});
+
+describe("ConversationScreen, Aguardando resposta (PRD 0005 req. 31, D118)", () => {
+  const awaiting: NonNullable<ConversationData["awaiting"]> = {
+    noteId: "0193a1b2-0000-7000-8000-0000000000aa",
+    state: "DUE",
+    outcome: "OPEN",
+    sentAt: "2026-12-03T13:00:00.000Z",
+    lastNudgeAt: null,
+    dueAt: "2026-12-08T13:00:00.000Z",
+    bouncedAt: null,
+    autoReplyAt: null,
+    waitFor: "aprovação da proposta",
+    recipient: { name: "Tomás Ibarra", email: "tomas@northwind.com", company: "Northwind" },
+    nudgesInThread: 0,
+    nudgesOffChannel: 0,
+    gmailUrl: "https://mail.google.com/mail/u/0/#all/18c1abc",
+  };
+  const showAwaiting = (change: Partial<typeof awaiting> = {}) =>
+    render(
+      <ConversationScreen
+        conversation={{
+          ...full,
+          category: "AWAITING_REPLY",
+          waitingOnYou: [],
+          awaiting: { ...awaiting, ...change },
+        }}
+        timeZone="America/Sao_Paulo"
+        now={NOW}
+        nudge={<button type="button">Cobrar</button>}
+      />,
+    );
+
+  it("shows the state tag, the dashed box with Cobrar, and O que você pediu", async () => {
+    const { container } = showAwaiting();
+    expect(screen.getByText("Sem resposta há 7 dias")).toBeInTheDocument();
+    expect(screen.getByText("Você enviou em 03/12 · sem resposta há 7 dias")).toBeInTheDocument();
+    expect(screen.getByText("Aguardando: aprovação da proposta")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeInTheDocument();
+    const asked = section("O que você pediu");
+    expect(asked).not.toBeNull();
+    expect(within(asked!).getByText("Aprovação da proposta")).toBeInTheDocument();
+    expect(within(asked!).getByText("Você pediu em 03/12.")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("has no Cobrar once bounced or closed", () => {
+    const { unmount } = showAwaiting({ state: "UNDELIVERED", outcome: "BOUNCED" });
+    expect(screen.getByText("Não foi entregue")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cobrar" })).toBeNull();
+    unmount();
+    showAwaiting({ state: null, outcome: "ANSWERED" });
+    expect(screen.getByText("Respondido")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cobrar" })).toBeNull();
   });
 });

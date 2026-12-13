@@ -19,6 +19,7 @@ import { CustomBoardScreen } from "@/components/boards/CustomBoardScreen";
 import { NewBoardScreen } from "@/components/boards/NewBoardScreen";
 import { ContactsScreen } from "@/components/contacts/ContactsScreen";
 import { ConversationAside } from "@/components/conversation/ConversationAside";
+import { ConversationNudge } from "@/components/conversation/ConversationNudge";
 import { ConversationScreen, conversationCopy } from "@/components/conversation/ConversationScreen";
 import { AccountSection } from "@/components/settings/AccountSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
@@ -31,7 +32,7 @@ import { StatsScreen } from "@/components/stats/StatsScreen";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
 import { parseAgendaParams } from "@/lib/agenda";
-import { filterFromParam } from "@/lib/board";
+import { filterFromParam, onBoardCount } from "@/lib/board";
 import { pageTitle } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
 import { parseReadWindowParam } from "@/lib/read-window";
@@ -44,6 +45,7 @@ import {
   demoBoardActions,
   demoCreateBoard,
   demoNoteActions,
+  demoNudgeActions,
   demoSaveConnection,
   demoSaveSettings,
   demoTestConnection,
@@ -210,11 +212,12 @@ function renderScreen(
           initialFilter={filterFromParam(query.filtro)}
           hasSummary={summary !== null}
           feedback={demoNoteActions}
+          nudge={demoNudgeActions}
           skipped={<SkippedStrip byReason={skippedByReason} />}
           summary={
             <DailySummaryCard
               summary={summary}
-              onBoard={board.notes.filter((note) => !note.resolved).length}
+              onBoard={onBoardCount(board.notes)}
               skipped={skippedCount}
               summaryTime={summaryTime}
               now={now}
@@ -242,7 +245,7 @@ function renderScreen(
   }
 
   if (segments[0] === "conversa" && segments.length === 2) {
-    const data = conversation(world, state, segments[1]);
+    const data = conversation(world, state, segments[1], now);
     if (!data) {
       return {
         title: conversationCopy.pageTitle,
@@ -259,6 +262,19 @@ function renderScreen(
           timeZone={timeZone}
           now={now.toISOString()}
           aside={<ConversationAside conversation={data} />}
+          nudge={
+            data.awaiting && (
+              <ConversationNudge
+                target={{
+                  id: data.awaiting.noteId,
+                  title: data.title,
+                  gmailUrl: data.awaiting.gmailUrl,
+                }}
+                due={data.awaiting.state === "DUE"}
+                actions={demoNudgeActions}
+              />
+            )
+          }
         />
       ),
     };
@@ -434,6 +450,10 @@ function renderScreen(
               showDeadlines: settings.showDeadlines,
               showGoodToKnow: settings.showGoodToKnow,
               showNewsletters: settings.showNewsletters,
+            }}
+            awaiting={{
+              showAwaitingReply: settings.showAwaitingReply,
+              followUpAfterBusinessDays: settings.followUpAfterBusinessDays,
             }}
             saveAction={demoSaveSettings}
           />

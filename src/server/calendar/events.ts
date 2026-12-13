@@ -1,6 +1,9 @@
 import type { CalendarEventStatus } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
+import { zonedToUtc } from "@/lib/zoned-time";
 import { EVENT_STATUSES, type ExtractedEvent } from "../analysis/thread-analysis";
+
+export { zonedToUtc };
 
 // Agenda events (PRD 0002 req. 41–44; tasks 8.2–8.3). Pinbox-only: nothing here, or
 // anywhere, calls Google Calendar (tests/guards/calendar-api.test.ts).
@@ -46,45 +49,6 @@ function utcDate(year: number, month: number, day: number): Date | null {
     date.getUTCDate() === day
     ? date
     : null;
-}
-
-/** How far `timeZone` is ahead of UTC at `instant`, in ms. */
-function zoneOffset(instant: number, timeZone: string): number {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    })
-      .formatToParts(new Date(instant))
-      .map((p) => [p.type, Number(p.value)]),
-  );
-  const asUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second,
-  );
-  return asUtc - Math.floor(instant / 1000) * 1000;
-}
-
-/** The UTC instant of a local wall-clock time in `timeZone`. */
-export function zonedToUtc(
-  local: { year: number; month: number; day: number; hour: number; minute: number },
-  timeZone: string,
-): Date {
-  const wall = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute);
-  // Two passes settle the offset across a DST change.
-  let utc = wall - zoneOffset(wall, timeZone);
-  utc = wall - zoneOffset(utc, timeZone);
-  return new Date(utc);
 }
 
 type Placed = { allDay: true; date: Date } | { allDay: false; instant: Date };

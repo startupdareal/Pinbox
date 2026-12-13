@@ -9,7 +9,7 @@ import {
 import { FIRST_SYNC_QUERY, runFirstSync, type FirstSyncDeps } from "@/server/gmail/first-sync";
 import { saveThread } from "@/server/gmail/save-thread";
 import { createLogger } from "@/server/log";
-import { message, part } from "../fixtures/gmail-messages";
+import { gmailBounce, message, outOfOffice, part } from "../fixtures/gmail-messages";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -181,7 +181,19 @@ describe("first sync", () => {
     // Headers only: a full fetch costs ~5x the quota, and bodies wait for processing.
     expect(client.getThread).toHaveBeenCalledWith("a1", {
       format: "metadata",
-      metadataHeaders: ["From", "To", "Cc", "Subject", "Date"],
+      metadataHeaders: [
+        "From",
+        "To",
+        "Cc",
+        "Subject",
+        "Date",
+        // PRD 0005 req. 21: read into the two flags, never stored.
+        "Auto-Submitted",
+        "X-Autoreply",
+        "X-Autorespond",
+        "Precedence",
+        "Content-Type",
+      ],
     });
 
     const account = await db.googleAccount.findUniqueOrThrow({ where: { userId } });
@@ -327,6 +339,7 @@ describe("first sync", () => {
     expect(await db.googleAccount.findUniqueOrThrow({ where: { userId } })).toMatchObject({
       syncState: "ERROR",
       lastSyncError: "gmail_unavailable",
+      lastSyncErrorAt: new Date("2026-12-09T12:00:00Z"), // PRD 0006, D153
       firstSyncCompletedAt: null,
       historyId: null,
     });
@@ -411,6 +424,49 @@ describe("first sync", () => {
       reason,
     });
     expect(client.getProfile).not.toHaveBeenCalled();
+  });
+
+  it("saves which messages are out-of-office replies or bounces, never their headers (PRD 0005 D100)", async () => {
+    const userId = await signedInUser();
+    const sent = msg("s101", "s1", { date: 3, from: ME, labels: ["SENT"] });
+    const thread: GmailThread = {
+      id: "s1",
+      historyId: "600",
+      messages: [sent, { ...gmailBounce, threadId: "s1" }, { ...outOfOffice, threadId: "s1" }],
+    };
+    await saveThread(db, userId, USER_EMAIL, thread, { hasParts: false });
+    const rows = await db.messageMeta.findMany({
+      orderBy: { gmailMessageId: "asc" },
+      select: { gmailMessageId: true, isFromUser: true, isAutoReply: true, isBounce: true },
+    });
+    expect(rows).toEqual([
+      { gmailMessageId: outOfOffice.id, isFromUser: false, isAutoReply: true, isBounce: false },
+      { gmailMessageId: gmailBounce.id, isFromUser: false, isAutoReply: false, isBounce: true },
+      { gmailMessageId: "s101", isFromUser: true, isAutoReply: false, isBounce: false },
+    ]);
+  });
+
+  it("queues a sent email that may wait for a reply, like any other (PRD 0005 req. 24)", async () => {
+    const userId = await signedInUser();
+    const toAna = (id: string, threadId: string, date: number) => {
+      const m = msg(id, threadId, { date, from: ME, labels: ["SENT"] });
+      const headers = m.payload!.headers!.map((h) =>
+        h.name === "To" ? { ...h, value: "Ana Souza <ana@empresa.com.br>" } : h,
+      );
+      return { ...m, payload: { ...m.payload, headers } };
+    };
+    const threads = {
+      // Inside the 7-day window: analyzed (PRD 0005 req. 6–7).
+      s1: { id: "s1", historyId: "600", messages: [toAna("s101", "s1", 5)] },
+      // Outside it: stored, no AI call, as D10 did.
+      s2: { id: "s2", historyId: "610", messages: [toAna("s201", "s2", 1)] },
+    };
+    const { deps: d, queued } = deps(fakeGmail(threads));
+    await runFirstSync(userId, d);
+    expect((await threadByGmailId("s1")).analysisState).toBe("PENDING");
+    expect((await threadByGmailId("s2")).analysisState).toBe("NOT_NEEDED");
+    const s1 = await threadByGmailId("s1");
+    expect(queued.map((q) => q.threadId)).toEqual([s1.id]);
   });
 
   it("keeps attachment names that processing stored; a full fetch updates them", async () => {

@@ -4,16 +4,37 @@
 // with no round trip. "Todas" and the category filters show open notes; "Resolvidos"
 // the resolved ones (PRD 0002 req. 13).
 
-import type { ActionKind } from "@/generated/prisma/enums";
-import { boardFilters, type BoardCategory, type BoardFilter } from "./copy";
+import type { ActionKind, FollowUpOutcome } from "@/generated/prisma/enums";
+import type { AwaitingState } from "./awaiting";
+import { boardFilters, type BoardFilter, type BoardNoteCategory } from "./copy";
 import { routes } from "./routes";
 import type { NoteTime } from "./time-saved";
+
+/**
+ * An "Aguardando resposta" post-it's cycle (PRD 0005 req. 2, 11, 25). The state is worked
+ * out on the server when the page loads; null once resolved (the outcome names the tag).
+ */
+export type BoardAwaiting = {
+  state: AwaitingState | null;
+  outcome: FollowUpOutcome;
+  sentAt: string;
+  lastNudgeAt: string | null;
+  dueAt: string;
+  bouncedAt: string | null;
+  autoReplyAt: string | null;
+  waitFor: string;
+  recipient: { name: string | null; email: string; company: string | null };
+  nudgesInThread: number;
+  nudgesOffChannel: number;
+  /** "Copiar e abrir no Gmail" (D91): the connected account's link to the thread. */
+  gmailUrl: string;
+};
 
 /** One note on the board, as the page gets it. Dates are ISO strings (serializable). */
 export type BoardNote = {
   id: string;
   threadId: string;
-  category: BoardCategory;
+  category: BoardNoteCategory;
   /** Marked done: shown under "Resolvidos" only. */
   resolved: boolean;
   /** For the time-saved snackbar: the note's ledger entries added up (PRD 0004 req. 13, D85). */
@@ -33,7 +54,20 @@ export type BoardNote = {
   people: string[];
   /** The gray fallback note after two invalid LLM answers (PRD req. 19). */
   failed: boolean;
+  /** Only on `AWAITING_REPLY` notes. */
+  awaiting?: BoardAwaiting | null;
 };
+
+/** PRD 0005 req. 26: "Todas" shows a waiting post-it only once it's Hora de cobrar or bounced. */
+export function inAll(note: BoardNote): boolean {
+  if (note.category !== "AWAITING_REPLY") return true;
+  return note.awaiting?.state === "DUE" || note.awaiting?.state === "UNDELIVERED";
+}
+
+/** "No seu quadro" (PRD 0005 req. 26): what "Todas" shows. */
+export function onBoardCount(notes: readonly BoardNote[]): number {
+  return filterCounts(notes).ALL;
+}
 
 // ─── The filter in the URL: /quadro?filtro=prazos ────────────────────────────
 
@@ -43,6 +77,7 @@ const FILTER_PARAMS: Record<BoardFilter, string> = {
   NEEDS_ACTION: "acao",
   DEADLINE: "prazos",
   GOOD_TO_KNOW: "para-saber",
+  AWAITING_REPLY: "aguardando",
   RESOLVED: "resolvidos",
 };
 
@@ -81,13 +116,14 @@ export function filterCounts(notes: readonly BoardNote[]): Record<BoardFilter, n
     NEEDS_ACTION: 0,
     DEADLINE: 0,
     GOOD_TO_KNOW: 0,
+    AWAITING_REPLY: 0,
     RESOLVED: 0,
   };
   for (const note of notes) {
     if (note.resolved) {
       counts.RESOLVED += 1;
     } else {
-      counts.ALL += 1;
+      if (inAll(note)) counts.ALL += 1;
       counts[note.category] += 1;
     }
   }
@@ -97,7 +133,7 @@ export function filterCounts(notes: readonly BoardNote[]): Record<BoardFilter, n
 function inFilter(note: BoardNote, filter: BoardFilter): boolean {
   if (filter === "RESOLVED") return note.resolved;
   if (note.resolved) return false;
-  return filter === "ALL" || note.category === filter;
+  return filter === "ALL" ? inAll(note) : note.category === filter;
 }
 
 /** Lowercase, without accents and extra spaces: "Reunião" and "reuniao" match. */

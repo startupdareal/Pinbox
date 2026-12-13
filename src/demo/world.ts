@@ -10,6 +10,7 @@ import type {
   AnalysisState,
   CalendarEventStatus,
   FeedbackKind,
+  FollowUpOutcome,
   LlmCallPurpose,
   NoteCategory,
   NoteOverride,
@@ -119,6 +120,24 @@ export type DemoLlmCall = {
 
 export type DemoBoardSeed = { id: string; name: string; goal: string; pins: string[] };
 
+/** One "Aguardando resposta" cycle (PRD 0005), shaped like a `FollowUp` row and its nudges. */
+export type DemoCycle = {
+  id: string;
+  noteId: string;
+  threadId: string;
+  sentAt: Date;
+  waitFor: string;
+  recipient: { name: string; email: string; company: string | null };
+  /** As seeded; the visitor's "Já cobrei por outro canal" clicks are in state.ts. */
+  nudges: { id: string; at: Date; offChannel: boolean }[];
+  /** The demo's fixed "Cobrar" text (req. 41). */
+  nudgeText: string;
+  autoReplyAt: Date | null;
+  /** ANSWERED with `answeredAt`, else OPEN; the visitor's ✓ and 👎 close it (views.ts). */
+  outcome: Extract<FollowUpOutcome, "OPEN" | "ANSWERED">;
+  answeredAt: Date | null;
+};
+
 export type DemoWorld = {
   /** When the demo was opened: the seed's dates are relative to it. */
   builtAt: Date;
@@ -129,6 +148,7 @@ export type DemoWorld = {
   /** Feedback already in the seed (resolved and rejected notes). */
   feedback: DemoFeedback[];
   llmCalls: DemoLlmCall[];
+  cycles: DemoCycle[];
   dailySummary: { text: string; periodStart: Date };
   board: DemoBoardSeed;
   firstSyncAt: Date;
@@ -219,7 +239,10 @@ export function buildWorld(now: Date): DemoWorld {
         reasons,
         at: actedAt.toISOString(),
       });
-    if (note.status === "DONE") addFeedback("DONE", note.category, []);
+    // An answered cycle resolves its note by itself: no click to record.
+    if (note.status === "DONE" && note.category !== "AWAITING_REPLY") {
+      addFeedback("DONE", note.category, []);
+    }
     if (note.status === "REJECTED") addFeedback("REJECTED", note.category, note.rejectReasons);
     if (note.override === "NOT_IMPORTANT") addFeedback("NOT_IMPORTANT", note.llmCategory, []);
 
@@ -281,9 +304,35 @@ export function buildWorld(now: Date): DemoWorld {
     });
   }
 
+  const cycles = data.followUps.flatMap((seed, i): DemoCycle[] => {
+    const threadId = threadIds.get(seed.gmailThreadId);
+    const thread = threads.find((t) => t.id === threadId);
+    if (!thread?.noteId) return [];
+    return [
+      {
+        id: demoId(7, i + 1),
+        noteId: thread.noteId,
+        threadId: thread.id,
+        sentAt: seed.sentAt,
+        waitFor: seed.waitFor,
+        recipient: {
+          name: seed.recipient.name,
+          email: seed.recipient.email,
+          company: seed.recipient.company ?? null,
+        },
+        nudges: seed.nudges.map((n, j) => ({ ...n, id: demoId(8, (i + 1) * 100 + j) })),
+        nudgeText: seed.nudgeText,
+        autoReplyAt: seed.autoReplyAt ?? null,
+        outcome: seed.answeredAt ? "ANSWERED" : "OPEN",
+        answeredAt: seed.answeredAt ?? null,
+      },
+    ];
+  });
+
   return {
     builtAt: now,
     threads,
+    cycles,
     notes,
     events,
     contacts: [...contacts.values()],

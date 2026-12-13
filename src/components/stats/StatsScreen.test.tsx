@@ -38,12 +38,14 @@ function rejections(): StatsData["rejections"] {
       NEEDS_ACTION: zero(),
       DEADLINE: { WRONG_CATEGORY: 1, BAD_SUMMARY: 0, OUT_OF_PERIOD: 0 },
       GOOD_TO_KNOW: zero(),
+      AWAITING_REPLY: { WRONG_CATEGORY: 1, BAD_SUMMARY: 0, OUT_OF_PERIOD: 0 },
     },
     byCategory: {
       NEEDS_REPLY: { rejected: 4, postIts: 42 },
       NEEDS_ACTION: { rejected: 0, postIts: 0 },
       DEADLINE: { rejected: 1, postIts: 10 },
       GOOD_TO_KNOW: { rejected: 0, postIts: 0 },
+      AWAITING_REPLY: { rejected: 1, postIts: 12 },
     },
     recent: [
       {
@@ -120,7 +122,9 @@ function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
         postIts: 52,
         resolved: 40,
         dates: 12,
+        awaiting: null,
       },
+      closed: null,
       trust: {
         created: 55,
         rejected: 3,
@@ -582,7 +586,7 @@ describe("Rejeitados (req. 36–39)", () => {
         .map((h) => h.textContent),
     ).toEqual([
       "Categoria",
-      "Categorizado errado",
+      'Categorizado erradoou "Eu não esperava resposta"',
       "Resumo não estava bom",
       "Fora do período",
       "Taxa de rejeição",
@@ -599,6 +603,31 @@ describe("Rejeitados (req. 36–39)", () => {
     expect(action.querySelector("[data-cell]")).toHaveTextContent("·");
     expect(action.querySelector("[data-cell]")).toHaveClass("bg-gray-300");
     expect(action).toHaveTextContent("0,0% · 0 de 0");
+  });
+
+  it("adds the Aguardando row, divided by the cycles started (PRD 0005 req. 39)", () => {
+    renderRejected();
+    const table = screen.getByRole("table", { name: "Onde a IA erra" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
+      "Precisa responder",
+      "Precisa de ação",
+      "Prazos",
+      "Para saber",
+      "Aguardando",
+    ]);
+    const awaiting = rows[4];
+    expect([...awaiting.querySelectorAll("[data-cell]")].map((c) => c.textContent)).toEqual([
+      "1",
+      "·",
+      "·",
+    ]);
+    expect(awaiting).toHaveTextContent("8,3% · 1 de 12");
+    // The second line is regular 12 px under the reason's name.
+    expect(screen.getByText('ou "Eu não esperava resposta"')).toHaveClass(
+      "text-body-xss",
+      "font-normal",
+    );
   });
 
   it("warns with fewer than 10 rejections and counts the old ones in a footnote", () => {
@@ -646,6 +675,89 @@ describe("Rejeitados (req. 36–39)", () => {
 
   it("has no axe violations", async () => {
     const { container } = renderRejected();
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe("Visão geral: Aguardando resposta (PRD 0005 req. 35–36)", () => {
+  const closed = {
+    started: 11,
+    answered: 8,
+    nudgesMade: 17,
+    nudgesWorked: 12,
+    fewNudges: false,
+    meanAnswerDays: 2.1,
+  };
+  function withAwaiting(overrides: Partial<StatsData["overview"]> = {}) {
+    const d = data({ closed, ...overrides });
+    d.overview.coverage = {
+      ...d.overview.coverage,
+      awaiting: { started: 11, answered: 8 },
+      postIts: 52 + 11,
+      resolved: 40 + 9,
+    };
+    return d;
+  }
+
+  it("adds the fifth tile with a black square, and counts the cycles in the line", () => {
+    renderStats({ data: withAwaiting() });
+    const coverage = screen.getByRole("region", { name: "O que não passou batido" });
+    const tiles = within(coverage).getAllByRole("listitem");
+    expect(tiles).toHaveLength(5);
+    expect(tiles[4]).toHaveTextContent(
+      "Aguardando resposta11de quem você esperava retorno · 8 já responderam",
+    );
+    expect(tiles[4].querySelector("[aria-hidden]")).toHaveClass("bg-black");
+    expect(coverage).toHaveTextContent("49 de 63 post-its resolvidos");
+    expect(coverage.querySelector("ul")).toHaveClass(
+      "grid-cols-[repeat(auto-fit,minmax(180px,1fr))]",
+    );
+  });
+
+  it("shows 'Conversas que você fechou' with the design's numbers, below Coverage", () => {
+    renderStats({ data: withAwaiting() });
+    const row = screen.getByRole("region", { name: "Conversas que você fechou" });
+    expect(row).toHaveTextContent(
+      "E-mails que você enviou e que esperavam retorno, neste período.",
+    );
+    expect(row).toHaveTextContent("Respostas recebidas8 de 11conversas que tiveram retorno");
+    expect(row).toHaveTextContent(
+      "Cobranças que funcionaram71%12 de 17 tiveram resposta em até 7 dias",
+    );
+    expect(row).toHaveTextContent("Tempo de resposta2,1 diasem média, para responderem você");
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Conversas que você fechou")).toBe(
+      headings.indexOf("O que não passou batido") + 1,
+    );
+  });
+
+  it("shows '3 de 4' under 5 follow-ups, and '—' with no answers", () => {
+    renderStats({
+      data: withAwaiting({
+        closed: {
+          ...closed,
+          nudgesMade: 4,
+          nudgesWorked: 3,
+          fewNudges: true,
+          meanAnswerDays: null,
+        },
+      }),
+    });
+    const row = screen.getByRole("region", { name: "Conversas que você fechou" });
+    expect(row).toHaveTextContent("Cobranças que funcionaram3 de 4tiveram resposta em até 7 dias");
+    expect(row).toHaveTextContent("Tempo de resposta—em média");
+  });
+
+  it("hides both when the switch is off", () => {
+    renderStats();
+    expect(screen.queryByText("Aguardando resposta")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Conversas que você fechou" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = renderStats({ data: withAwaiting() });
     await expectNoAxeViolations(container);
   });
 });

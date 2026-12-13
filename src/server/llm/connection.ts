@@ -18,6 +18,7 @@ import { LlmProvider as Providers } from "@/generated/prisma/enums";
 import { llmAddressMessage, llmErrorMessage, llmFieldMessage, llmTimeoutMessage } from "@/lib/copy";
 import { DecryptionError, secrets, type SecretBox } from "../crypto/encryption";
 import { getDb } from "../db";
+import { recordOnce } from "../funnel/server-events";
 import { log as rootLog, type Logger } from "../log";
 import { LlmError } from "./errors";
 import { generateJson, LOCAL_PROVIDERS } from "./gateway";
@@ -81,7 +82,8 @@ export type ConnectionView = {
   lastCheckedAt: Date | null;
 };
 
-type Db = Pick<PrismaClient, "llmConnection">;
+// funnelEvent is optional so callers that only manage the connection needn't pass it.
+type Db = Pick<PrismaClient, "llmConnection"> & Partial<Pick<PrismaClient, "funnelEvent">>;
 
 export type ConnectionDeps = {
   db: Db;
@@ -253,6 +255,13 @@ export async function saveConnection(
     update: fields,
   });
   deps.log.info("llm connection saved", { userId, provider: config.provider });
+  // The admin funnel's "Conectaram uma IA" (PRD 0006 req. 16, D134): the first time only.
+  const { funnelEvent } = deps.db;
+  if (funnelEvent) {
+    await recordOnce({ funnelEvent }, userId, "AI_CONNECTED", deps.now()).catch((error: unknown) =>
+      deps.log.warn("could not record AI_CONNECTED", { userId, err: error }),
+    );
+  }
   return result;
 }
 

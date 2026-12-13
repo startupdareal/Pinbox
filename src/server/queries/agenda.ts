@@ -8,7 +8,7 @@ import {
   type AgendaEvent,
   type AgendaParams,
 } from "@/lib/agenda";
-import type { BoardCategory } from "@/lib/copy";
+import { agendaCategory, type BoardCategory } from "@/lib/copy";
 import { addDays, localDay } from "@/lib/local-day";
 import { requireUser } from "../auth/session";
 import { buildIcs, icsFileName } from "../calendar/ics";
@@ -51,12 +51,7 @@ const select = {
 type Row = Prisma.CalendarEventGetPayload<{ select: typeof select }>;
 
 function toEvent(row: Row): AgendaEvent {
-  const category: BoardCategory =
-    row.note.category !== "SKIPPED"
-      ? row.note.category
-      : row.note.llmCategory !== "SKIPPED"
-        ? row.note.llmCategory
-        : "GOOD_TO_KNOW";
+  const category: BoardCategory = agendaCategory(row.note.category, row.note.llmCategory);
   return {
     id: row.id,
     title: row.title,

@@ -6,6 +6,8 @@ import {
   filterParam,
   matchesSearch,
   normalizeSearch,
+  onBoardCount,
+  type BoardAwaiting,
   type BoardNote,
 } from "./board";
 import { boardFilters } from "./copy";
@@ -52,6 +54,55 @@ describe("the filter in the URL (PRD req. 24)", () => {
   });
 });
 
+function awaitingNote(state: BoardAwaiting["state"], sortAt = "2026-12-09T10:00:00.000Z") {
+  return note({
+    category: "AWAITING_REPLY",
+    sortAt,
+    awaiting: {
+      state,
+      outcome: state === "UNDELIVERED" ? "BOUNCED" : "OPEN",
+      sentAt: "2026-12-03T13:00:00.000Z",
+      lastNudgeAt: null,
+      dueAt: "2026-12-08T13:00:00.000Z",
+      bouncedAt: null,
+      autoReplyAt: null,
+      waitFor: "a proposta revisada",
+      recipient: { name: "Tomás Ibarra", email: "t@n.example", company: null },
+      nudgesInThread: 0,
+      nudgesOffChannel: 0,
+      gmailUrl: "https://mail.google.com/mail/u/0/#all/abc",
+    },
+  });
+}
+
+describe("Aguardando post-its (PRD 0005 req. 26)", () => {
+  const waiting = awaitingNote("WAITING");
+  const due = awaitingNote("DUE", "2026-12-08T13:00:00.000Z");
+  const bounced = awaitingNote("UNDELIVERED", "2026-12-04T13:00:00.000Z");
+  const incoming = note({ sortAt: "2026-12-05T10:00:00.000Z" });
+  const notes = [waiting, due, bounced, incoming];
+
+  it("shows only Hora de cobrar and Não foi entregue in Todas, sorted with the others", () => {
+    expect(boardView(notes, "ALL", "").notes.map((n) => n.id)).toEqual([
+      due.id,
+      incoming.id,
+      bounced.id,
+    ]);
+  });
+
+  it("lists every open one under Aguardando and counts Todas as shown", () => {
+    const view = boardView(notes, "AWAITING_REPLY", "");
+    expect(view.notes).toHaveLength(3);
+    expect(view.counts.AWAITING_REPLY).toBe(3);
+    expect(view.counts.ALL).toBe(3);
+    expect(onBoardCount(notes)).toBe(3);
+  });
+
+  it("keeps the filter in the URL as ?filtro=aguardando", () => {
+    expect(filterParam("AWAITING_REPLY")).toBe("aguardando");
+  });
+});
+
 describe("filterCounts", () => {
   it("counts each category and the total", () => {
     const notes = [
@@ -68,6 +119,7 @@ describe("filterCounts", () => {
       NEEDS_ACTION: 0,
       DEADLINE: 1,
       GOOD_TO_KNOW: 1,
+      AWAITING_REPLY: 0,
       RESOLVED: 1,
     });
   });
@@ -141,6 +193,7 @@ describe("boardView", () => {
       NEEDS_ACTION: 0,
       DEADLINE: 1,
       GOOD_TO_KNOW: 0,
+      AWAITING_REPLY: 0,
       RESOLVED: 0,
     });
   });

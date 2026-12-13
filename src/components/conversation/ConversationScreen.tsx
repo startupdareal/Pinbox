@@ -1,15 +1,33 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import {
+  awaitingCopy,
+  awaitingTag,
+  conversationAwaitingCopy,
+  conversationSentLine,
+  resolvedAwaitingTag,
+} from "@/lib/awaiting-copy";
+import { waitingSince } from "@/lib/awaiting";
 import { conversationDetails, noteCopy, noteTag } from "@/lib/copy";
 import { cx } from "@/lib/cx";
-import { formatAgoInline, formatDateRange, formatDueDate, initials } from "@/lib/format";
+import {
+  formatAgoInline,
+  formatDateRange,
+  formatDayMonth,
+  formatDueDate,
+  initials,
+} from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { ConversationData } from "@/server/queries/conversation";
 import { categoryTagTone } from "../board/Note";
-import { Tag } from "../ui/Tag";
+import { HourglassIcon } from "../icons";
+import { Tag, type TagTone } from "../ui/Tag";
 
 // The conversation page's header and main column (PRD req. 32, 33, 35; task 7.2), as on
 // the design's "Resumo da conversa" screen. Sections with nothing in them are left out.
+//
+// v5 (PRD 0005 req. 31, D118): an "Aguardando resposta" thread gets the state tag, a dashed
+// box with when it was sent, what the user waits for and "Cobrar", and "O que você pediu".
 
 export const conversationCopy = {
   pageTitle: "Resumo da conversa",
@@ -64,13 +82,36 @@ export type ConversationScreenProps = {
   now: string;
   /** The side column (7.3). */
   aside?: ReactNode;
+  /** "Cobrar" and its dialog on an open Aguardando thread (a client component). */
+  nudge?: ReactNode;
 };
+
+/** The header tag of an Aguardando thread (PRD 0005 req. 11). */
+function awaitingHeaderTag(
+  awaiting: NonNullable<ConversationData["awaiting"]>,
+  now: Date,
+  timeZone: string,
+): { text: string; tone: TagTone; className?: string } {
+  const bordered = { tone: "white" as const, className: "border border-black" };
+  if (!awaiting.state) return { text: resolvedAwaitingTag(awaiting.outcome), ...bordered };
+  const since = waitingSince({
+    sentAt: new Date(awaiting.sentAt),
+    lastNudgeAt: awaiting.lastNudgeAt ? new Date(awaiting.lastNudgeAt) : null,
+  });
+  const text = awaitingTag(awaiting.state, since, now, timeZone);
+  if (awaiting.state === "DUE") return { text, tone: "orange" };
+  if (awaiting.state === "UNDELIVERED") return { text, tone: "error" };
+  return { text, ...bordered };
+}
+
+const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("pt-BR") + text.slice(1);
 
 export function ConversationScreen({
   conversation: c,
   timeZone,
   now,
   aside,
+  nudge,
 }: ConversationScreenProps) {
   const at = new Date(now);
   const skipped = c.category === "SKIPPED";
@@ -82,6 +123,13 @@ export function ConversationScreen({
     lastMessage: formatAgoInline(new Date(c.lastMessageAt), at, timeZone),
   });
   const dueDate = c.dueDate ? new Date(`${c.dueDate}T00:00:00Z`) : null;
+  const awaiting = c.awaiting;
+  const tag = awaiting
+    ? awaitingHeaderTag(awaiting, at, timeZone)
+    : {
+        text: noteTag({ category: c.category, dueDate, actionKind: c.actionKind }),
+        tone: categoryTagTone[c.category],
+      };
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -94,12 +142,36 @@ export function ConversationScreen({
       </Link>
 
       <header className="flex flex-col gap-2">
-        <Tag tone={categoryTagTone[c.category]} className="self-start">
-          {noteTag({ category: c.category, dueDate, actionKind: c.actionKind })}
+        <Tag tone={tag.tone} className={cx("self-start", "className" in tag && tag.className)}>
+          {tag.text}
         </Tag>
         <h1 className="text-heading-h4 break-words">{c.title}</h1>
         <p className="text-body-s font-medium">{details}</p>
       </header>
+
+      {awaiting && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-m border-2 border-dashed border-black py-4 pr-4 pl-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <HourglassIcon aria-hidden="true" className="flex-none" />
+            <div className="flex min-w-0 flex-col">
+              <span className="text-body-m font-bold">
+                {conversationSentLine(
+                  {
+                    state: awaiting.state,
+                    sentAt: new Date(awaiting.sentAt),
+                    nudgesInThread: awaiting.nudgesInThread,
+                    nudgesOffChannel: awaiting.nudgesOffChannel,
+                  },
+                  at,
+                  timeZone,
+                )}
+              </span>
+              <span className="text-body-s">{awaitingCopy.waitingFor(awaiting.waitFor)}</span>
+            </div>
+          </div>
+          {awaiting.state && awaiting.state !== "UNDELIVERED" && nudge}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-start gap-10">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-10">
@@ -107,7 +179,7 @@ export function ConversationScreen({
             aria-labelledby="in-short"
             className={cx(
               "flex flex-col gap-2 rounded-m p-6",
-              c.failed ? "bg-gray-400" : "bg-primary",
+              c.failed || awaiting ? "bg-gray-400" : "bg-primary",
             )}
           >
             <h2 id="in-short" className="font-display text-content-s">
@@ -120,6 +192,22 @@ export function ConversationScreen({
               </p>
             )}
           </section>
+
+          {awaiting && (
+            <section aria-labelledby="asked" className="flex flex-col gap-4">
+              <SectionHeading id="asked">{conversationAwaitingCopy.asked}</SectionHeading>
+              <ul className="flex flex-col gap-2">
+                <li className="flex flex-col gap-1 rounded-m bg-gray-400 px-6 py-4">
+                  <span className="text-body-m font-bold">{capitalize(awaiting.waitFor)}</span>
+                  <span className="text-body-s">
+                    {conversationAwaitingCopy.askedOn(
+                      formatDayMonth(new Date(awaiting.sentAt), timeZone, at),
+                    )}
+                  </span>
+                </li>
+              </ul>
+            </section>
+          )}
 
           {c.waitingOnYou.length > 0 && (
             <section aria-labelledby="waiting" className="flex flex-col gap-4">

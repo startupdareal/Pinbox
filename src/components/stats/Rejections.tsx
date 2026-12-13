@@ -1,24 +1,28 @@
 // Stats › "Rejeitados" (PRD 0002 req. 36–39; tasks 7.2–7.3): the intro, the four tiles, the
-// "Onde a IA erra" matrix with the rates, and the 20 most recent rejections.
+// "Onde a IA erra" matrix with the rates, and the 20 most recent rejections. v5 adds the
+// "Aguardando" row (its rejections ÷ cycles started) and "Eu não esperava resposta" under the
+// first reason, the label that reason has on those post-its (PRD 0005 req. 39).
 
 import Link from "next/link";
-import type { BoardCategory } from "@/lib/copy";
+import { awaitingCopy } from "@/lib/awaiting-copy";
+import { categoryLabel, isBoardCategory } from "@/lib/copy";
 import { matrixShade } from "@/lib/charts";
 import { formatNumber } from "@/lib/format";
 import { REJECT_REASONS, rejectReasonLabel } from "@/lib/reject";
 import { routes } from "@/lib/routes";
-import { formatPercent, REJECTION_CATEGORIES, rejectionWhen } from "@/lib/stats";
+import { formatPercent, REJECTION_ROWS, rejectionWhen, type RejectionRow } from "@/lib/stats";
 import type { StatsData } from "@/server/queries/stats";
 import { StatTile } from "./StatTile";
 
 /** Fewer rejections than this and the numbers get a warning (req. 38). */
 export const LOW_DATA_REJECTIONS = 10;
 
-const categoryName: Record<BoardCategory, string> = {
+const categoryName: Record<RejectionRow, string> = {
   NEEDS_REPLY: "Precisa responder",
   NEEDS_ACTION: "Precisa de ação",
   DEADLINE: "Prazos",
   GOOD_TO_KNOW: "Para saber",
+  AWAITING_REPLY: "Aguardando",
 };
 
 const rejections = (n: number) => (n === 1 ? "1 rejeição" : `${formatNumber(n)} rejeições`);
@@ -43,6 +47,7 @@ export const rejectionsCopy = {
     BAD_SUMMARY: "Resumo não estava bom",
     OUT_OF_PERIOD: "Fora do período",
   },
+  awaitingReason: `ou "${awaitingCopy.rejectReason}"`,
   rate: "Taxa de rejeição",
   rateOf: (rejected: number, postIts: number) =>
     `${formatNumber(rejected)} de ${formatNumber(postIts)}`,
@@ -66,7 +71,7 @@ export function Rejections({ data }: { data: StatsData }) {
   const now = new Date(data.now);
   const maxCell = Math.max(
     1,
-    ...REJECTION_CATEGORIES.flatMap((c) => REJECT_REASONS.map((reason) => r.matrix[c][reason])),
+    ...REJECTION_ROWS.flatMap((c) => REJECT_REASONS.map((reason) => r.matrix[c][reason])),
   );
 
   return (
@@ -121,6 +126,11 @@ export function Rejections({ data }: { data: StatsData }) {
                 {REJECT_REASONS.map((reason) => (
                   <th key={reason} scope="col" className="w-[16%] border-b border-gray-600 p-2">
                     {rejectionsCopy.reasonColumn[reason]}
+                    {reason === "WRONG_CATEGORY" && (
+                      <span className="block text-body-xss font-normal">
+                        {rejectionsCopy.awaitingReason}
+                      </span>
+                    )}
                   </th>
                 ))}
                 <th scope="col" className="w-[30%] border-b border-gray-600 py-2 pl-4 text-left">
@@ -129,7 +139,7 @@ export function Rejections({ data }: { data: StatsData }) {
               </tr>
             </thead>
             <tbody>
-              {REJECTION_CATEGORIES.map((category) => {
+              {REJECTION_ROWS.map((category) => {
                 const { rejected, postIts } = r.byCategory[category];
                 const rate = postIts > 0 ? Math.min(100, (rejected / postIts) * 100) : 0;
                 return (
@@ -233,7 +243,9 @@ export function Rejections({ data }: { data: StatsData }) {
                       )}
                     </th>
                     <td className={bodyCell}>
-                      {row.category === "SKIPPED" ? "Ignorado" : categoryName[row.category]}
+                      {isBoardCategory(row.category)
+                        ? categoryName[row.category]
+                        : categoryLabel[row.category]}
                     </td>
                     <td className={`${bodyCell} pr-6`}>
                       {row.reasons.length === 0 ? (

@@ -42,6 +42,8 @@ describe("database schema", () => {
       dailySummaryTime: "08:00",
       aiLanguage: "PT_BR",
       tiltNotes: true,
+      showAwaitingReply: true,
+      followUpAfterBusinessDays: 3,
     });
   });
 
