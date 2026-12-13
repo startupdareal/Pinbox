@@ -9,7 +9,10 @@ export function createTestDb(): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString: TEST_DATABASE_URL }) });
 }
 
-/** Empties every table. Cascades from users reach everything else. */
+/**
+ * Empties every table. Cascades from users reach everything else, except the admin tables
+ * that outlive their users on purpose (PRD 0006, D161).
+ */
 export async function resetTestDb(db: PrismaClient): Promise<void> {
-  await db.$executeRawUnsafe('TRUNCATE TABLE "users" CASCADE');
+  await db.$executeRawUnsafe('TRUNCATE TABLE "users", "admin_access_logs" CASCADE');
 }

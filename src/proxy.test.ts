@@ -1,6 +1,15 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
-import { config, hasSessionCookie, isPublicPath, proxy } from "./proxy";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const isStaffSessionToken = vi.fn();
+vi.mock("@/server/admin/proxy-staff", () => ({ isStaffSessionToken }));
+
+const { config, hasSessionCookie, isPublicPath, proxy, NOT_FOUND_PATH } = await import("./proxy");
+
+// Braces: a function returned from beforeEach would run as its teardown.
+beforeEach(() => {
+  isStaffSessionToken.mockReset();
+});
 
 function request(path: string, cookie?: string) {
   return new NextRequest(`http://localhost:3000${path}`, {
@@ -16,8 +25,8 @@ describe("proxy", () => {
     "/contatos",
     "/quadros/novo",
     "/configuracoes",
-  ])("sends a visitor without a session from %s to /entrar", (path) => {
-    const response = proxy(request(path));
+  ])("sends a visitor without a session from %s to /entrar", async (path) => {
+    const response = await proxy(request(path));
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("http://localhost:3000/entrar");
   });
@@ -26,8 +35,8 @@ describe("proxy", () => {
     "authjs.session-token=abc",
     "__Secure-authjs.session-token=abc",
     "other=1; authjs.session-token=abc",
-  ])("lets a request with a session cookie through (%s)", (cookie) => {
-    const response = proxy(request("/quadro", cookie));
+  ])("lets a request with a session cookie through (%s)", async (cookie) => {
+    const response = await proxy(request("/quadro", cookie));
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
@@ -40,9 +49,11 @@ describe("proxy", () => {
     expect(hasSessionCookie(request("/quadro", "authjs.csrf-token=abc"))).toBe(false);
   });
 
-  it("always lets the login page through", () => {
-    expect(proxy(request("/entrar")).headers.get("location")).toBeNull();
-    expect(proxy(request("/entrar?error=OAuthCallbackError")).headers.get("location")).toBeNull();
+  it("always lets the login page through", async () => {
+    expect((await proxy(request("/entrar"))).headers.get("location")).toBeNull();
+    expect(
+      (await proxy(request("/entrar?error=OAuthCallbackError"))).headers.get("location"),
+    ).toBeNull();
   });
 
   it("treats only /entrar as public, not lookalikes", () => {
@@ -77,5 +88,49 @@ describe("proxy matcher", () => {
     "/video/pinbox-reel.pt-BR.vtt",
   ])("skips %s", (path) => {
     expect(matcher.test(path)).toBe(false);
+  });
+});
+
+describe("proxy: /admin (PRD 0006 req. 2, D129)", () => {
+  const notFound = "http://localhost:3000" + NOT_FOUND_PATH;
+  const rewrittenTo = (response: Response) => response.headers.get("x-middleware-rewrite");
+
+  it.each(["/admin", "/admin/usuarios", "/admin/usuarios?q=ana"])(
+    "rewrites %s to the 404 without a session cookie, and reads nothing",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(rewrittenTo(response)).toBe(notFound);
+      expect(response.headers.get("location")).toBeNull();
+      expect(isStaffSessionToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rewrites to the 404 for a session that isn't staff (or expired)", async () => {
+    isStaffSessionToken.mockResolvedValue(false);
+    const response = await proxy(request("/admin", "authjs.session-token=abc"));
+    expect(isStaffSessionToken).toHaveBeenCalledWith("abc");
+    expect(rewrittenTo(response)).toBe(notFound);
+  });
+
+  it("rewrites to the 404 when the check fails", async () => {
+    isStaffSessionToken.mockImplementation(async () => {
+      throw new Error("db down");
+    });
+    const response = await proxy(request("/admin", "__Secure-authjs.session-token=abc"));
+    expect(isStaffSessionToken).toHaveBeenCalledWith("abc");
+    expect(rewrittenTo(response)).toBe(notFound);
+  });
+
+  it("lets staff through", async () => {
+    isStaffSessionToken.mockResolvedValue(true);
+    const response = await proxy(request("/admin/usuarios", "authjs.session-token=abc"));
+    expect(rewrittenTo(response)).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("doesn't treat look-alike paths as admin", async () => {
+    const response = await proxy(request("/administracao"));
+    expect(response.status).toBe(307);
+    expect(isStaffSessionToken).not.toHaveBeenCalled();
   });
 });

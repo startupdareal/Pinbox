@@ -45,6 +45,7 @@ model User {
   llmCalls       LlmCall[]
   timeEntries    TimeSavedEntry[]
   followUps      FollowUp[]
+  staffMember    StaffMember?
 
   @@map("users")
 }
@@ -762,4 +763,52 @@ enum LlmCallPurpose {
   TEST
   /// The "Cobrar resposta" text (PRD 0005 req. 27). The text itself is never stored.
   NUDGE
+}
+
+// ─── Admin area (PRD 0006) ──────────────────────────────────────────────────
+
+/// A Pinbox staff member (PRD 0006 req. 1). Their normal Pinbox account is what makes them
+/// staff. Granted with `pnpm admin:grant`, never in the UI.
+model StaffMember {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @unique @map("user_id") @db.Uuid
+  role      StaffRole
+  /// Who granted it: "cli" in this version (D160).
+  createdBy String    @map("created_by")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("staff_members")
+}
+
+enum StaffRole {
+  ADMIN
+  SUPPORT
+}
+
+/// Every look at the admin area (PRD 0006 req. 3). Written before any data is returned.
+/// Plain IDs, no foreign keys, so a row outlives both accounts (D161). Kept 2 years.
+model AdminAccessLog {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  staffUserId  String      @map("staff_user_id") @db.Uuid
+  action       AdminAction
+  targetUserId String?     @map("target_user_id") @db.Uuid
+  at           DateTime    @default(now()) @db.Timestamptz(3)
+  /// Truncated before it's written: /24 for IPv4, /48 for IPv6. Null when unknown.
+  ip           String?
+
+  @@index([staffUserId, at])
+  @@index([at])
+  @@map("admin_access_logs")
+}
+
+enum AdminAction {
+  VIEW_KPIS
+  /// Stores no search text.
+  SEARCH_USERS
+  VIEW_USER
+  RESYNC_USER
+  DELETE_USER
 }
