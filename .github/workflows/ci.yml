@@ -73,3 +73,7 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # The 404's display fonts stay off every other page (PRD 0007, D173).
+      - name: Display fonts only on the 404
+        run: pnpm check:fonts

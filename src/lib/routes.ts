@@ -29,6 +29,13 @@ const paths = {
   settings: "/configuracoes",
 } as const;
 
+/**
+ * The signed-in app's paths (and everything under them). The proxy sends a visitor without
+ * a session from these to /entrar; any other address gets the 404 (PRD 0007, D171).
+ * tests/guards/protected-paths.test.ts keeps this in step with the folders in src/app/(app).
+ */
+export const APP_PATHS: readonly string[] = Object.values(paths);
+
 export const routes = {
   login: "/entrar",
   /** Public: what Pinbox does with your data (PRD 0006 req. 32, D158). */

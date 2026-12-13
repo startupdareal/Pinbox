@@ -1,5 +1,9 @@
 // Optimistic sign-in check, before a page renders (Next 16 "proxy", formerly middleware).
 //
+// Only the app's own pages (APP_PATHS) send a visitor without a session to /entrar. Every
+// other address goes through: the login, privacy and demo pages, and anything that doesn't
+// exist, which gets the 404 signed in or not (PRD 0007, D171).
+//
 // It only looks for the Auth.js session cookie: no database call, because the proxy runs
 // on every request, prefetches included. A cookie can be expired or forged, so this is a
 // convenience, not security: requireUser() (src/server/auth/session.ts) validates the
@@ -11,21 +15,15 @@
 // checks again in every admin page and action.
 
 import { NextResponse, type NextRequest } from "next/server";
-import { ADMIN_BASE, DEMO_BASE, routes } from "@/lib/routes";
+import { ADMIN_BASE, APP_PATHS, routes } from "@/lib/routes";
 import { isStaffSessionToken } from "@/server/admin/proxy-staff";
 
 /** Auth.js's cookie names, plain on http://localhost and __Secure- on https. */
 export const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"];
 
-/**
- * Pages anyone may open. Everything else matched below needs a session. The demo runs on
- * made-up data in the browser and never reads the database. The privacy page is linked
- * from the login page.
- */
-const PUBLIC_PATHS = [routes.login, routes.privacy, DEMO_BASE];
-
-export function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+/** True for the signed-in app's pages, which need a session (not look-alikes such as /quadrox). */
+export function needsSignIn(pathname: string): boolean {
+  return APP_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 export function hasSessionCookie(request: NextRequest): boolean {
@@ -62,10 +60,10 @@ async function adminProxy(request: NextRequest): Promise<NextResponse> {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (isAdminPath(request.nextUrl.pathname)) return adminProxy(request);
-  if (isPublicPath(request.nextUrl.pathname) || hasSessionCookie(request)) {
-    return NextResponse.next();
+  if (needsSignIn(request.nextUrl.pathname) && !hasSessionCookie(request)) {
+    return NextResponse.redirect(new URL(routes.login, request.url));
   }
-  return NextResponse.redirect(new URL(routes.login, request.url));
+  return NextResponse.next();
 }
 
 export const config = {

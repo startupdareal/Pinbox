@@ -7,15 +7,14 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/", destination: "/quadro", permanent: false }];
   },
-  // The landing page's video, poster and captions (PRD 0003, D66). Next serves public/ with
-  // max-age=0, so set a year: a changed video gets a new file name, never a new body.
+  // Next serves public/ with max-age=0, so these get a year: a changed file gets a new
+  // name, never a new body. The landing page's video, poster and captions (PRD 0003, D66),
+  // and the mascot's generated SVGs (PRD 0007 req. 1).
   async headers() {
-    return [
-      {
-        source: "/video/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-      },
-    ];
+    return ["/video/:path*", "/mascot/:path*"].map((source) => ({
+      source,
+      headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+    }));
   },
   partialPrefetching: true,
   logging: {

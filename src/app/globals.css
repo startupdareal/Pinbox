@@ -145,6 +145,9 @@
   /* ─── Layout ─────────────────────────────────────────────── */
   /* Below this width the sidebar stacks above the content (PRD req. 67). */
   --breakpoint-nav: 50rem;
+  /* The 404 puts its text and mascot panel side by side from here (PRD 0007): 560 + 520 +
+     the 32 px gap + 2 × 48 px padding = 1208 px. */
+  --breakpoint-wide: 75.5rem;
 }
 
 @layer base {
