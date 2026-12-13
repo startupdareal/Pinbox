@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const isStaffSessionToken = vi.fn();
 vi.mock("@/server/admin/proxy-staff", () => ({ isStaffSessionToken }));
 
-const { config, hasSessionCookie, isPublicPath, proxy, NOT_FOUND_PATH } = await import("./proxy");
+const { config, hasSessionCookie, needsSignIn, proxy, NOT_FOUND_PATH } = await import("./proxy");
 
 // Braces: a function returned from beforeEach would run as its teardown.
 beforeEach(() => {
@@ -24,7 +24,11 @@ describe("proxy", () => {
     "/conversa/t1",
     "/contatos",
     "/quadros/novo",
+    "/quadros/b1",
     "/configuracoes",
+    "/stats",
+    "/agenda",
+    "/agenda/e1/ics",
   ])("sends a visitor without a session from %s to /entrar", async (path) => {
     const response = await proxy(request(path));
     expect(response.status).toBe(307);
@@ -56,19 +60,32 @@ describe("proxy", () => {
     ).toBeNull();
   });
 
-  it("lets anyone read the privacy page (D158)", async () => {
-    expect((await proxy(request("/privacidade"))).headers.get("location")).toBeNull();
-    expect(isPublicPath("/privacidadex")).toBe(false);
+  it("lets anyone read the privacy page (D158) and open the demo", async () => {
+    for (const path of ["/privacidade", "/demo", "/demo/quadro"]) {
+      expect((await proxy(request(path))).headers.get("location")).toBeNull();
+    }
   });
 
-  it("treats only /entrar as public, not lookalikes", () => {
-    expect(isPublicPath("/entrar")).toBe(true);
-    expect(isPublicPath("/entrarx")).toBe(false);
-    // The demo runs on made-up data in the browser.
-    expect(isPublicPath("/demo")).toBe(true);
-    expect(isPublicPath("/demo/quadro")).toBe(true);
-    expect(isPublicPath("/demonstracao")).toBe(false);
-    expect(isPublicPath("/quadro")).toBe(false);
+  it.each(["/uma-rota-que-nao-existe", "/quadrox", "/a/b/c", "/_nao-encontrado"])(
+    "lets a visitor without a session reach the 404 for %s (PRD 0007, D171)",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+    },
+  );
+
+  it("asks for a session on the app's pages only, not look-alikes", () => {
+    expect(needsSignIn("/quadro")).toBe(true);
+    expect(needsSignIn("/quadro/ignorados")).toBe(true);
+    expect(needsSignIn("/conversa/t1")).toBe(true);
+    expect(needsSignIn("/quadrox")).toBe(false);
+    expect(needsSignIn("/entrar")).toBe(false);
+    expect(needsSignIn("/privacidade")).toBe(false);
+    // The demo shows the same screens on made-up data, in the browser.
+    expect(needsSignIn("/demo/quadro")).toBe(false);
+    // /admin has its own rule (D129).
+    expect(needsSignIn("/admin")).toBe(false);
   });
 });
 
@@ -134,8 +151,9 @@ describe("proxy: /admin (PRD 0006 req. 2, D129)", () => {
   });
 
   it("doesn't treat look-alike paths as admin", async () => {
+    // An unknown address like any other: the 404, without a staff lookup (D171).
     const response = await proxy(request("/administracao"));
-    expect(response.status).toBe(307);
+    expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(isStaffSessionToken).not.toHaveBeenCalled();
   });
 });
