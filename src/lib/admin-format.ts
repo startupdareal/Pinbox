@@ -83,3 +83,60 @@ export function formatUpdatedAt(iso: string): string {
 export function formatDayMonth(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 }
+
+const parts = (at: Date) => {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: ADMIN_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+};
+
+const previousDay = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** "09:41", in São Paulo time. */
+export function formatTime(at: Date): string {
+  return parts(at).time;
+}
+
+/** "19/10/2026", in São Paulo time. */
+export function formatDate(at: Date): string {
+  const { day } = parts(at);
+  return `${formatDayMonth(day)}/${day.slice(0, 4)}`;
+}
+
+/** "Último acesso" (req. 27): "Hoje, 09:12", "Ontem" or "05/12"; "—" when never. */
+export function formatSeen(at: Date | null, now: Date): string {
+  if (!at) return NO_DATA;
+  const { day, time } = parts(at);
+  const today = parts(now).day;
+  if (day === today) return `Hoje, ${time}`;
+  if (day === previousDay(today)) return "Ontem";
+  return formatDayMonth(day);
+}
+
+/** "Última sincronização": "há 2 min" within the hour, then "Hoje, 08:10" or "05/12, 18:20". */
+export function formatSyncedAt(at: Date | null, now: Date): string {
+  if (!at) return NO_DATA;
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes >= 0 && minutes < 60) return minutes < 1 ? "agora" : `há ${minutes} min`;
+  const { day, time } = parts(at);
+  return day === parts(now).day ? `Hoje, ${time}` : `${formatDayMonth(day)}, ${time}`;
+}
+
+/** An error code with its time (D153): "gmail_unauthorized · 05/12 18:21". */
+export function formatErrorCode(code: string, at: Date | null): string {
+  if (!at) return code;
+  const { day, time } = parts(at);
+  return `${code} · ${formatDayMonth(day)} ${time}`;
+}

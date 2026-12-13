@@ -41,3 +41,29 @@ describe("admin formatting (pt-BR)", () => {
     expect(formatDayMonth("2026-10-19")).toBe("19/10");
   });
 });
+
+describe("admin dates (São Paulo)", async () => {
+  const { formatDate, formatSeen, formatSyncedAt, formatErrorCode, formatTime } =
+    await import("./admin-format");
+  const now = new Date("2026-12-16T12:40:00Z"); // 09:40 in São Paulo
+
+  it("formats the last access like the design", () => {
+    expect(formatSeen(new Date("2026-12-16T12:12:00Z"), now)).toBe("Hoje, 09:12");
+    // 01:30 UTC on the 16th is still the 15th in São Paulo.
+    expect(formatSeen(new Date("2026-12-16T01:30:00Z"), now)).toBe("Ontem");
+    expect(formatSeen(new Date("2026-12-05T20:00:00Z"), now)).toBe("05/12");
+    expect(formatSeen(null, now)).toBe("—");
+  });
+
+  it("formats sync times, dates and error codes", () => {
+    expect(formatSyncedAt(new Date("2026-12-16T12:38:10Z"), now)).toBe("há 1 min");
+    expect(formatSyncedAt(new Date("2026-12-16T11:10:00Z"), now)).toBe("Hoje, 08:10");
+    expect(formatSyncedAt(new Date("2026-12-05T21:20:00Z"), now)).toBe("05/12, 18:20");
+    expect(formatDate(new Date("2026-10-19T15:00:00Z"))).toBe("19/10/2026");
+    expect(formatTime(now)).toBe("09:40");
+    expect(formatErrorCode("llm_unreachable", null)).toBe("llm_unreachable");
+    expect(formatErrorCode("gmail_unauthorized", new Date("2026-12-05T21:21:00Z"))).toBe(
+      "gmail_unauthorized · 05/12 18:21",
+    );
+  });
+});

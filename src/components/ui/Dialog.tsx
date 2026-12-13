@@ -17,6 +17,8 @@ export type DialogProps = {
   /** Close when the dark area around the dialog is clicked. Default true. */
   dismissOnBackdrop?: boolean;
   className?: string;
+  /** "alertdialog" for a confirmation that can't be undone. Default: the dialog role. */
+  role?: "alertdialog";
 };
 
 /**
@@ -32,6 +34,7 @@ export function Dialog({
   footer,
   dismissOnBackdrop = true,
   className,
+  role,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -56,6 +59,8 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      role={role}
+      aria-modal={role ? true : undefined}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onClose={onClose}

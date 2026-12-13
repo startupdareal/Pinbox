@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ToastProvider } from "@/components/ui/Toast";
 import { requireStaff } from "@/server/admin/staff";
 
 // The staff-only admin area (PRD 0006). Outside the (app) group, so the user app's sidebar
@@ -11,7 +12,11 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 async function StaffOnly({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
-  return <AdminShell staffName={staff.name}>{children}</AdminShell>;
+  return (
+    <ToastProvider>
+      <AdminShell staffName={staff.name}>{children}</AdminShell>
+    </ToastProvider>
+  );
 }
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {

@@ -36,7 +36,7 @@ export type DisconnectDeps = {
 export type DisconnectResult =
   { ok: true; revoked: boolean; cancelledJobs: number } | { ok: false; reason: "not_connected" };
 
-async function readToken(
+export async function readToken(
   deps: DisconnectDeps,
   userId: string,
   enc: string | null,
@@ -52,7 +52,11 @@ async function readToken(
 }
 
 /** Asks Google to revoke the grant. Revoking the refresh token ends the access token too. */
-async function revoke(deps: DisconnectDeps, userId: string, token: string): Promise<boolean> {
+export async function revoke(
+  deps: Pick<DisconnectDeps, "fetch" | "log">,
+  userId: string,
+  token: string,
+): Promise<boolean> {
   try {
     const response = await deps.fetch(GOOGLE_REVOKE_URL, {
       method: "POST",
@@ -71,7 +75,10 @@ async function revoke(deps: DisconnectDeps, userId: string, token: string): Prom
 }
 
 /** Cancels the user's jobs that haven't started yet, in every queue but the deletion one. */
-async function cancelQueuedJobs(deps: DisconnectDeps, userId: string): Promise<number> {
+export async function cancelQueuedJobs(
+  deps: Pick<DisconnectDeps, "boss">,
+  userId: string,
+): Promise<number> {
   let cancelled = 0;
   for (const [key, job] of Object.entries(jobs) as [JobName, (typeof jobs)[JobName]][]) {
     if (key === "deleteUserData") continue;
