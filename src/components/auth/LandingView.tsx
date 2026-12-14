@@ -2,17 +2,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { routes } from "@/lib/routes";
 import type { LoginProblem } from "@/lib/login-errors";
-import { LogoMark } from "../icons";
+import { CalendarIcon, HourglassIcon, LogoMark, MagicWand, StatsIcon } from "../icons";
+import { FeatureCard } from "./FeatureCard";
 import { FunnelBeacon } from "./FunnelBeacon";
 import { LandingVideo, PlayTriangle } from "./LandingVideo";
 import { LandingVideoProvider } from "./LandingVideoProvider";
-import { STEP_SEEKS } from "./landing-video";
+import { FEATURE_SEEKS, STEP_SEEKS } from "./landing-video";
 import { LoginCta, type SignInAction } from "./LoginCta";
 import { PendingGoogleButton } from "./PendingGoogleButton";
 import { VideoSeekButton } from "./VideoSeekButton";
 
-// The landing page at /entrar (PRD 0003), built around the launch video. Copy follows
-// the design's "Login — versão com vídeo" artboard. Server-rendered; only the video,
+// The landing page at /entrar (PRD 0003, PRD 0009), built around the launch video. Copy
+// follows the design's "Login — versão com vídeo" artboard. Server-rendered; only the video,
 // its seek buttons and the sign-in buttons' pending state run in the browser.
 
 /** What Pinbox can do with Gmail, shown before sign-in (PRD 0001 req. 6). */
@@ -46,6 +47,11 @@ const pains = [
     answer:
       "a conversa inteira cabe em duas linhas, com o que você precisa fazer. Leia em segundos e siga o dia.",
   },
+  {
+    quote: "Mandei e esqueci de cobrar a resposta.",
+    answer:
+      "quem ainda não respondeu você aparece no quadro, com uma mensagem de cobrança pronta para copiar.",
+  },
 ];
 
 const steps = [
@@ -78,6 +84,8 @@ export const HERO_LABEL = "Continuar com o Google";
 export const HEADER_LABEL = "Entrar com o Google";
 
 const sectionInner = "mx-auto w-full max-w-[1368px] px-4 py-20 nav:px-10";
+/** Four cards: one column on phones, two from 640 px, four from 1280 px (D228). */
+const cardGrid = "grid gap-6 sm:grid-cols-2 xl:grid-cols-4";
 const h2Class = "font-display text-heading-h4 leading-[1.2] nav:text-heading-h3";
 
 function CheckIcon() {
@@ -137,7 +145,7 @@ function InlineList({
 
 /**
  * The hero's sign-in form, with the notices from the last attempt above it and
- * "Ver em 55 segundos" beside it (PRD 0003 req. 6–7).
+ * "Ver em 1 minuto" beside it (PRD 0003 req. 6–7, PRD 0009 req. 4).
  */
 export function LandingHeroCta({
   action,
@@ -167,7 +175,7 @@ export function LandingHeroCta({
           >
             <PlayTriangle size={14} />
           </span>
-          Ver em 55 segundos
+          Ver em 1 minuto
         </VideoSeekButton>
       }
     />
@@ -231,12 +239,12 @@ export function LandingView({ action, cta }: LandingViewProps) {
 
           <LandingVideo />
 
-          <section aria-labelledby="pain-h" className="bg-gray-300">
+          <section aria-labelledby="pain-h" className="bg-gray-400">
             <div className={`${sectionInner} flex flex-col gap-10`}>
               <h2 id="pain-h" className={h2Class}>
                 Soa familiar?
               </h2>
-              <ul className="grid gap-6 nav:grid-cols-3">
+              <ul className={cardGrid}>
                 {pains.map((pain) => (
                   <li key={pain.quote} className="flex flex-col gap-4 rounded-m bg-white p-8">
                     <p className="font-display text-content-l">“{pain.quote}”</p>
@@ -275,6 +283,59 @@ export function LandingView({ action, cta }: LandingViewProps) {
                   </li>
                 ))}
               </ol>
+            </div>
+          </section>
+
+          <section aria-labelledby="more-h" className="bg-gray-400">
+            <div className={`${sectionInner} flex flex-col gap-10`}>
+              <div className="flex flex-col gap-3">
+                <h2 id="more-h" className={h2Class}>
+                  E o quadro continua trabalhando por você
+                </h2>
+                <p className="text-body-l">
+                  Depois do primeiro quadro, o Pinbox segue de olho na sua caixa.
+                </p>
+              </div>
+              <ul className={cardGrid}>
+                <FeatureCard
+                  icon={<HourglassIcon size={26} />}
+                  tileClassName="border-2 border-dashed border-black bg-white"
+                  tag={{ text: "Novo", className: "bg-secondary" }}
+                  title="Quem ainda não respondeu"
+                  seek={FEATURE_SEEKS.awaiting}
+                >
+                  O Pinbox lê o que você enviou e avisa quando alguém some. A mensagem de cobrança
+                  vem pronta: você copia, cola no Gmail e envia. O Pinbox não envia nada.
+                </FeatureCard>
+                <FeatureCard
+                  icon={<CalendarIcon size={26} />}
+                  tileClassName="bg-primary"
+                  title="Agenda que se monta sozinha"
+                  seek={FEATURE_SEEKS.agenda}
+                >
+                  Reuniões, entrevistas e prazos que aparecem nos e-mails viram compromissos, com o
+                  link para a conversa de origem.
+                </FeatureCard>
+                <FeatureCard
+                  icon={<MagicWand size={28} />}
+                  tileClassName="bg-gray-400"
+                  tag={{ text: "Novo · IA", className: "bg-cta text-white" }}
+                  title="Quadros sugeridos pela IA"
+                  seek={FEATURE_SEEKS.suggestions}
+                >
+                  A IA encontra os assuntos que se repetem nos seus post-its, como um cliente ou um
+                  projeto, e sugere um quadro para cada um. Você escolhe o que criar.
+                </FeatureCard>
+                <FeatureCard
+                  icon={<StatsIcon size={26} />}
+                  tileClassName="bg-black text-primary"
+                  title="Cada minuto, na ponta do lápis"
+                  seek={FEATURE_SEEKS.stats}
+                >
+                  O Stats for nerds mostra quanto tempo de leitura você economizou, dia a dia, e
+                  como a IA está acertando.
+                </FeatureCard>
+              </ul>
             </div>
           </section>
 

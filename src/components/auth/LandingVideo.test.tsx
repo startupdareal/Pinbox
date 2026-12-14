@@ -141,10 +141,10 @@ describe("LandingVideo", () => {
     expect(screen.queryByRole("button", { name: /Assistir de novo/ })).toBeNull();
   });
 
-  it("Ver em 55 segundos scrolls the video to the middle and plays from 0:00", async () => {
+  it("Ver em 1 minuto scrolls the video to the middle and plays from 0:00", async () => {
     const { video } = renderPage();
     video.currentTime = 30;
-    await userEvent.click(screen.getByRole("button", { name: "Ver em 55 segundos" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ver em 1 minuto" }));
     expect(video.currentTime).toBe(0);
     expect(play).toHaveBeenCalledOnce();
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
@@ -154,6 +154,11 @@ describe("LandingVideo", () => {
     ["Ver no vídeo · 0:18", 18],
     ["Ver no vídeo · 0:23", 23.6],
     ["Ver no vídeo · 0:32", 32],
+    // The four feature cards (PRD 0009 req. 16).
+    ["Ver no vídeo · 0:36", 36.3],
+    ["Ver no vídeo · 0:41", 41],
+    ["Ver no vídeo · 0:45", 45.3],
+    ["Ver no vídeo · 0:50", 50],
   ] as const)("%s seeks to %ss, scrolls and plays", async (name, at) => {
     const { video } = renderPage();
     await userEvent.click(screen.getByRole("button", { name }));
@@ -170,7 +175,7 @@ describe("LandingVideo", () => {
     });
     try {
       renderPage();
-      await userEvent.click(screen.getByRole("button", { name: "Ver em 55 segundos" }));
+      await userEvent.click(screen.getByRole("button", { name: "Ver em 1 minuto" }));
       expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "instant", block: "center" });
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
