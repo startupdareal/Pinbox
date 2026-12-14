@@ -1,10 +1,17 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { SuggestionActions } from "@/lib/board-suggestions";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { ToastProvider } from "../ui/Toast";
 import { expectNoAxeViolations } from "../../../tests/axe";
 import type { SidebarViewProps } from "./SidebarView";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/quadro",
+}));
 vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
 
 const { SidebarView } = await import("./SidebarView");
@@ -159,5 +166,70 @@ describe("sync status in the sidebar", () => {
     unmount();
     render(<SidebarView pathname="/quadro" email="a@b.com" boards={[]} sync={sync} />);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe('"Sugerir quadros" in the sidebar (PRD 0008 req. 1–4)', () => {
+  const actions: SuggestionActions = {
+    request: vi.fn(async () => ({
+      state: "ready" as const,
+      batchId: "0193c0de-0000-7000-8000-000000000001",
+      cards: [
+        { id: "s1", name: "Renovação Northwind", reason: "Proposta: 3 post-its", position: 1 },
+      ],
+    })),
+    poll: vi.fn(),
+    seen: vi.fn(async () => {}),
+    accept: vi.fn(),
+    dismiss: vi.fn(),
+    undo: vi.fn(),
+  };
+  const renderWith = (props: Partial<SidebarViewProps>) =>
+    render(
+      <ToastProvider>
+        <SidebarView pathname="/quadro" email="a@b.com" boards={[]} sync={null} {...props} />
+      </ToastProvider>,
+    );
+
+  it("is hidden without a working AI connection; the + stays", () => {
+    renderWith({ canSuggest: false, suggestions: actions });
+    expect(screen.queryByText("Sugerir quadros")).toBeNull();
+    expect(screen.getByRole("link", { name: "Criar quadro personalizado" })).toBeInTheDocument();
+  });
+
+  it("sits below the hint when there are no boards, and below the last board otherwise", () => {
+    renderWith({ canSuggest: true, suggestions: actions });
+    const hint = screen.getByText(/Crie um quadro para um objetivo/);
+    const button = screen.getByRole("button", { name: "Sugerir quadros IA" });
+    expect(hint.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    renderWith({ canSuggest: true, suggestions: actions, boards });
+    const last = screen.getByRole("link", { name: "Contratação" });
+    const after = screen.getByRole("button", { name: "Sugerir quadros IA" });
+    expect(last.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each(["/contatos", "/quadro/ignorados", "/quadros/b1"])(
+    "is a link to the board with the panel open on %s",
+    (pathname) => {
+      renderWith({ pathname, canSuggest: true, suggestions: actions, boards });
+      expect(screen.getByRole("link", { name: "Sugerir quadros IA" })).toHaveAttribute(
+        "href",
+        "/quadro?sugerir=1",
+      );
+      expect(screen.queryByRole("button", { name: "Sugerir quadros IA" })).toBeNull();
+    },
+  );
+
+  it("is a link while the path is unknown (prerendered fallback)", () => {
+    renderWith({ pathname: null, canSuggest: true, suggestions: actions });
+    expect(screen.getByRole("link", { name: "Sugerir quadros IA" })).toBeInTheDocument();
+  });
+
+  it("has no axe violations with the panel open", async () => {
+    renderWith({ canSuggest: true, suggestions: actions, boards });
+    await userEvent.click(screen.getByRole("button", { name: "Sugerir quadros IA" }));
+    await screen.findByText("Renovação Northwind");
+    await expectNoAxeViolations(document.body);
   });
 });

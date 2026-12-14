@@ -18,8 +18,8 @@ export function Sidebar(props: Omit<SidebarViewProps, "pathname">) {
 
 /** Loads the signed-in user's inbox and boards (and checks the session) before rendering. */
 async function SidebarWithData() {
-  const { email, boards, sync } = await getSidebarData();
-  return <Sidebar email={email} boards={boards} sync={sync} />;
+  const { email, boards, sync, canSuggest } = await getSidebarData();
+  return <Sidebar email={email} boards={boards} sync={sync} canSuggest={canSuggest} />;
 }
 
 /**

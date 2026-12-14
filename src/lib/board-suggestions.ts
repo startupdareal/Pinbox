@@ -128,3 +128,64 @@ export function checkSuggestions(
     .slice(0, MAX_SUGGESTIONS)
     .map(({ item }, index) => ({ position: index + 1, ...item }));
 }
+
+// ─── What the panel gets back (req. 5–9, 16–21) ─────────────────────────────────────────
+
+/** What a card shows (req. 6). */
+export type SuggestionCard = { id: string; name: string; reason: string; position: number };
+
+/** `requestBoardSuggestions` (D202). */
+export type SuggestionStart =
+  | { state: "ready"; batchId: string; cards: SuggestionCard[] }
+  | { state: "queued"; batchId: string }
+  | { state: "too_few" }
+  | { state: "limit" }
+  | { state: "no_llm" };
+
+/** `GET /api/board-suggestions?batch=` (req. 16). */
+export type SuggestionPoll =
+  | { state: "running" }
+  | { state: "failed" }
+  /** Empty `cards`: the AI found no theme, or every card was answered. */
+  | { state: "ready"; cards: SuggestionCard[] };
+
+export type AcceptResult =
+  { ok: true; boardId: string; name: string } | { ok: false; reason: "not_found" };
+export type AnswerResult = { ok: true } | { ok: false; reason: "not_found" };
+
+/**
+ * Everything the panel does, as functions: the app's call the server, the demo's work on
+ * the visitor's made-up post-its (D211).
+ */
+export type SuggestionActions = {
+  request: () => Promise<SuggestionStart>;
+  poll: (batchId: string) => Promise<SuggestionPoll>;
+  /** The cards were rendered (req. 23). Never fails loudly. */
+  seen: (ids: string[]) => Promise<void>;
+  accept: (id: string) => Promise<AcceptResult>;
+  dismiss: (id: string) => Promise<AnswerResult>;
+  undo: (id: string) => Promise<AnswerResult>;
+};
+
+/** The panel's words (req. 1, 5–9, 19). */
+export const suggestionsCopy = {
+  button: "Sugerir quadros",
+  aiTag: "IA",
+  loading: "Procurando temas nos seus post-its…",
+  create: "Criar",
+  createLabel: (name: string) => `Criar o quadro ${name}`,
+  dismiss: "Agora não",
+  dismissLabel: (name: string) => `Dispensar a sugestão ${name}`,
+  footer: "Sugestões a partir dos seus post-its. Nada é criado sem você confirmar.",
+  empty: "Sem novas sugestões por agora. Tente de novo quando chegarem mais e-mails.",
+  tooFew:
+    "Ainda há poucos post-its para sugerir quadros. Volte quando seu quadro tiver mais conversas.",
+  error: "Não deu para sugerir agora.",
+  retry: "Tentar de novo",
+  limit: "Você já pediu sugestões muitas vezes hoje. Tente amanhã.",
+  created: (name: string) => `Quadro "${name}" criado.`,
+  createdDetail: "A IA já separou os post-its dele.",
+  undo: "Desfazer",
+  undoFailed: "Não foi possível desfazer.",
+  answerFailed: "Não deu para responder agora. Tente de novo.",
+} as const;

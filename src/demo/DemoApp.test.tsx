@@ -14,6 +14,12 @@ vi.mock("next/navigation", () => ({
 }));
 // The real screens import their server actions; the demo never calls them.
 vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
+vi.mock("@/app/(app)/quadro/suggest-actions", () => ({
+  requestBoardSuggestions: vi.fn(),
+  acceptBoardSuggestion: vi.fn(),
+  dismissBoardSuggestion: vi.fn(),
+  undoBoardSuggestion: vi.fn(),
+}));
 vi.mock("@/app/(app)/agenda/actions", () => ({
   hideAgendaEvent: vi.fn(),
   undoHideAgendaEvent: vi.fn(),
@@ -160,5 +166,68 @@ describe("DemoApp", () => {
 
     await user.click(within(main).getByRole("button", { name: demoCopy.reset }));
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sugerir quadros in the demo (PRD 0008 D211)", () => {
+  it("suggests boards from the made-up post-its; Criar adds one with Desfazer", async () => {
+    const user = userEvent.setup();
+    visit("/demo/quadro");
+    await open(["quadro"]);
+    const nav = screen.getByRole("navigation", { name: /./ });
+    await user.click(within(nav).getByRole("button", { name: "Sugerir quadros IA" }));
+    expect(within(nav).getByText("Procurando temas nos seus post-its…")).toBeInTheDocument();
+    const create = await within(nav).findByRole(
+      "button",
+      { name: "Criar o quadro Renovação Northwind" },
+      { timeout: 3_000 },
+    );
+    await user.click(create);
+    expect(await within(nav).findByRole("link", { name: "Renovação Northwind" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/demo\/quadros\//),
+    );
+    expect(screen.getByText('Quadro "Renovação Northwind" criado.')).toBeInTheDocument();
+    expect(
+      within(nav).getByRole("button", { name: "Criar o quadro Fischer Design" }),
+    ).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Desfazer" }));
+    await vi.waitFor(() =>
+      expect(within(nav).queryByRole("link", { name: "Renovação Northwind" })).toBeNull(),
+    );
+    expect(getState().suggestions[0]).toMatchObject({ status: "DISMISSED" });
+  });
+
+  it("is a link to the board elsewhere in the demo", async () => {
+    visit("/demo/contatos");
+    await open(["contatos"]);
+    const nav = screen.getByRole("navigation", { name: /./ });
+    expect(within(nav).getByRole("link", { name: "Sugerir quadros IA" })).toHaveAttribute(
+      "href",
+      "/demo/quadro?sugerir=1",
+    );
+  });
+
+  it("loads a save from before suggestions, and Restaurar demo clears them", async () => {
+    const saved = { ...getState(), suggestions: undefined };
+    localStorage.setItem("pinbox-demo-v2", JSON.stringify(saved));
+    resetForTests(new Date());
+    expect(getState().suggestions).toEqual([]);
+
+    const user = userEvent.setup();
+    visit("/demo/quadro");
+    await open(["quadro"]);
+    const nav = screen.getByRole("navigation", { name: /./ });
+    await user.click(within(nav).getByRole("button", { name: "Sugerir quadros IA" }));
+    await user.click(
+      await within(nav).findByRole(
+        "button",
+        { name: "Dispensar a sugestão Renovação Northwind" },
+        { timeout: 3_000 },
+      ),
+    );
+    expect(getState().suggestions).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: demoCopy.reset }));
+    expect(getState().suggestions).toEqual([]);
   });
 });

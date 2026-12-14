@@ -19,7 +19,26 @@ export type DemoBoard = {
   readyAt: string | null;
   /** Thread ids. */
   pins: string[];
+  /** Threads pinned by "Criar" on a suggestion: the build keeps them (PRD 0008 D200). */
+  confirmedPins?: string[];
   createdAt: string;
+};
+
+/** A "Sugerir quadros" card in the demo (PRD 0008 D211): the same fields Stats reads. */
+export type DemoSuggestion = {
+  id: string;
+  position: number;
+  name: string;
+  goal: string;
+  about: string;
+  /** Thread ids. */
+  threads: string[];
+  status: "PENDING" | "ACCEPTED" | "DISMISSED" | "EXPIRED";
+  createdAt: string;
+  shownAt: string | null;
+  answeredAt: string | null;
+  undoneAt: string | null;
+  boardId: string | null;
 };
 
 export type DemoState = {
@@ -33,6 +52,8 @@ export type DemoState = {
   /** "Já cobrei por outro canal" clicks on Aguardando post-its (PRD 0005 req. 41). */
   nudges: { id: string; noteId: string; at: string }[];
   boards: DemoBoard[];
+  /** The visitor's board suggestions and answers (PRD 0008 D211). Older saves have none. */
+  suggestions: DemoSuggestion[];
   /** Accounts deleted in the demo's admin area (/demo/admin/usuarios), by id. */
   deletedAccounts: string[];
   settings: SettingsView;
@@ -62,6 +83,7 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
         createdAt: source.builtAt.toISOString(),
       },
     ],
+    suggestions: [],
     deletedAccounts: [],
     settings: { ...DEFAULT_SETTINGS, timeZone: DEMO_TIME_ZONE },
     connection: {

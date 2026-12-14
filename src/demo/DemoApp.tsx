@@ -77,6 +77,7 @@ import {
   syncStatus,
 } from "./views";
 import { demoCopy } from "./copy";
+import { demoSuggestionActions } from "./suggestions";
 import { DEMO_EMAIL } from "./world";
 
 /** Boards deleted in this visit: their page shows nothing while the board page opens. */
@@ -201,6 +202,8 @@ function DemoShell({ path }: { path: string }) {
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
             .map(({ id, name }) => ({ id, name }))}
           sync={syncStatus(world, state)}
+          canSuggest={state.connection.status === "CONNECTED"}
+          suggestions={demoSuggestionActions}
         />
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 p-6 outline-none nav:p-10">
           <DemoBanner onReset={reset} />

@@ -318,20 +318,25 @@ function setBoard(boardId: string, change: (board: DemoBoard) => DemoBoard) {
 
 const readyAt = () => new Date(Date.now() + DEMO_BUILD_MS).toISOString();
 
-/** "Montar quadro": the board starts BUILDING; finishBuilds() names and fills it. */
+/**
+ * "Montar quadro": the board starts BUILDING; finishBuilds() names and fills it. "Criar"
+ * on a suggestion passes its name and threads, as the app does (PRD 0008 req. 19).
+ */
 export async function demoCreateBoard(
   goal: string,
+  { name, pins = [] }: { name?: string; pins?: string[] } = {},
 ): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {
   await pause();
   const error = goalError(goal);
   if (error) return { ok: false, error };
   const board: DemoBoard = {
     id: newId(),
-    name: PLACEHOLDER_BOARD_NAME,
+    name: name ? cleanName(name) : PLACEHOLDER_BOARD_NAME,
     goal: cleanGoal(goal),
     buildState: "BUILDING",
     readyAt: readyAt(),
-    pins: [],
+    pins,
+    ...(pins.length ? { confirmedPins: pins } : {}),
     createdAt: new Date().toISOString(),
   };
   updateState((state) => ({ ...state, boards: [...state.boards, board] }));
@@ -360,7 +365,7 @@ export function finishBuilds(now = Date.now()) {
             name: b.name === PLACEHOLDER_BOARD_NAME ? demoBoardName(b.goal) : b.name,
             buildState: "READY",
             readyAt: null,
-            pins: matchGoal(world, b.goal),
+            pins: [...new Set([...(b.confirmedPins ?? []), ...matchGoal(world, b.goal)])],
           }
         : b,
     ),

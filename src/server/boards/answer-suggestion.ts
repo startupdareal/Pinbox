@@ -3,7 +3,12 @@
 // answered, is "not_found".
 
 import type { PrismaClient } from "@/generated/prisma/client";
-import { SUGGESTION_PIN_VERSION, SUGGESTION_UNDO_MS } from "@/lib/board-suggestions";
+import {
+  SUGGESTION_PIN_VERSION,
+  SUGGESTION_UNDO_MS,
+  type AcceptResult,
+  type AnswerResult,
+} from "@/lib/board-suggestions";
 import { getDb } from "../db";
 import { enqueue } from "../jobs/queue";
 import { createCustomBoard } from "./create";
@@ -11,9 +16,7 @@ import { deleteBoard } from "./manage";
 
 type Db = Pick<PrismaClient, "boardSuggestion" | "customBoard" | "$transaction">;
 
-export type AcceptResult =
-  { ok: true; boardId: string; name: string } | { ok: false; reason: "not_found" };
-export type AnswerResult = { ok: true } | { ok: false; reason: "not_found" };
+export type { AcceptResult, AnswerResult };
 
 export type AcceptDeps = {
   db: Db;

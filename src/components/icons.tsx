@@ -225,3 +225,33 @@ export function StatsIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/**
+ * "Sugerir quadros" (PRD 0008 req. 1): a black wand with three purple sparkles, copied
+ * from the design. The purple marks AI, not an action.
+ */
+export function MagicWand({ size = 20, ...props }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <path d="M4 20L14.5 9.5" stroke="#000" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M13 8l3 3" stroke="#000" strokeWidth="2.2" strokeLinecap="round" />
+      <path
+        d="M17 2.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"
+        fill="#8443D8"
+        stroke="#8443D8"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      <path d="M8 3l.6 1.4L10 5l-1.4.6L8 7l-.6-1.4L6 5l1.4-.6z" fill="#8443D8" />
+      <path d="M20 12l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="#8443D8" />
+    </svg>
+  );
+}

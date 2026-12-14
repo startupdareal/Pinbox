@@ -20,6 +20,9 @@ import {
   SUGGESTION_EXPIRY_DAYS,
   suggestionReason,
   suggestionsSchema,
+  type SuggestionCard,
+  type SuggestionPoll,
+  type SuggestionStart,
 } from "@/lib/board-suggestions";
 import { localDay } from "@/lib/local-day";
 import { isReadWindowDays, readWindowStart, DEFAULT_READ_WINDOW_DAYS } from "@/lib/read-window";
@@ -274,21 +277,7 @@ export async function runSuggestBoards(
 
 // ─── The request and the polling (req. 16–18, D202, D204, D205) ─────────────────────────
 
-/** What a card shows (req. 6). */
-export type SuggestionCard = { id: string; name: string; reason: string; position: number };
-
-export type SuggestionStart =
-  | { state: "ready"; batchId: string; cards: SuggestionCard[] }
-  | { state: "queued"; batchId: string }
-  | { state: "too_few" }
-  | { state: "limit" }
-  | { state: "no_llm" };
-
-export type SuggestionPoll =
-  | { state: "running" }
-  | { state: "failed" }
-  /** Empty `cards`: the AI found no theme, or every card was answered. */
-  | { state: "ready"; cards: SuggestionCard[] };
+export type { SuggestionCard, SuggestionPoll, SuggestionStart };
 
 type Boss = Pick<PgBoss, "findJobs" | "send">;
 
