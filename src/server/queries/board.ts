@@ -2,7 +2,6 @@ import "server-only";
 import type {
   LlmConnectionStatus,
   LlmErrorKind,
-  Prisma,
   PrismaClient,
   SkipReason,
 } from "@/generated/prisma/client";
@@ -20,6 +19,9 @@ import { switchedOffCategories, switchesFrom } from "../analysis/board-category"
 import { analysisCutoff, savedReadWindowDays } from "../analysis/window";
 import { loadSyncStatus } from "./sync-status";
 import { noteTime } from "@/lib/time-saved";
+import { windowFilter } from "./board-window";
+
+export { windowFilter };
 
 // The board's notes (task 6.1): every open note that isn't skipped, newest first, with
 // what a note shows (PRD req. 25) and the people search looks at (req. 27). Filters and
@@ -29,38 +31,6 @@ import { noteTime } from "@/lib/time-saved";
 // v5 (PRD 0005 req. 12, D103): an open Aguardando resposta post-it ignores the window; a
 // resolved one counts it from when its cycle closed or got its reply. With the switch
 // off they're all hidden, and nothing else moves (req. 34).
-
-/** The `where` for the reading window, with the Aguardando exemption. Exported for tests. */
-export function windowFilter(
-  windowStart: Date | undefined,
-  showAwaiting: boolean,
-): Prisma.NoteWhereInput {
-  if (!showAwaiting) {
-    return {
-      category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
-      ...(windowStart ? { thread: { lastMessageAt: { gte: windowStart } } } : {}),
-    };
-  }
-  if (!windowStart) return { category: { not: "SKIPPED" } };
-  return {
-    OR: [
-      {
-        category: { notIn: ["SKIPPED", "AWAITING_REPLY"] },
-        thread: { lastMessageAt: { gte: windowStart } },
-      },
-      { category: "AWAITING_REPLY", status: "OPEN" },
-      {
-        category: "AWAITING_REPLY",
-        status: "DONE",
-        followUps: {
-          some: {
-            OR: [{ closedAt: { gte: windowStart } }, { answeredAt: { gte: windowStart } }],
-          },
-        },
-      },
-    ],
-  };
-}
 
 export async function loadBoardNotes(
   db: Pick<PrismaClient, "note">,

@@ -1,0 +1,125 @@
+// AI board suggestions (PRD 0008): the rules shared by the server, the panel, Stats and the
+// demo. Pure: no database, no Next.js.
+
+import { z } from "zod";
+import { cleanGoal, cleanName, goalError, nameError } from "./custom-boards";
+
+/** At most three cards per request (req. 6, D196). */
+export const MAX_SUGGESTIONS = 3;
+/** Below this many open notes the AI isn't asked (req. 13, D194). */
+export const MIN_SUGGESTION_NOTES = 4;
+/** The newest open notes sent to the AI (req. 12, D183). */
+export const MAX_SUGGESTION_NOTES = 60;
+/** A suggestion needs at least this many of the input's notes (req. 14–15). */
+export const MIN_NOTES_PER_SUGGESTION = 2;
+export const ABOUT_MAX = 90;
+export const MAX_NAME_WORDS = 4;
+/** A batch with pending cards is shown again for this long (req. 16, D184). */
+export const REUSE_MS = 24 * 60 * 60_000;
+/** New requests per user per local day (req. 18, D205). */
+export const DAILY_SUGGESTION_LIMIT = 10;
+/** A dismissed name isn't suggested again for this long (req. 22, D187). */
+export const DISMISSED_NAME_DAYS = 30;
+/** A pending card shown this long ago expires (req. 24, D188). */
+export const SUGGESTION_EXPIRY_DAYS = 7;
+/** "Desfazer" works this long after "Criar" (D201): the same window as post-it feedback. */
+export const SUGGESTION_UNDO_MS = 10 * 60_000;
+/** The panel asks for the result this often, for at most this long (req. 16–17). */
+export const SUGGESTION_POLL_MS = 1_500;
+export const SUGGESTION_POLL_TIMEOUT_MS = 30_000;
+
+/**
+ * The answer the AI must give (req. 14). Loose on purpose: each item is checked on its own
+ * afterwards (`checkSuggestions`), so one bad item is dropped instead of failing the call.
+ */
+export const suggestionsSchema = z
+  .object({
+    suggestions: z
+      .array(
+        z
+          .object({
+            name: z.string().describe(`At most ${MAX_NAME_WORDS} words and 40 characters.`),
+            goal: z.string().describe("10–500 characters, written as the user would."),
+            about: z
+              .string()
+              .describe(`At most ${ABOUT_MAX} characters: what the notes share. No final period.`),
+            noteIds: z.array(z.string()).describe("At least 2 ids from the input list."),
+          })
+          .strict(),
+      )
+      .describe(`At most ${MAX_SUGGESTIONS} suggestions; none when there's no clear theme.`),
+  })
+  .strict();
+
+export type RawSuggestion = z.infer<typeof suggestionsSchema>["suggestions"][number];
+
+/** A suggestion that passed every check, in the order it's shown. */
+export type CheckedSuggestion = {
+  position: number;
+  name: string;
+  goal: string;
+  about: string;
+  /** The input ids it groups, de-duplicated, in the AI's order. */
+  noteIds: string[];
+};
+
+/**
+ * A board name for comparing (req. 15, D206): accents removed, lowercase, trimmed, inner
+ * spaces collapsed. "Renovação  Northwind " and "renovacao northwind" are the same.
+ */
+export function normalizeBoardName(name: string): string {
+  return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** "Faturas da Acme e reembolso de R$ 620: 2 post-its" (req. 15). */
+export function suggestionReason(about: string, noteCount: number): string {
+  return `${about}: ${noteCount} ${noteCount === 1 ? "post-it" : "post-its"}`;
+}
+
+/** `about` as stored: one line, without the final period the PRD forbids (D207). */
+export function cleanAbout(text: string): string {
+  return text.replace(/\s+/g, " ").trim().replace(/\.+$/, "").trim();
+}
+
+/**
+ * The server checks (req. 15, D206, D207): drops items with a bad name, goal or reason,
+ * fewer than 2 known notes, or a name that matches an existing board, a recently dismissed
+ * suggestion or an earlier item. Then sorts by note count, most first (stable), keeps
+ * three and numbers them 1–3.
+ */
+export function checkSuggestions(
+  raw: RawSuggestion[],
+  {
+    inputIds,
+    blockedNames,
+  }: {
+    /** The ids the AI was given. */
+    inputIds: ReadonlySet<string>;
+    /** Existing board names and names dismissed in the last 30 days. */
+    blockedNames: readonly string[];
+  },
+): CheckedSuggestion[] {
+  const blocked = new Set(blockedNames.map(normalizeBoardName));
+  const kept: Omit<CheckedSuggestion, "position">[] = [];
+  for (const item of raw) {
+    const name = cleanName(item.name);
+    const goal = cleanGoal(item.goal);
+    const about = cleanAbout(item.about);
+    if (nameError(name) || name.split(" ").length > MAX_NAME_WORDS) continue;
+    if (goalError(goal)) continue;
+    if (!about || about.length > ABOUT_MAX) continue;
+    const noteIds = [...new Set(item.noteIds.map((id) => id.trim()))].filter((id) =>
+      inputIds.has(id),
+    );
+    if (noteIds.length < MIN_NOTES_PER_SUGGESTION) continue;
+    const key = normalizeBoardName(name);
+    if (blocked.has(key)) continue;
+    blocked.add(key); // the same name twice in one answer: the first one stays
+    kept.push({ name, goal, about, noteIds });
+  }
+  return kept
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => b.item.noteIds.length - a.item.noteIds.length || a.index - b.index)
+    .slice(0, MAX_SUGGESTIONS)
+    .map(({ item }, index) => ({ position: index + 1, ...item }));
+}

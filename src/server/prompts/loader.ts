@@ -28,6 +28,8 @@ export const PROMPT_VERSIONS = {
   "nudge-text": 1,
   "board-name": 1,
   "board-relevance": 1,
+  // PRD 0008 req. 14: "Sugerir quadros".
+  "board-suggest": 1,
 } as const;
 
 export type PromptName = keyof typeof PROMPT_VERSIONS;

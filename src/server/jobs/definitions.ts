@@ -13,6 +13,8 @@ const threadPayload = z.object({ userId: z.uuid(), threadId: z.uuid() }).strict(
 const deletePayload = z
   .object({ userId: z.uuid(), pass: z.union([z.literal(1), z.literal(2)]) })
   .strict();
+/** One "Sugerir quadros" request: the batch id is made when the request starts (D202). */
+const suggestPayload = z.object({ userId: z.uuid(), batchId: z.uuid() }).strict();
 /** Jobs for the whole app, not one user. */
 const noPayload = z.object({}).strict();
 
@@ -129,6 +131,19 @@ export const jobs = {
     defaults: { retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 5 * 60 },
     singletonKey: ({ threadId }) => threadId,
     localConcurrency: 2,
+  }),
+  /**
+   * "Sugerir quadros" (PRD 0008 req. 16, D184): one AI call proposing up to three boards.
+   * "exclusive" + userId: one per user at a time; a second request follows the running
+   * one. No retries: the panel gives up after 30 s and the user can ask again. The long
+   * expiry lets a slow local model finish; a late result shows the next time (req. 17).
+   */
+  suggestBoards: define({
+    name: "suggest-boards",
+    payload: suggestPayload,
+    policy: "exclusive",
+    defaults: { retryLimit: 0, expireInSeconds: 5 * 60 },
+    singletonKey: ({ userId }) => userId,
   }),
   /**
    * Delete the user's email-derived data after "Desconectar Gmail" (D1; task 10.2).

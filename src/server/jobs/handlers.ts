@@ -8,6 +8,7 @@ import { runHistorySync } from "../gmail/history-sync";
 import { runDeleteUserData } from "../account/delete-data";
 import { runBuildBoard } from "../boards/build";
 import { runMatchThread } from "../boards/match-thread";
+import { expireShownSuggestions, runSuggestBoards } from "../boards/suggest";
 import { runNoteLifecycle } from "../notes/lifecycle";
 import { getDb } from "../db";
 import { runAdminCleanup } from "../admin/cleanup";
@@ -27,7 +28,9 @@ async function afterSync(userId: string) {
 export const handlers: JobHandlers = {
   async adminCleanup() {
     const counts = await runAdminCleanup(getDb());
-    log.info("admin clean-up done", { module: "admin-cleanup", ...counts });
+    // PRD 0008 req. 24: shown suggestions expire after 7 days.
+    const suggestionsExpired = await expireShownSuggestions(getDb());
+    log.info("admin clean-up done", { module: "admin-cleanup", ...counts, suggestionsExpired });
   },
   async firstSync({ userId }) {
     const result = await runFirstSync(userId);
@@ -63,6 +66,9 @@ export const handlers: JobHandlers = {
   },
   async buildBoard({ userId, boardId }) {
     await runBuildBoard(userId, boardId);
+  },
+  async suggestBoards({ userId, batchId }) {
+    await runSuggestBoards(userId, batchId);
   },
   async deleteUserData({ userId }) {
     await runDeleteUserData({ db: getDb() }, userId);

@@ -30,7 +30,8 @@
     "notes:backfill-time-entries": "tsx scripts/backfill-time-entries.ts",
     "worker": "tsx worker/index.ts",
     "worker:dev": "tsx watch worker/index.ts",
-    "eval": "tsx evals/classify-thread/run.ts"
+    "eval": "tsx evals/classify-thread/run.ts",
+    "eval:boards": "tsx evals/board-suggest/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

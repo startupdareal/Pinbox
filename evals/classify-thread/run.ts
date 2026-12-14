@@ -80,7 +80,8 @@ export function labelAnswer(c: EvalCase): ThreadAnalysis {
   };
 }
 
-function connectionFromEnv(): LlmConnectionConfig {
+/** The EVAL_* connection. Shared with `pnpm eval:boards`. */
+export function connectionFromEnv(): LlmConnectionConfig {
   const provider = process.env.EVAL_PROVIDER;
   if (!provider || !(provider in LlmProvider)) {
     throw new Error(
