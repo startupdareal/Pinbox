@@ -9,6 +9,7 @@ import {
   VIDEO_DURATION,
   chapterAt,
 } from "./landing-video";
+import { VIDEO_COMPLETE_SECONDS } from "@/lib/funnel";
 
 const vtt = readFileSync(
   path.resolve(__dirname, "../../../public", VIDEO.captions.slice(1)),
@@ -102,6 +103,13 @@ describe("landing video data (PRD 0009 §4.1–4.4)", () => {
     expect(STEP_SEEKS.map((s) => s.at)).toEqual([18, 23.6, 32]);
     expect(STEP_SEEKS[0].at).toBeLessThan(startOf("Entre com o Google"));
     expect(STEP_SEEKS[2].at).toBeLessThan(startOf("Resolveu?"));
+  });
+
+  it("counts the video as complete where the closing line starts (PRD 0009 req. 18)", () => {
+    // The closing line opens with the cue "Pinbox.", after the last feature (Stats).
+    const closing = all.find((cue) => cue.text === "Pinbox.")!;
+    expect(closing.start).toBeGreaterThan(CHAPTERS.at(-1)!.at);
+    expect(Math.abs(VIDEO_COMPLETE_SECONDS - closing.start)).toBeLessThan(0.1);
   });
 
   it("finds the chapter that holds a time", () => {
