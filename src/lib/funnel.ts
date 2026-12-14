@@ -16,8 +16,12 @@ export const FUNNEL_PATH = "/api/funnel";
 /** A random id per browser tab, kept in sessionStorage (no cookie, no cross-visit link). */
 export const FUNNEL_SESSION_KEY = "pinbox-funnel-session";
 
-/** `VIDEO_COMPLETE` = the landing video reached 48 s (PRD 0003 §8). */
-export const VIDEO_COMPLETE_SECONDS = 48;
+/**
+ * `VIDEO_COMPLETE` = the landing video reached 54 s, where the closing line starts
+ * (PRD 0003 §8; PRD 0009 req. 18, D224). It was 48 s in the 55-second cut, so the admin
+ * funnel's "completed" rate compares only from the v3 release on.
+ */
+export const VIDEO_COMPLETE_SECONDS = 54;
 
 /** The session id's shape: what `crypto.randomUUID()` makes. */
 export const FUNNEL_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -40,15 +40,15 @@ describe("funnel events in the landing page (PRD 0006 req. 6)", () => {
     expect(sendFunnelEvent).toHaveBeenCalledWith("GOOGLE_CLICK");
   });
 
-  it("the video sends VIDEO_PLAY when it plays and VIDEO_COMPLETE at 48 s", () => {
+  it("the video sends VIDEO_PLAY when it plays and VIDEO_COMPLETE at 54 s (D224)", () => {
     const { container } = render(<LandingView action={vi.fn()} />);
     const video = container.querySelector("video")!;
     fireEvent.play(video);
     expect(sendFunnelEvent).toHaveBeenCalledWith("VIDEO_PLAY");
-    Object.defineProperty(video, "currentTime", { value: 47.9, configurable: true });
+    Object.defineProperty(video, "currentTime", { value: 53.9, configurable: true });
     fireEvent.timeUpdate(video);
     expect(sendFunnelEvent).not.toHaveBeenCalledWith("VIDEO_COMPLETE");
-    Object.defineProperty(video, "currentTime", { value: 48, configurable: true });
+    Object.defineProperty(video, "currentTime", { value: 54, configurable: true });
     fireEvent.timeUpdate(video);
     expect(sendFunnelEvent).toHaveBeenCalledWith("VIDEO_COMPLETE");
   });

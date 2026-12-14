@@ -105,9 +105,9 @@ describe("proxy matcher", () => {
     "/_next/image",
     "/favicon.ico",
     // The landing page's video, poster and captions load signed out (PRD 0003 Tech. §7).
-    "/video/pinbox-reel.mp4",
-    "/video/pinbox-reel-poster.jpg",
-    "/video/pinbox-reel.pt-BR.vtt",
+    "/video/pinbox-reel-v3.mp4",
+    "/video/pinbox-reel-v3-poster.jpg",
+    "/video/pinbox-reel-v3.pt-BR.vtt",
   ])("skips %s", (path) => {
     expect(matcher.test(path)).toBe(false);
   });

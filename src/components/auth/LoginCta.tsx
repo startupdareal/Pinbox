@@ -42,7 +42,7 @@ export function LoginCta({
   variant?: GoogleButtonVariant;
   /** For the button, e.g. its width. */
   className?: string;
-  /** Shown next to the button, below the notices (the hero's "Ver em 55 segundos"). */
+  /** Shown next to the button, below the notices (the hero's "Ver em 1 minuto"). */
   aside?: ReactNode;
 }) {
   const notice = problem ? notices[problem] : null;

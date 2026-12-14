@@ -5,7 +5,8 @@ import { useLandingVideo } from "./LandingVideoProvider";
 
 /**
  * A button that brings the landing video into view and plays it, with sound, from `at`
- * seconds: "Ver em 55 segundos" and the three steps' "Ver no vídeo" links (req. 6, 17).
+ * seconds: "Ver em 1 minuto", and the "Ver no vídeo" links of the three steps and the four
+ * feature cards (PRD 0003 req. 6, 17; PRD 0009 req. 16).
  */
 export function VideoSeekButton({
   at,

@@ -24,6 +24,7 @@ describe("LandingView", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Soa familiar?",
       "Do caos ao quadro em três passos",
+      "E o quadro continua trabalhando por você",
       "Seus e-mails continuam seus.",
       "Sua inbox não precisa ser um segundo emprego.",
     ]);
@@ -31,6 +32,10 @@ describe("LandingView", () => {
       "Continue com o Google",
       "A IA lê por você",
       "Você resolve e segue",
+      "Quem ainda não respondeu",
+      "Agenda que se monta sozinha",
+      "Quadros sugeridos pela IA",
+      "Cada minuto, na ponta do lápis",
     ]);
   });
 
@@ -120,7 +125,7 @@ describe("LandingView", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("O Pinbox precisa ler seu Gmail");
     const retry = screen.getByRole("button", { name: "Tentar de novo" });
-    const watch = screen.getByRole("button", { name: "Ver em 55 segundos" });
+    const watch = screen.getByRole("button", { name: "Ver em 1 minuto" });
     expect(retry).toHaveAttribute("type", "submit");
     // In the hero, after the subtitle and before both buttons.
     const hero = screen.getByRole("region", { name: "Recupere o controle da sua inbox." });
@@ -157,6 +162,77 @@ describe("LandingView", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Ver no vídeo · 0:18", "Ver no vídeo · 0:23", "Ver no vídeo · 0:32"]);
+  });
+
+  it("has four pains, the last about following up (PRD 0009 req. 11–13)", () => {
+    renderLanding();
+    const pains = screen.getByRole("region", { name: "Soa familiar?" });
+    expect(pains).toHaveClass("bg-gray-400");
+    const list = within(pains).getByRole("list");
+    expect(list).toHaveClass("grid", "sm:grid-cols-2", "xl:grid-cols-4");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[3]).toHaveTextContent("“Mandei e esqueci de cobrar a resposta.”");
+    expect(items[3]).toHaveTextContent(
+      "Com o Pinbox, quem ainda não respondeu você aparece no quadro, com uma mensagem de cobrança pronta para copiar.",
+    );
+    expect(within(items[3]).getByText("Com o Pinbox,").tagName).toBe("STRONG");
+  });
+
+  it("adds the four feature cards between the steps and the trust section (req. 14–17)", () => {
+    renderLanding();
+    const more = screen.getByRole("region", { name: "E o quadro continua trabalhando por você" });
+    expect(more).toHaveClass("bg-gray-400");
+    expect(more).toHaveTextContent(
+      "Depois do primeiro quadro, o Pinbox segue de olho na sua caixa.",
+    );
+    const steps = screen.getByRole("region", { name: "Do caos ao quadro em três passos" });
+    const trust = screen.getByRole("region", { name: "Seus e-mails continuam seus." });
+    expect(follows(more, steps) && follows(trust, more)).toBe(true);
+
+    const list = within(more).getByRole("list");
+    expect(list.tagName).toBe("UL");
+    expect(list).toHaveClass("grid", "gap-6", "sm:grid-cols-2", "xl:grid-cols-4");
+    const cards = within(list).getAllByRole("listitem");
+    expect(
+      cards.map((card) => [
+        within(card).getByRole("heading", { level: 3 }).textContent,
+        within(card).getByRole("button").textContent,
+      ]),
+    ).toEqual([
+      ["Quem ainda não respondeu", "Ver no vídeo · 0:36"],
+      ["Agenda que se monta sozinha", "Ver no vídeo · 0:41"],
+      ["Quadros sugeridos pela IA", "Ver no vídeo · 0:45"],
+      ["Cada minuto, na ponta do lápis", "Ver no vídeo · 0:50"],
+    ]);
+    expect(cards[0]).toHaveTextContent("O Pinbox não envia nada.");
+    // Each link sits at the bottom of its card, so links in a row line up.
+    for (const card of cards) expect(within(card).getByRole("button")).toHaveClass("mt-auto");
+  });
+
+  it("shows the Novo tags as plain text, only on the two new features (req. 17)", () => {
+    renderLanding();
+    const more = screen.getByRole("region", { name: "E o quadro continua trabalhando por você" });
+    const cards = within(more).getAllByRole("listitem");
+    const novo = within(cards[0]).getByText("Novo");
+    const ai = within(cards[2]).getByText("Novo · IA");
+    expect(novo).toHaveClass("bg-secondary");
+    expect(ai).toHaveClass("bg-cta", "text-white");
+    for (const tag of [novo, ai]) {
+      expect(tag).not.toHaveAttribute("role");
+      expect(tag).not.toHaveAttribute("aria-live");
+    }
+    expect(within(cards[1]).queryByText(/Novo/)).toBeNull();
+    expect(within(cards[3]).queryByText(/Novo/)).toBeNull();
+  });
+
+  it("hides the feature icons from screen readers", () => {
+    renderLanding();
+    const more = screen.getByRole("region", { name: "E o quadro continua trabalhando por você" });
+    const icons = more.querySelectorAll("svg");
+    // Four tile icons and four play triangles.
+    expect(icons).toHaveLength(8);
+    for (const icon of icons) expect(icon.closest("[aria-hidden='true']")).not.toBeNull();
   });
 
   it("hides the decorative notes and icons from screen readers", () => {
