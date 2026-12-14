@@ -16,7 +16,9 @@ import { cx } from "@/lib/cx";
 import { formatDayMonth, formatRelative, initials } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import { Tag, type TagTone } from "@/components/ui/Tag";
-import { HourglassIcon } from "../icons";
+import { lockedCopy, type Contact } from "@/lib/features";
+import { UpgradeLink } from "../features/UpgradeLink";
+import { HourglassIcon, LockIcon } from "../icons";
 
 // A sticky note on the board (PRD req. 25; task 6.2), as on the design's Board screen:
 // category color and tag, relative time, title, summary, the "A fazer:" line for Needs
@@ -105,11 +107,19 @@ export type NoteProps = {
   actions?: ReactNode;
   /** "Cobrar" on an open Aguardando post-it (PRD 0005 req. 27). Without it, no button. */
   onNudge?: () => void;
+  /**
+   * "Cobrança de resposta" is off (PRD 0010 req. 9): Aguardando post-its render locked,
+   * with "Assine agora" going to this contact.
+   */
+  nudgeLocked?: Contact;
 };
 
 export function Note(props: NoteProps) {
   const { note } = props;
   if (note.category === "AWAITING_REPLY" && note.awaiting) {
+    if (props.nudgeLocked) {
+      return <LockedAwaitingNote {...props} awaiting={note.awaiting} contact={props.nudgeLocked} />;
+    }
     return <AwaitingNote {...props} awaiting={note.awaiting} />;
   }
   return <IncomingNote {...props} />;
@@ -321,6 +331,82 @@ function AwaitingNote({
         {actions && (
           <div className="relative z-10 flex flex-none items-center gap-2">{actions}</div>
         )}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * An Aguardando post-it with "Cobrança de resposta" off (PRD 0010 req. 9–10, D247): the
+ * same shell, its content blurred as plain text (no link, no buttons, hidden from screen
+ * readers), and on top a note with the padlock, the label and "Assine agora".
+ */
+function LockedAwaitingNote({
+  note,
+  now,
+  timeZone,
+  tilt,
+  awaiting,
+  contact,
+}: NoteProps & { awaiting: BoardAwaiting; contact: Contact }) {
+  const labelId = `note-${note.id}-locked`;
+  const angle = tilt && !note.resolved ? noteTilt(note.threadId) : 0;
+  const sentAt = new Date(awaiting.sentAt);
+  const lastNudgeAt = awaiting.lastNudgeAt ? new Date(awaiting.lastNudgeAt) : null;
+  const since = waitingSince({ sentAt, lastNudgeAt });
+  const tag = awaiting.state
+    ? awaitingTag(awaiting.state, since, now, timeZone)
+    : resolvedAwaitingTag(awaiting.outcome);
+  const bounced = awaiting.state === "UNDELIVERED";
+
+  return (
+    <article
+      aria-labelledby={labelId}
+      data-category={note.category}
+      data-locked=""
+      style={{ "--note-tilt": `${angle}deg` } as CSSProperties}
+      className={cx(
+        "relative flex min-h-[300px] flex-col overflow-hidden rounded-m shadow-card",
+        "rotate-(--note-tilt) motion-reduce:rotate-0",
+        styles.AWAITING_REPLY.note,
+      )}
+    >
+      {/* A copy, not the card: nothing in it can be reached by keyboard or pointer. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none flex grow flex-col gap-4 p-6 opacity-70 blur-[6px] select-none"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <Tag tone="white" className="border border-black">
+            {tag}
+          </Tag>
+          <span className="text-body-s whitespace-nowrap">
+            {sentLine(sentAt, lastNudgeAt, now, timeZone)}
+          </span>
+        </div>
+        <p className="font-display text-content-m">{note.title}</p>
+        <p className="line-clamp-2 grow text-body-s">{note.summary}</p>
+        <p className="flex items-center gap-2 rounded-m bg-gray-400 px-3 py-2 text-body-s font-semibold">
+          <HourglassIcon className="flex-none" />
+          <span>{bounced ? awaitingCopy.bounced : awaitingCopy.waitingFor(awaiting.waitFor)}</span>
+        </p>
+      </div>
+
+      <div
+        role="note"
+        aria-labelledby={labelId}
+        className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center"
+      >
+        <span className="flex size-12 items-center justify-center rounded-full bg-white text-black shadow-card">
+          <LockIcon size={22} />
+        </span>
+        <p
+          id={labelId}
+          className="rounded-full bg-white px-4 py-1.5 text-[15px] leading-normal font-bold text-black"
+        >
+          {lockedCopy.card}
+        </p>
+        <UpgradeLink contact={contact} />
       </div>
     </article>
   );

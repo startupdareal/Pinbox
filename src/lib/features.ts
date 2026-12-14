@@ -65,3 +65,40 @@ export const featureDetail = (feature: FeatureName, enabled: boolean): string =>
 
 /** The error a locked action returns (req. 12, 16). */
 export const FEATURE_LOCKED = "FEATURE_LOCKED";
+
+/**
+ * Where "Assine agora" and "suporte" go (D236, D242): read on the server and passed down
+ * as props. Null when the variable isn't set.
+ */
+export type Contact = { upgradeUrl: string | null; supportEmail: string | null };
+
+export const NO_CONTACT: Contact = { upgradeUrl: null, supportEmail: null };
+
+/** The subject of the e-mail "Assine agora" opens while there is no upgrade page (D236). */
+export const UPGRADE_SUBJECT = "Quero assinar o Pinbox";
+
+/** "Assine agora": the upgrade page, else an e-mail to support, else nothing (req. 19). */
+export function upgradeHref(contact: Contact): string | null {
+  if (contact.upgradeUrl) return contact.upgradeUrl;
+  if (contact.supportEmail) {
+    return `mailto:${contact.supportEmail}?subject=${encodeURIComponent(UPGRADE_SUBJECT)}`;
+  }
+  return null;
+}
+
+/** What the user sees when a feature is off (req. 9, 11, 14). */
+export const lockedCopy = {
+  upgrade: "Assine agora",
+  card: "Cobrança de resposta desativada",
+  nudge: "Cobrar",
+  nudgeLabel: "Cobrar resposta, bloqueado: desativado na sua conta",
+  nudgeSnackbar: "A cobrança de resposta está desativada na sua conta.",
+  suggest: "Sugerir quadros",
+  suggestTitle: "Desativado na sua conta",
+  suggestLabel: "Sugerir quadros, bloqueado: desativado na sua conta",
+  suggestNote: "A sugestão de quadros está desativada na sua conta.",
+  /** "Fale com o suporte do Pinbox para reativar.", "suporte" a link when there is an e-mail. */
+  supportBefore: "Fale com o ",
+  support: "suporte",
+  supportAfter: " do Pinbox para reativar.",
+} as const;

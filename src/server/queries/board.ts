@@ -201,7 +201,13 @@ export type BoardData = {
 export async function loadBoard(
   db: Pick<
     PrismaClient,
-    "note" | "googleAccount" | "settings" | "dailySummary" | "llmConnection" | "thread"
+    | "note"
+    | "googleAccount"
+    | "settings"
+    | "dailySummary"
+    | "llmConnection"
+    | "thread"
+    | "userFeature"
   >,
   userId: string,
   now: Date,

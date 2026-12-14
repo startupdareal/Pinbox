@@ -122,4 +122,25 @@ describe("SyncStatus chip (the board header, 6.3)", () => {
     expect(status()).toHaveClass("bg-tertiary");
     expect(screen.getByRole("button", { name: "Reconectar Gmail" })).toBeInTheDocument();
   });
+
+  it("refreshes the page when staff turn a feature on or off (PRD 0010 req. 22)", async () => {
+    const on = { followUpNudge: true, boardSuggestions: true };
+    const fetchStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ ...synced, features: on })
+      .mockResolvedValueOnce({ ...synced, features: { ...on, followUpNudge: false } });
+    render(
+      <SyncStatus
+        initial={{ ...synced, features: on }}
+        fetchStatus={fetchStatus}
+        now={() => NOW}
+      />,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

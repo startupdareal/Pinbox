@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/quadro",
 }));
 
-const { SuggestBoards } = await import("./SuggestBoards");
+const { LockedSuggestBoards, SuggestBoards } = await import("./SuggestBoards");
 
 const BATCH = "0193c0de-0000-7000-8000-000000000001";
 const cards: SuggestionCard[] = [
@@ -269,5 +269,58 @@ describe("the panel (req. 5–11)", () => {
     await userEvent.click(trigger());
     await screen.findByText("Fischer Design");
     await expectNoAxeViolations(document.body);
+  });
+});
+
+describe("locked (PRD 0010 req. 14–15, D244)", () => {
+  function showLocked(supportEmail: string | null = "ajuda@pinbox.app") {
+    return render(<LockedSuggestBoards supportEmail={supportEmail} />);
+  }
+
+  it("is gray with a padlock, named as locked, and never opens a panel", async () => {
+    const { container } = showLocked();
+    const button = screen.getByRole("button", {
+      name: "Sugerir quadros, bloqueado: desativado na sua conta",
+    });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("title", "Desativado na sua conta");
+    expect(button).toHaveClass("bg-gray-400", "text-[#595959]");
+    expect(button).not.toHaveClass("shadow-[0_4px_16px_rgba(0,0,0,0.06)]");
+    expect(button).not.toHaveAttribute("aria-expanded");
+    expect(within(button).queryByText("IA")).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("shows and hides why, with suporte as a link", async () => {
+    showLocked();
+    const button = screen.getByRole("button", { name: /Sugerir quadros, bloqueado/ });
+    fireEvent.click(button);
+    const note = screen.getByText(/A sugestão de quadros está desativada na sua conta\./);
+    expect(note).toHaveAttribute("aria-live", "polite");
+    expect(note).toHaveTextContent(
+      "A sugestão de quadros está desativada na sua conta. Fale com o suporte do Pinbox para reativar.",
+    );
+    expect(within(note).getByRole("link", { name: "suporte" })).toHaveAttribute(
+      "href",
+      "mailto:ajuda@pinbox.app",
+    );
+    expect(button).toHaveAccessibleDescription(/desativada na sua conta/);
+    fireEvent.click(button);
+    expect(screen.queryByText(/A sugestão de quadros está desativada/)).toBeNull();
+  });
+
+  it("keeps suporte as plain words without a support e-mail", () => {
+    showLocked(null);
+    fireEvent.click(screen.getByRole("button", { name: /Sugerir quadros, bloqueado/ }));
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/Fale com o suporte do Pinbox/)).toBeInTheDocument();
+  });
+
+  it("drops ?sugerir=1 without asking (req. 15)", () => {
+    search = new URLSearchParams("sugerir=1&filtro=aguardando");
+    showLocked();
+    expect(replace).toHaveBeenCalledWith("/quadro?filtro=aguardando", { scroll: false });
+    expect(screen.queryByRole("region")).toBeNull();
+    search = new URLSearchParams();
   });
 });

@@ -4,7 +4,14 @@
 import "server-only";
 import { cache } from "react";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { FEATURE_LOCKED, featuresWithOff, type FeatureName, type Features } from "@/lib/features";
+import { getEnv } from "@/env";
+import {
+  FEATURE_LOCKED,
+  featuresWithOff,
+  type Contact,
+  type FeatureName,
+  type Features,
+} from "@/lib/features";
 import { getDb } from "../db";
 
 type Db = Pick<PrismaClient, "userFeature">;
@@ -50,4 +57,13 @@ export async function setFeature(
 /** A route's answer when its feature is off for the signed-in user (req. 16). */
 export function featureLocked(): Response {
   return Response.json({ error: FEATURE_LOCKED }, { status: 403 });
+}
+
+/** "Assine agora" and the support link (D242): read here, passed down as props. */
+export function getContact(): Contact {
+  const env = getEnv();
+  return {
+    upgradeUrl: env.NEXT_PUBLIC_UPGRADE_URL ?? null,
+    supportEmail: env.NEXT_PUBLIC_SUPPORT_EMAIL ?? null,
+  };
 }

@@ -15,7 +15,7 @@ const target = {
   gmailUrl: "https://mail.google.com/mail/u/0/#all/abc",
 };
 
-function show(due = true) {
+function show(due = true, locked?: { supportEmail: string | null }) {
   const actions = {
     write: vi.fn(async () => ({ ok: true as const, text: "Oi, Tomás!" })),
     offChannel: vi.fn(async () => ({ ok: true as const, nudgeId: "u1", businessDays: 5 })),
@@ -23,7 +23,13 @@ function show(due = true) {
   };
   const { container } = render(
     <ToastProvider>
-      <ConversationNudge target={target} due={due} actions={actions} />
+      <ConversationNudge
+        target={target}
+        due={due}
+        actions={actions}
+        locked={locked !== undefined}
+        supportEmail={locked?.supportEmail ?? null}
+      />
     </ToastProvider>,
   );
   return Object.assign(actions, { container });
@@ -60,5 +66,26 @@ describe("ConversationNudge (PRD 0005 req. 31)", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Cobrar resposta/ }));
     await screen.findByText("Oi, Tomás!");
     await expectNoAxeViolations(document.body);
+  });
+
+  it("is locked when the feature is off: no dialog, the snackbar says why (PRD 0010 req. 11)", async () => {
+    const actions = show(true, { supportEmail: "ajuda@pinbox.app" });
+    const button = screen.getByRole("button", {
+      name: "Cobrar resposta, bloqueado: desativado na sua conta",
+    });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveClass("bg-gray-400", "text-[#595959]");
+    expect(button).toHaveTextContent("Cobrar");
+    await userEvent.click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.write).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("A cobrança de resposta está desativada na sua conta."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "suporte" })).toHaveAttribute(
+      "href",
+      "mailto:ajuda@pinbox.app",
+    );
+    await expectNoAxeViolations(actions.container);
   });
 });

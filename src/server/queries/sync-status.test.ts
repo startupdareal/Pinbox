@@ -9,7 +9,8 @@ function fakeDb(account: Record<string, unknown> | null, timeZone: string | null
   const db = {
     googleAccount: { findUnique: accountFind },
     settings: { findUnique: vi.fn().mockResolvedValue(timeZone ? { timeZone } : null) },
-  } as unknown as Pick<PrismaClient, "googleAccount" | "settings">;
+    userFeature: { findMany: vi.fn().mockResolvedValue([{ feature: "BOARD_SUGGESTIONS" }]) },
+  } as unknown as Pick<PrismaClient, "googleAccount" | "settings" | "userFeature">;
   return { db, accountFind };
 }
 
@@ -33,6 +34,7 @@ describe("loadSyncStatus", () => {
       lastSyncedAt: "2026-12-10T14:58:00.000Z",
       lastSyncError: null,
       timeZone: "Europe/Lisbon",
+      features: { followUpNudge: true, boardSuggestions: false },
     });
   });
 

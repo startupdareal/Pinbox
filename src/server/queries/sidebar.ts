@@ -3,6 +3,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import type { SidebarBoard } from "@/components/sidebar/SidebarView";
 import { requireUser } from "../auth/session";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { getContact } from "../account/features";
 import { getDb } from "../db";
 import { loadSyncStatus } from "./sync-status";
 
@@ -12,6 +13,8 @@ export type SidebarData = {
   sync: SyncStatusData;
   /** "Sugerir quadros" needs a working AI connection (PRD 0008 req. 4, D199). */
   canSuggest: boolean;
+  /** The feature is off: the locked button shows, whatever `canSuggest` says (PRD 0010, D244). */
+  suggestLocked: boolean;
 };
 
 /**
@@ -19,7 +22,10 @@ export type SidebarData = {
  * whether "Sugerir quadros" shows.
  */
 export async function loadSidebar(
-  db: Pick<PrismaClient, "googleAccount" | "customBoard" | "settings" | "llmConnection">,
+  db: Pick<
+    PrismaClient,
+    "googleAccount" | "customBoard" | "settings" | "llmConnection" | "userFeature"
+  >,
   user: { id: string; email: string },
 ): Promise<SidebarData> {
   const [account, boards, sync, llm] = await Promise.all([
@@ -38,11 +44,14 @@ export async function loadSidebar(
     boards,
     sync,
     canSuggest: llm?.status === "CONNECTED",
+    // The flags come with the sync status, one query (PRD 0010 req. 21).
+    suggestLocked: sync.features?.boardSuggestions === false,
   };
 }
 
 /** Sidebar data for the signed-in user. Redirects to /entrar when there is none. */
-export async function getSidebarData(): Promise<SidebarData> {
+export async function getSidebarData(): Promise<SidebarData & { supportEmail: string | null }> {
   const user = await requireUser();
-  return loadSidebar(getDb(), user);
+  const data = await loadSidebar(getDb(), user);
+  return { ...data, supportEmail: getContact().supportEmail };
 }

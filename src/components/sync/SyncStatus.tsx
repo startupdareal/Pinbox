@@ -46,7 +46,8 @@ export type SyncStatusProps = {
 /**
  * "Sincronizado há 2 min", "Sincronizando…", or "Reconectar Gmail" when Google ended the
  * access (task 4.7). Polls while a sync runs (D18) and once a minute otherwise. When a
- * running sync finishes, the page refreshes so its new notes appear.
+ * running sync finishes, the page refreshes so its new notes appear; so does a feature
+ * staff turned on or off (PRD 0010 req. 22). No poll while Gmail needs reconnecting (D245).
  */
 export function SyncStatus({
   initial,
@@ -59,6 +60,7 @@ export function SyncStatus({
   const [time, setTime] = useState(now);
   const view = syncView(data, time);
   const wasBusy = useRef(view.tone === "busy");
+  const features = useRef(data.features);
 
   useEffect(() => {
     if (view.pollMs === null) return;
@@ -79,6 +81,20 @@ export function SyncStatus({
     if (wasBusy.current && !busy) router.refresh();
     wasBusy.current = busy;
   }, [view.tone, router]);
+
+  useEffect(() => {
+    const before = features.current;
+    const next = data.features;
+    if (!next) return;
+    features.current = next;
+    if (
+      before &&
+      (before.followUpNudge !== next.followUpNudge ||
+        before.boardSuggestions !== next.boardSuggestions)
+    ) {
+      router.refresh();
+    }
+  }, [data.features, router]);
 
   if (variant === "chip") {
     return (

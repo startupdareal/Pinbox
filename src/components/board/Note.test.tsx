@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { expectNoAxeViolations } from "../../../tests/axe";
 import type { BoardNote } from "@/lib/board";
+import type { Contact } from "@/lib/features";
 import { MAX_TILT, Note, noteTilt, senderLine } from "./Note";
 
 const NOW = new Date("2026-12-10T15:00:00Z"); // 12:00 in São Paulo
@@ -276,5 +277,105 @@ describe("the Aguardando post-it (PRD 0005 req. 11, 25)", () => {
       await expectNoAxeViolations(container);
       unmount();
     }
+  });
+});
+
+describe("the locked Aguardando post-it (PRD 0010 req. 9–10, 19–20, D247)", () => {
+  const locked = note({
+    id: "n9",
+    category: "AWAITING_REPLY",
+    title: "Proposta revisada para a Northwind",
+    summary: "O Tomás ainda não respondeu sobre a proposta.",
+    messageCount: 1,
+    awaiting: {
+      state: "WAITING",
+      outcome: "OPEN",
+      sentAt: "2026-12-08T13:00:00.000Z",
+      lastNudgeAt: null,
+      dueAt: "2026-12-11T13:00:00.000Z",
+      bouncedAt: null,
+      autoReplyAt: null,
+      waitFor: "a proposta revisada",
+      recipient: { name: "Tomás Ibarra", email: "tomas@northwind.example", company: null },
+      nudgesInThread: 0,
+      nudgesOffChannel: 0,
+      gmailUrl: "https://mail.google.com/mail/#all/abc",
+    },
+  });
+  const contact: Contact = {
+    upgradeUrl: "https://pinbox.app/assinar",
+    supportEmail: "ajuda@pinbox.app",
+  };
+  const showLocked = (c = contact) =>
+    render(
+      <Note
+        note={locked}
+        now={NOW}
+        timeZone={TZ}
+        tilt
+        onNudge={() => {}}
+        actions={<button type="button">✓</button>}
+        nudgeLocked={c}
+      />,
+    );
+
+  it("keeps the shell, hides the content and has no link or button but Assine agora", async () => {
+    const { container } = showLocked();
+    const card = screen.getByRole("article", { name: "Cobrança de resposta desativada" });
+    expect(card).toHaveClass("border-dashed", "border-2", "bg-white", "overflow-hidden");
+    // The blurred copy: hidden from screen readers, nothing focusable in it.
+    const blurred = card.querySelector('[aria-hidden="true"].blur-\\[6px\\]');
+    expect(blurred).not.toBeNull();
+    expect(blurred).toHaveTextContent("Proposta revisada para a Northwind");
+    expect(blurred!.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+    expect(within(card).queryByText("Proposta revisada para a Northwind")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: /Proposta/ })).toBeNull();
+    // Only the overlay's link: no "Cobrar", no ✓, no 👎, no link to the conversation.
+    expect(within(card).getAllByRole("link")).toHaveLength(1);
+    expect(within(card).queryAllByRole("button")).toHaveLength(0);
+    const overlay = within(card).getByRole("note", { name: "Cobrança de resposta desativada" });
+    expect(within(overlay).getByRole("link", { name: "Assine agora" })).toHaveAttribute(
+      "href",
+      "https://pinbox.app/assinar",
+    );
+    await expectNoAxeViolations(container);
+  });
+
+  it("goes to an e-mail to support without the upgrade page, and hides without both (D236)", () => {
+    const { unmount } = showLocked({ upgradeUrl: null, supportEmail: "ajuda@pinbox.app" });
+    expect(screen.getByRole("link", { name: "Assine agora" })).toHaveAttribute(
+      "href",
+      "mailto:ajuda@pinbox.app?subject=Quero%20assinar%20o%20Pinbox",
+    );
+    unmount();
+    showLocked({ upgradeUrl: null, supportEmail: null });
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("note", { name: "Cobrança de resposta desativada" })).toBeVisible();
+  });
+
+  it("records the click with a beacon, nothing else (D243)", () => {
+    const sendBeacon = vi.fn(() => true);
+    Object.defineProperty(navigator, "sendBeacon", { value: sendBeacon, configurable: true });
+    showLocked();
+    const link = screen.getByRole("link", { name: "Assine agora" });
+    link.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+    const [path, body] = sendBeacon.mock.calls[0] as unknown as [string, Blob];
+    expect(path).toBe("/api/funnel");
+    expect(body.type).toBe("application/json");
+  });
+
+  it("leaves other post-its alone", () => {
+    render(
+      <Note
+        note={note({ title: "Contrato" })}
+        now={NOW}
+        timeZone={TZ}
+        tilt={false}
+        nudgeLocked={contact}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Contrato" })).toBeInTheDocument();
   });
 });

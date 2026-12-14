@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { LlmConnectionStatus, LlmErrorKind, RejectReason } from "@/generated/prisma/enums";
 import { awaitingCopy, nudgeDialogCopy, nudgedOffChannel } from "@/lib/awaiting-copy";
 import { boardUrl, boardView, type BoardNote } from "@/lib/board";
@@ -17,9 +17,11 @@ import {
   pageTitle,
 } from "@/lib/copy";
 import { cx } from "@/lib/cx";
+import { NO_CONTACT, type Contact, type FEATURE_LOCKED } from "@/lib/features";
 import { formatLongDate } from "@/lib/format";
 import { BUSY_POLL_MS, type SyncStatusData } from "@/lib/sync-status";
 import { resolvedSnackbar } from "@/lib/time-saved";
+import { isFeatureLocked, showNudgeLocked } from "../features/locked-toast";
 import { CheckIcon, SearchIcon, ThumbsDownIcon } from "../icons";
 import { SyncStatus } from "../sync/SyncStatus";
 import { useToast } from "../ui/Toast";
@@ -57,10 +59,16 @@ export type NoteFeedbackActions = {
 
 /** "Cobrar" on an Aguardando post-it (PRD 0005 req. 27), passed in by the page. */
 export type NudgeActions = {
-  write: (noteId: string) => Promise<{ ok: true; text: string } | { ok: false }>;
+  /** `error`: the feature was turned off after the page loaded (PRD 0010 req. 12, 22). */
+  write: (
+    noteId: string,
+  ) => Promise<{ ok: true; text: string } | { ok: false; error?: typeof FEATURE_LOCKED }>;
   offChannel: (
     noteId: string,
-  ) => Promise<{ ok: true; nudgeId: string; businessDays: number } | { ok: false }>;
+  ) => Promise<
+    | { ok: true; nudgeId: string; businessDays: number }
+    | { ok: false; error?: typeof FEATURE_LOCKED }
+  >;
   undoOffChannel: (nudgeId: string) => Promise<{ ok: boolean }>;
   /** "Copiar e abrir no Gmail" opens this; the demo passes one that opens nothing (req. 41). */
   openTab?: (url: string) => void;
@@ -91,6 +99,10 @@ export type BoardScreenProps = {
   feedback?: NoteFeedbackActions;
   /** "Cobrar" on Aguardando post-its. Without it, they have no such button. */
   nudge?: NudgeActions;
+  /** "Cobrança de resposta" is off: Aguardando post-its render locked (PRD 0010 req. 9). */
+  nudgeLocked?: boolean;
+  /** "Assine agora" and the support link (D236). */
+  contact?: Contact;
   /** Slots for 6.4–6.7: the daily summary card and the skipped strip. */
   summary?: React.ReactNode;
   skipped?: React.ReactNode;
@@ -116,6 +128,8 @@ export function BoardScreen({
   hiddenCategories = [],
   feedback,
   nudge,
+  nudgeLocked = false,
+  contact = NO_CONTACT,
   summary,
   skipped,
 }: BoardScreenProps) {
@@ -129,6 +143,23 @@ export function BoardScreen({
   const [local, setLocal] = useState<ReadonlyMap<string, LocalStatus>>(() => new Map());
   const [rejecting, setRejecting] = useState<BoardNote | null>(null);
   const [nudging, setNudging] = useState<NudgeTarget | null>(null);
+  // A dialog opened before the feature went off stays open; the server's FEATURE_LOCKED
+  // closes it, says why and refreshes, so the cards lock (PRD 0010 req. 22).
+  const nudgeWrite = nudge?.write;
+  const supportEmail = contact.supportEmail;
+  const write = useCallback(
+    async (noteId: string) => {
+      if (!nudgeWrite) return { ok: false } as const;
+      const result = await nudgeWrite(noteId);
+      if (isFeatureLocked(result)) {
+        setNudging(null);
+        showNudgeLocked(toast, supportEmail);
+        router.refresh();
+      }
+      return result;
+    },
+    [nudgeWrite, toast, supportEmail, router, setNudging],
+  );
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusIndex = useRef<number | null>(null);
@@ -214,6 +245,11 @@ export function BoardScreen({
       result = await nudge.offChannel(noteId);
     } catch {
       result = { ok: false };
+    }
+    if (isFeatureLocked(result)) {
+      showNudgeLocked(toast, contact.supportEmail);
+      router.refresh();
+      return;
     }
     if (!result.ok) {
       toast.show({ message: boardCopy.saveFailed });
@@ -373,6 +409,7 @@ export function BoardScreen({
                     now={at}
                     timeZone={timeZone}
                     tilt={tilt}
+                    nudgeLocked={nudgeLocked ? contact : undefined}
                     onNudge={
                       nudge && note.awaiting
                         ? () =>
@@ -431,7 +468,7 @@ export function BoardScreen({
         <NudgeDialog
           note={nudging}
           onClose={() => setNudging(null)}
-          write={nudge.write}
+          write={write}
           openTab={nudge.openTab}
           onCopied={() => toast.show({ message: nudgeDialogCopy.copied })}
           onOffChannel={(noteId) => void nudgedElsewhere(noteId)}
