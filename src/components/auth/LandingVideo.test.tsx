@@ -56,7 +56,7 @@ function renderPage() {
 }
 
 const firstOverlay = () =>
-  screen.queryByRole("button", { name: "Assistir ao vídeo do Pinbox, 1 minuto, com som" });
+  screen.queryByRole("button", { name: "Veja em 1 minuto, com som, o vídeo do Pinbox" });
 const chapterButton = (chapters: HTMLElement, label: string) =>
   within(chapters).getByRole("button", { name: new RegExp(label) });
 

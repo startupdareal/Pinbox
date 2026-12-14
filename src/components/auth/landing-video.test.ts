@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHAPTERS,
   FEATURE_SEEKS,
+  PLAY_LABELS,
   STEP_SEEKS,
   VIDEO,
   VIDEO_DURATION,
@@ -110,6 +111,12 @@ describe("landing video data (PRD 0009 §4.1–4.4)", () => {
     const closing = all.find((cue) => cue.text === "Pinbox.")!;
     expect(closing.start).toBeGreaterThan(CHAPTERS.at(-1)!.at);
     expect(Math.abs(VIDEO_COMPLETE_SECONDS - closing.start)).toBeLessThan(0.1);
+  });
+
+  it("names each play label with its visible words first (WCAG 2.5.3, D232)", () => {
+    const words = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    for (const { text, aria } of Object.values(PLAY_LABELS))
+      expect(words(aria).startsWith(words(text))).toBe(true);
   });
 
   it("finds the chapter that holds a time", () => {

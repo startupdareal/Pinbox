@@ -52,10 +52,15 @@ export const FEATURE_SEEKS = {
   stats: { at: 50, time: "0:50" },
 } as const;
 
+/**
+ * The play overlay's text and accessible name. Each name starts with the visible words,
+ * so voice control can say them (WCAG 2.5.3, D232; PRD 0009 req. 5 had "Assistir ao
+ * vídeo do Pinbox, 1 minuto, com som").
+ */
 export const PLAY_LABELS = {
   first: {
     text: "Veja em 1 minuto · com som",
-    aria: "Assistir ao vídeo do Pinbox, 1 minuto, com som",
+    aria: "Veja em 1 minuto, com som, o vídeo do Pinbox",
   },
   again: { text: "Assistir de novo", aria: "Assistir de novo ao vídeo do Pinbox" },
 } as const;
