@@ -136,6 +136,11 @@ Each one is the simplest reasonable option that follows the PRD. Change any of t
     Done: prettier on the branch's files, typecheck, lint, unit + ui 1886, db 451, `check:fonts`, `pnpm build`: all pass.
   - [ ] 5.2 axe on `/quadro` with both features off, in the browser (PRD §7), at 1440 and 320 px.
     Waiting for the owner: the browser pane isn't signed in. In jsdom, axe passes on the locked board cards, the locked "Cobrar" and the locked sidebar button.
+    Stand-in done on `/demo-free/quadro` (the same screens, both features off), with axe-core in the dev server's page:
+    - At 1440 px: 0 violations, on the whole board and with `?filtro=aguardando` (all 3 locked cards and their 3 "Assine agora" links).
+    - At 320 px: 0 violations and no sideways scroll.
+    - Left undecided by axe: color contrast on the blurred text, which the padlock note overlaps (`bgOverlap`); that part is `aria-hidden` and has nothing focusable. At 320 px, also two padlock labels under the dev-tools button or off-screen; they are black on white (21:1).
+    Still for the owner: the same run on the real `/quadro`, signed in.
   - [ ] 5.3 A browser pass on a local test user: switch each feature off and on in `/admin/usuarios` and see the lock appear on an open board within 60 s, the padlock in the table, and the `SET_FEATURE` rows (counts and actions only). This needs a signed-in staff account in the browser pane: if it still isn't signed in, this step waits for you, like PRD 0008's 7.2.
     Waiting for the owner, as above. Checked on the demo admin instead: the section, a switch's toast and the table padlock's name update at once.
   - [x] 5.4 `design-changes.md` section 15 (not committed), and the PR description.
