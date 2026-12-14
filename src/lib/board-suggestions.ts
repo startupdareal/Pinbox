@@ -175,7 +175,7 @@ export const suggestionsCopy = {
   create: "Criar",
   createLabel: (name: string) => `Criar o quadro ${name}`,
   dismiss: "Agora não",
-  dismissLabel: (name: string) => `Dispensar a sugestão ${name}`,
+  dismissLabel: (name: string) => `Agora não: dispensar a sugestão ${name}`,
   footer: "Sugestões a partir dos seus post-its. Nada é criado sem você confirmar.",
   empty: "Sem novas sugestões por agora. Tente de novo quando chegarem mais e-mails.",
   tooFew:

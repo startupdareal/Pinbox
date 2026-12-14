@@ -292,7 +292,8 @@ function defaultStartDeps(): StartSuggestionsDeps {
   return { db: getDb(), boss: getBoss, now: () => new Date(), newId: randomUUID };
 }
 
-const QUEUE = jobs.suggestBoards.name;
+/** Read when called, not at import: no load-order dependency on the job definitions. */
+const queue = () => jobs.suggestBoards.name;
 const LIVE_STATES = new Set(["created", "retry", "active"]);
 
 /** The batch's cards still waiting for an answer, in order. */
@@ -342,7 +343,7 @@ export async function startSuggestions(
   }
 
   const boss = await deps.boss();
-  const userJobs = await boss.findJobs<{ userId: string; batchId: string }>(QUEUE, {
+  const userJobs = await boss.findJobs<{ userId: string; batchId: string }>(queue(), {
     data: { userId },
   });
   const running = userJobs.find((job) => LIVE_STATES.has(job.state));
@@ -361,7 +362,7 @@ export async function startSuggestions(
   const id = await enqueue("suggestBoards", { userId, batchId }, boss);
   if (id) return { state: "queued", batchId };
   // Another request won the race: follow its job.
-  const other = (await boss.findJobs<{ batchId: string }>(QUEUE, { data: { userId } })).find(
+  const other = (await boss.findJobs<{ batchId: string }>(queue(), { data: { userId } })).find(
     (job) => LIVE_STATES.has(job.state),
   );
   return other ? { state: "queued", batchId: other.data.batchId } : { state: "limit" };
@@ -385,7 +386,7 @@ export async function readSuggestionBatch(
   const saved = await deps.db.boardSuggestion.count({ where: { userId, batchId } });
   if (saved > 0) return { state: "ready", cards: await pendingCards(deps.db, userId, batchId) };
   const boss = await deps.boss();
-  const [job] = await boss.findJobs(QUEUE, { data: { userId, batchId } });
+  const [job] = await boss.findJobs(queue(), { data: { userId, batchId } });
   if (!job) return { state: "failed" };
   if (LIVE_STATES.has(job.state)) return { state: "running" };
   // Done with nothing saved: no theme, or too few notes by then. Failed or cancelled: error.

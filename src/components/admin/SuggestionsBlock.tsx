@@ -100,7 +100,7 @@ export function PositionBars({ positions }: { positions: PositionBar[] }) {
             {bar.hidden ? (
               <BarTip
                 tip={adminCopy.positionHiddenTip(label)}
-                className="block h-6 rounded-[4px] bg-gray-300"
+                className="block h-6 rounded-[4px] bg-gray-400"
               />
             ) : (
               <BarTip

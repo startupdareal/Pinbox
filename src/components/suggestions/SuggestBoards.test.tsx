@@ -103,7 +103,7 @@ describe("the panel (req. 5–11)", () => {
     );
     const create = screen.getByRole("button", { name: "Criar o quadro Renovação Northwind" });
     const dismiss = screen.getByRole("button", {
-      name: "Dispensar a sugestão Renovação Northwind",
+      name: "Agora não: dispensar a sugestão Renovação Northwind",
     });
     expect(create).toHaveTextContent("Criar");
     expect(create).toHaveClass("bg-primary", "whitespace-nowrap");
@@ -236,7 +236,7 @@ describe("the panel (req. 5–11)", () => {
     show(actions);
     await userEvent.click(trigger());
     await userEvent.click(
-      await screen.findByRole("button", { name: "Dispensar a sugestão Renovação Northwind" }),
+      await screen.findByRole("button", { name: "Agora não: dispensar a sugestão Renovação Northwind" }),
     );
     expect(actions.dismiss).toHaveBeenCalledWith("s1");
     expect(within(panel()).getByText(/Sem novas sugestões por agora/)).toBeInTheDocument();

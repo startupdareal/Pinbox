@@ -848,6 +848,10 @@ describe("Visão geral: Quadros sugeridos pela IA (PRD 0008 req. 26–31)", () =
   it("lists the latest with the name as row header and the answer chips", () => {
     renderStats();
     const table = within(section()).getByRole("table", { name: "Sugestões mais recentes" });
+    // Wider than the page on small screens: the keyboard can reach the scroll box.
+    expect(
+      within(section()).getByRole("region", { name: "Sugestões mais recentes" }),
+    ).toHaveAttribute("tabindex", "0");
     expect(
       within(table)
         .getAllByRole("columnheader")

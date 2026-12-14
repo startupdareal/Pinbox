@@ -98,9 +98,20 @@ export function SuggestionsSection({ suggestions: s }: { suggestions: StatsSugge
               note={c.inUseNote(s.accepted)}
             />
           </div>
-          <div className="overflow-x-auto rounded-m shadow-card">
+          {/* Focusable, so a keyboard can scroll the table when it's wider than the page. */}
+          <div
+            role="region"
+            aria-labelledby="stats-suggestions-recent"
+            tabIndex={0}
+            className="overflow-x-auto rounded-m shadow-card"
+          >
             <table className="w-full min-w-[760px] bg-white text-left text-body-s">
-              <caption className="pb-2 text-left font-bold [caption-side:top]">{c.recent}</caption>
+              <caption
+                id="stats-suggestions-recent"
+                className="pb-2 text-left font-bold [caption-side:top]"
+              >
+                {c.recent}
+              </caption>
               <thead>
                 <tr>
                   <th scope="col" className={`${headCell} w-[14%] pl-6`}>

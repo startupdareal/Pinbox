@@ -231,7 +231,7 @@ describe("Sugerir quadros in the demo (PRD 0008 D211)", () => {
     await user.click(
       await within(nav).findByRole(
         "button",
-        { name: "Dispensar a sugestão Renovação Northwind" },
+        { name: "Agora não: dispensar a sugestão Renovação Northwind" },
         { timeout: 3_000 },
       ),
     );
