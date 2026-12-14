@@ -19,7 +19,7 @@ import { parseMessage, type ParsedMessage } from "./parse";
  * Messages with these labels are not part of the conversation Pinbox shows: deleted or
  * spam (D10), unsent drafts, and chats (D10's `-in:chats`).
  */
-const HIDDEN_LABELS = new Set(["TRASH", "SPAM", "DRAFT", "CHAT"]);
+export const HIDDEN_LABELS: ReadonlySet<string> = new Set(["TRASH", "SPAM", "DRAFT", "CHAT"]);
 
 export type SaveThreadResult =
   /** Saved. `needsAnalysis`: queue the process-thread job for it. */
