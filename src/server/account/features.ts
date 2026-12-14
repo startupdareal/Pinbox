@@ -4,7 +4,7 @@
 import "server-only";
 import { cache } from "react";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { featuresWithOff, type FeatureName, type Features } from "@/lib/features";
+import { FEATURE_LOCKED, featuresWithOff, type FeatureName, type Features } from "@/lib/features";
 import { getDb } from "../db";
 
 type Db = Pick<PrismaClient, "userFeature">;
@@ -45,4 +45,9 @@ export async function setFeature(
     create: { userId: input.userId, feature: input.feature, ...change },
     update: change,
   });
+}
+
+/** A route's answer when its feature is off for the signed-in user (req. 16). */
+export function featureLocked(): Response {
+  return Response.json({ error: FEATURE_LOCKED }, { status: 403 });
 }

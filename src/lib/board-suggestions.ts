@@ -1,6 +1,7 @@
 // AI board suggestions (PRD 0008): the rules shared by the server, the panel, Stats and the
 // demo. Pure: no database, no Next.js.
 
+import type { FEATURE_LOCKED } from "./features";
 import { z } from "zod";
 import { cleanGoal, cleanName, goalError, nameError } from "./custom-boards";
 
@@ -140,7 +141,9 @@ export type SuggestionStart =
   | { state: "queued"; batchId: string }
   | { state: "too_few" }
   | { state: "limit" }
-  | { state: "no_llm" };
+  | { state: "no_llm" }
+  /** "Sugestão de quadros" is off for this user (PRD 0010 req. 16, D240). */
+  | { state: "locked"; error: typeof FEATURE_LOCKED };
 
 /** `GET /api/board-suggestions?batch=` (req. 16). */
 export type SuggestionPoll =
@@ -149,9 +152,11 @@ export type SuggestionPoll =
   /** Empty `cards`: the AI found no theme, or every card was answered. */
   | { state: "ready"; cards: SuggestionCard[] };
 
+/** The feature is off (PRD 0010 req. 16): nothing was read or written. */
+type Locked = { ok: false; error: typeof FEATURE_LOCKED };
 export type AcceptResult =
-  { ok: true; boardId: string; name: string } | { ok: false; reason: "not_found" };
-export type AnswerResult = { ok: true } | { ok: false; reason: "not_found" };
+  { ok: true; boardId: string; name: string } | { ok: false; reason: "not_found" } | Locked;
+export type AnswerResult = { ok: true } | { ok: false; reason: "not_found" } | Locked;
 
 /**
  * Everything the panel does, as functions: the app's call the server, the demo's work on

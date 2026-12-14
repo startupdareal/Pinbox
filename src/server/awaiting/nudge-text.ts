@@ -7,6 +7,8 @@
 
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { FEATURE_LOCKED } from "@/lib/features";
+import { featuresFor } from "../account/features";
 import { todayLine } from "../analysis/classify-prompt";
 import { GoogleReconnectRequired } from "../auth/google-tokens";
 import { getDb } from "../db";
@@ -34,10 +36,13 @@ export const nudgeTextSchema = z
   .strict();
 
 export type NudgeTextResult =
-  { ok: true; text: string } | { ok: false; reason: "not_found" | "no_llm" | "failed" };
+  | { ok: true; text: string }
+  | { ok: false; reason: "not_found" | "no_llm" | "failed" }
+  /** "Cobrança de resposta" is off for this user (PRD 0010 req. 12). */
+  | { ok: false; error: typeof FEATURE_LOCKED };
 
 export type NudgeTextDeps = {
-  db: Pick<PrismaClient, "note" | "googleAccount" | "settings" | "llmConnection">;
+  db: Pick<PrismaClient, "note" | "googleAccount" | "settings" | "llmConnection" | "userFeature">;
   gmail: (userId: string) => Pick<GmailClient, "getThread">;
   generate: typeof generateForUser;
   now: () => Date;
@@ -59,6 +64,9 @@ export async function writeNudgeText(
   noteId: string,
   deps: NudgeTextDeps = defaultDeps(),
 ): Promise<NudgeTextResult> {
+  // First thing (req. 12): no Gmail read, no AI call, nothing written.
+  if (!(await featuresFor(deps.db, userId)).followUpNudge)
+    return { ok: false, error: FEATURE_LOCKED };
   const note = await deps.db.note.findFirst({
     where: { id: noteId, userId, category: "AWAITING_REPLY", status: "OPEN" },
     select: {

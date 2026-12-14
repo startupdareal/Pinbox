@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getCurrentUser = vi.fn();
 const readSuggestionBatch = vi.fn();
 const markSuggestionsShown = vi.fn();
+const getFeatures = vi.fn();
 vi.mock("@/server/auth/session", () => ({
   getCurrentUser,
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
 }));
 vi.mock("@/server/boards/suggest", () => ({ readSuggestionBatch, markSuggestionsShown }));
 vi.mock("@/server/db", () => ({ getDb: () => ({}) }));
+vi.mock("@/server/account/features", () => ({
+  getFeatures,
+  featureLocked: () => Response.json({ error: "FEATURE_LOCKED" }, { status: 403 }),
+}));
 
 const { GET } = await import("./route");
 const { POST } = await import("./seen/route");
@@ -25,6 +30,28 @@ beforeEach(() => {
   vi.clearAllMocks();
   getCurrentUser.mockResolvedValue(USER);
   readSuggestionBatch.mockResolvedValue({ state: "running" });
+  getFeatures.mockResolvedValue({ followUpNudge: true, boardSuggestions: true });
+});
+
+describe("with the feature off (PRD 0010 req. 16)", () => {
+  beforeEach(() => {
+    getFeatures.mockResolvedValue({ followUpNudge: true, boardSuggestions: false });
+  });
+
+  it("the poll is a 403 FEATURE_LOCKED and reads nothing", async () => {
+    const response = await get(`?batch=${BATCH}`);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "FEATURE_LOCKED" });
+    expect(getFeatures).toHaveBeenCalledWith(USER.id);
+    expect(readSuggestionBatch).not.toHaveBeenCalled();
+  });
+
+  it("seen is a 403 FEATURE_LOCKED and writes nothing", async () => {
+    const response = await post(JSON.stringify({ ids: [BATCH] }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "FEATURE_LOCKED" });
+    expect(markSuggestionsShown).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /api/board-suggestions (req. 16, D202)", () => {

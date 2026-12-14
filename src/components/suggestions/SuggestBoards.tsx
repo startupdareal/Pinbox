@@ -92,7 +92,8 @@ function SuggestPanel({ actions }: { actions: SuggestionActions }) {
       if (start.state === "ready") return show(cardsView(start.cards));
       if (start.state === "too_few") return show({ kind: "too_few" });
       if (start.state === "limit") return show({ kind: "limit" });
-      if (start.state === "no_llm") return show({ kind: "error" });
+      // "locked": the feature went off after this page loaded (PRD 0010); task 4 locks the button.
+      if (start.state === "no_llm" || start.state === "locked") return show({ kind: "error" });
       // Queued: ask every 1.5 s for at most 30 s (req. 16–17).
       const deadline = Date.now() + SUGGESTION_POLL_TIMEOUT_MS;
       while (run.current === id) {
