@@ -73,6 +73,23 @@ const FORBIDDEN = [
   "daily_summaries",
   "customBoard",
   "custom_boards",
+  "custom_board_pins",
+  "boardSuggestion",
+  "board_suggestions",
+  "about",
+];
+
+/**
+ * The one admin file that counts AI board suggestions (PRD 0008 req. 37, D209). To tell
+ * whether an accepted board is still in use (D191) it may read board_suggestions,
+ * custom_boards and custom_board_pins, by ids, status and timestamps. Suggestion and board
+ * names, goals and reasons stay forbidden there, with the plain word "name" too.
+ */
+const SUGGESTIONS_FILE = "src/server/admin/suggestions.ts";
+const SUGGESTIONS_TABLES = ["board_suggestions", "custom_boards", "custom_board_pins"];
+const SUGGESTIONS_FORBIDDEN = [
+  ...FORBIDDEN.filter((word) => !SUGGESTIONS_TABLES.includes(word)),
+  "name",
 ];
 
 /** Prisma models the admin server code may query. */
@@ -132,6 +149,29 @@ const SERVER_IMPORTS = new Set([
   "../queries/stats", // ledgerGroups: category, status and character counts only
 ]);
 
+/** Forbidden words in one admin server file's code. */
+function forbiddenHits(file: string, source: string): string[] {
+  const words = file === SUGGESTIONS_FILE ? SUGGESTIONS_FORBIDDEN : FORBIDDEN;
+  const pattern = new RegExp(`\\b(${words.join("|")})\\b`, "g");
+  return [...source.matchAll(pattern)].map((m) => `${file}: ${m[1]}`);
+}
+
+/** Tables one admin server file's raw SQL reads that it isn't allowed to. */
+function tableHits(file: string, source: string): string[] {
+  const allowed = new Set([...TABLES, ...(file === SUGGESTIONS_FILE ? SUGGESTIONS_TABLES : [])]);
+  // Names a query defines for itself (WITH x AS (…)) aren't tables.
+  const ctes = new Set([...source.matchAll(/\b(\w+)\s+AS\s+\(/g)].map((m) => m[1]));
+  return (
+    [...source.matchAll(/\b(?:FROM|JOIN)\s+([a-z_.]+)/g)]
+      .map((m) => m[1])
+      .filter((name) => !ctes.has(name))
+      // "extract(epoch FROM t.analyzed_at …)" names a column, not a table.
+      .filter((name) => name === "pgboss.job" || !name.includes("."))
+      .filter((name) => !allowed.has(name))
+      .map((name) => `${file}: ${name}`)
+  );
+}
+
 describe("admin privacy guard (req. 29)", () => {
   it("finds the admin code", () => {
     expect(adminServer.length).toBeGreaterThan(10);
@@ -139,11 +179,26 @@ describe("admin privacy guard (req. 29)", () => {
   });
 
   it("names no email field or email-derived model in the admin server code", () => {
-    const pattern = new RegExp(`\\b(${FORBIDDEN.join("|")})\\b`, "g");
-    const hits = adminServer.flatMap((file) =>
-      [...code(file).matchAll(pattern)].map((m) => `${rel(file)}: ${m[1]}`),
-    );
-    expect(hits).toEqual([]);
+    expect(adminServer.flatMap((file) => forbiddenHits(rel(file), code(file)))).toEqual([]);
+  });
+
+  it("lets only the suggestions file read suggestion and board tables, never their texts (D209)", () => {
+    const counts = `SELECT count(*) FROM board_suggestions bs JOIN custom_boards cb ON cb.id = bs.board_id
+      JOIN custom_board_pins p ON p.board_id = cb.id WHERE bs.status = 'ACCEPTED'`;
+    expect(forbiddenHits(SUGGESTIONS_FILE, counts)).toEqual([]);
+    expect(tableHits(SUGGESTIONS_FILE, counts)).toEqual([]);
+    // Any other admin file: the same query is refused.
+    expect(tableHits("src/server/admin/value.ts", counts)).toHaveLength(3);
+    expect(forbiddenHits("src/server/admin/value.ts", counts)).not.toEqual([]);
+    // The texts stay forbidden in the suggestions file, in every spelling.
+    for (const planted of [
+      "SELECT bs.name FROM board_suggestions bs",
+      "bs.goal",
+      "s.about",
+      "cb.name",
+    ]) {
+      expect(forbiddenHits(SUGGESTIONS_FILE, planted)).not.toEqual([]);
+    }
   });
 
   it("queries only the allowed models and tables", () => {
@@ -157,20 +212,8 @@ describe("admin privacy guard (req. 29)", () => {
     expect(models.length).toBeGreaterThan(0);
     expect(models.filter((model) => !MODELS.has(model))).toEqual([]);
 
-    const tables = adminServer.flatMap((file) => {
-      const source = code(file);
-      // Names a query defines for itself (WITH x AS (…)) aren't tables.
-      const ctes = new Set([...source.matchAll(/\b(\w+)\s+AS\s+\(/g)].map((m) => m[1]));
-      return (
-        [...source.matchAll(/\b(?:FROM|JOIN)\s+([a-z_.]+)/g)]
-          .map((m) => m[1])
-          .filter((name) => !ctes.has(name))
-          // "extract(epoch FROM t.analyzed_at …)" names a column, not a table.
-          .filter((name) => name === "pgboss.job" || !name.includes("."))
-      );
-    });
-    expect(tables.length).toBeGreaterThan(0);
-    expect(tables.filter((table) => !TABLES.has(table))).toEqual([]);
+    expect(adminServer.some((file) => /\b(?:FROM|JOIN)\s+[a-z_]+/.test(code(file)))).toBe(true);
+    expect(adminServer.flatMap((file) => tableHits(rel(file), code(file)))).toEqual([]);
   });
 
   it("imports only reviewed server modules", () => {
