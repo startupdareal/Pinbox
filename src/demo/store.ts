@@ -2,6 +2,7 @@
 // The mailbox itself is rebuilt from the seed on every visit (world.ts), with dates
 // relative to now; this holds only the changes, by the seed's stable ids.
 
+import type { FeatureName } from "@/lib/features";
 import { useSyncExternalStore } from "react";
 import type { BoardBuildState, NoteOverride, NoteStatus } from "@/generated/prisma/enums";
 import type { SavedConnection } from "@/components/settings/LlmConnectionSection";
@@ -56,6 +57,12 @@ export type DemoState = {
   suggestions: DemoSuggestion[];
   /** Accounts deleted in the demo's admin area (/demo/admin/usuarios), by id. */
   deletedAccounts: string[];
+  /**
+   * "Funcionalidades" switched in the demo's admin (PRD 0010, D241), by account id: the
+   * features turned off. An account not listed keeps its made-up default. Older saves
+   * have none.
+   */
+  accountFeatures: Record<string, FeatureName[]>;
   settings: SettingsView;
   connection: SavedConnection;
 };
@@ -85,6 +92,7 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
     ],
     suggestions: [],
     deletedAccounts: [],
+    accountFeatures: {},
     settings: { ...DEFAULT_SETTINGS, timeZone: DEMO_TIME_ZONE },
     connection: {
       provider: "OLLAMA",

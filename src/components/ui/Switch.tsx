@@ -12,6 +12,11 @@ export type SwitchProps = Naming & {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  /**
+   * Shown but not changeable (PRD 0010 req. 6, SUPPORT staff): `aria-disabled`, gray, and
+   * still in the tab order so the reason next to it can be found.
+   */
+  readOnly?: boolean;
   /** id of extra help text, e.g. the row's description. */
   describedBy?: string;
   className?: string;
@@ -26,6 +31,7 @@ export function Switch({
   checked,
   onCheckedChange,
   disabled,
+  readOnly,
   labelledBy,
   label,
   describedBy,
@@ -40,11 +46,14 @@ export function Switch({
       aria-label={label}
       aria-describedby={describedBy}
       disabled={disabled}
-      onClick={() => onCheckedChange(!checked)}
+      aria-disabled={readOnly || undefined}
+      onClick={() => {
+        if (!readOnly) onCheckedChange(!checked);
+      }}
       // 44 px tall hit area (PRD §6 touch targets); the visible track is the 32 px span.
       className={cx(
         "group inline-flex h-11 w-14 flex-none items-center rounded-full",
-        "disabled:cursor-not-allowed disabled:opacity-50",
+        "disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed",
         className,
       )}
     >
@@ -52,7 +61,7 @@ export function Switch({
         aria-hidden="true"
         className={cx(
           "inline-flex h-8 w-14 items-center rounded-full p-1 transition-colors duration-200",
-          checked ? "bg-primary" : "bg-gray-700",
+          readOnly ? "bg-gray-500" : checked ? "bg-primary" : "bg-gray-700",
         )}
       >
         <span

@@ -15,7 +15,8 @@ vi.mock("next/navigation", () => ({
 const openUser = vi.fn();
 const resyncUser = vi.fn();
 const deleteUser = vi.fn();
-const actions = { openUser, resyncUser, deleteUser };
+const setUserFeature = vi.fn();
+const actions = { openUser, resyncUser, deleteUser, setUserFeature };
 
 const { UsersScreen } = await import("./UsersScreen");
 
@@ -34,6 +35,7 @@ const page: UsersPage = {
       gmail: "NEEDS_RECONNECT",
       ai: { provider: null, state: "NONE" },
       notes: 0,
+      off: ["FOLLOW_UP_NUDGE", "BOARD_SUGGESTIONS"],
     },
     {
       id: ANA,
@@ -44,6 +46,7 @@ const page: UsersPage = {
       gmail: "CONNECTED",
       ai: { provider: "ANTHROPIC", state: "WORKING" },
       notes: 64,
+      off: [],
     },
   ],
   matches: 2,
@@ -73,6 +76,7 @@ const details: UserDetails = {
     lastSeenAt: now,
   },
   isStaff: false,
+  features: { followUpNudge: true, boardSuggestions: true },
 };
 
 function show(props: Partial<Parameters<typeof UsersScreen>[0]> = {}) {
@@ -84,6 +88,7 @@ function show(props: Partial<Parameters<typeof UsersScreen>[0]> = {}) {
         now={now}
         staffName="Equipe Teste"
         canDelete
+        canEditFeatures
         actions={actions}
         {...props}
       />
@@ -186,6 +191,7 @@ describe("the drawer (req. 28–31)", () => {
           now={now}
           staffName="Equipe Teste"
           canDelete
+          canEditFeatures
           actions={actions}
         />
       </ToastProvider>,
@@ -282,5 +288,92 @@ describe("the drawer (req. 28–31)", () => {
     show();
     expect(await screen.findByText("Essa conta não existe mais.")).toBeInTheDocument();
     await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  // PRD 0010 §4.2: "Funcionalidades" and the padlock.
+  it("shows a padlock next to names with a feature off, named after what is off (req. 7)", () => {
+    show();
+    const beto = screen.getByRole("rowheader", { name: /beto@exemplo.com/ });
+    const lock = within(beto).getByRole("img", {
+      name: "cobrança de resposta e sugestão de quadros desativadas",
+    });
+    expect(lock).toHaveAttribute("title", "cobrança de resposta e sugestão de quadros desativadas");
+    const ana = screen.getByRole("rowheader", { name: /Ana Souza/ });
+    expect(within(ana).queryByRole("img")).toBeNull();
+  });
+
+  it("lists both features between Conexões and Uso, with switches (req. 5)", async () => {
+    window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
+    openUser.mockResolvedValue({
+      details: { ...details, features: { followUpNudge: false, boardSuggestions: true } },
+      openedAt: now,
+    });
+    show();
+    const drawer = await screen.findByRole("dialog", { name: "Ana Souza" });
+    const headings = within(drawer)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(headings).toEqual(["Conta", "Conexões", "Funcionalidades", "Uso nos últimos 30 dias"]);
+    const section = within(drawer).getByRole("region", { name: "Funcionalidades" });
+    expect(section).toHaveTextContent(
+      "Desativada, a função aparece com um cadeado para a pessoa e não pode ser usada. Vale na hora e fica no registro de acesso.",
+    );
+    const nudge = within(section).getByRole("switch", { name: "Cobrança de resposta" });
+    const suggest = within(section).getByRole("switch", { name: "Sugestão de quadros por IA" });
+    expect(nudge).toHaveAttribute("aria-checked", "false");
+    expect(nudge).toHaveAccessibleDescription(
+      "Botão Cobrar e a mensagem pronta nos post-its Aguardando. Desativada · a pessoa vê o cadeado",
+    );
+    expect(suggest).toHaveAttribute("aria-checked", "true");
+    expect(suggest).toHaveAccessibleDescription("Botão Sugerir quadros na barra lateral. Ativada");
+    expect(within(section).queryByText("Só administradores podem mudar.")).toBeNull();
+  });
+
+  it("saves a switch, says so, and puts the padlock in the table (req. 6)", async () => {
+    window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
+    setUserFeature.mockResolvedValue("saved");
+    show();
+    const drawer = await screen.findByRole("dialog", { name: "Ana Souza" });
+    fireEvent.click(within(drawer).getByRole("switch", { name: "Cobrança de resposta" }));
+    expect(setUserFeature).toHaveBeenCalledWith(ANA, "FOLLOW_UP_NUDGE", false);
+    expect(
+      await screen.findByText(
+        "Cobrança de resposta desativada para Ana Souza. Registrado no log de acesso.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(drawer).getByRole("switch", { name: "Cobrança de resposta" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    const ana = screen.getByRole("rowheader", { name: /Ana Souza/, hidden: true });
+    expect(
+      within(ana).getByRole("img", { name: "cobrança de resposta desativada", hidden: true }),
+    ).toBeInTheDocument();
+  });
+
+  it("puts the switch back and says so when saving fails", async () => {
+    window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
+    setUserFeature.mockResolvedValue("failed");
+    show();
+    const drawer = await screen.findByRole("dialog", { name: "Ana Souza" });
+    const suggest = within(drawer).getByRole("switch", { name: "Sugestão de quadros por IA" });
+    fireEvent.click(suggest);
+    expect(await screen.findByText("Não deu para salvar. Tente de novo.")).toBeInTheDocument();
+    expect(suggest).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows SUPPORT the switches read-only (D234)", async () => {
+    window.history.replaceState(null, "", `/admin/usuarios?usuario=${ANA}`);
+    show({ canDelete: false, canEditFeatures: false });
+    const drawer = await screen.findByRole("dialog", { name: "Ana Souza" });
+    const section = within(drawer).getByRole("region", { name: "Funcionalidades" });
+    expect(section).toHaveTextContent("Só administradores podem mudar.");
+    const nudge = within(section).getByRole("switch", { name: "Cobrança de resposta" });
+    expect(nudge).toHaveAttribute("aria-disabled", "true");
+    expect(nudge).not.toBeDisabled();
+    fireEvent.click(nudge);
+    expect(setUserFeature).not.toHaveBeenCalled();
+    expect(nudge).toHaveAttribute("aria-checked", "true");
+    await expectNoAxeViolations(drawer);
   });
 });

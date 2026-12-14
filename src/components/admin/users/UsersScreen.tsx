@@ -16,8 +16,9 @@ import {
 } from "@/lib/admin-users";
 import { buttonClasses } from "@/components/ui/Button";
 import { cx } from "@/lib/cx";
+import { lockedLabel, offFeatures, type FeatureName } from "@/lib/features";
 import type { UsersPage } from "@/server/admin/users";
-import { SearchIcon } from "../../icons";
+import { LockIcon, SearchIcon } from "../../icons";
 import { AiStateText, GmailChip, aiName, displayName } from "./labels";
 import { UserDrawer, type UserActions } from "./UserDrawer";
 
@@ -29,16 +30,33 @@ export type UsersScreenProps = {
   staffName: string;
   /** ADMIN: "Excluir conta…" shows (req. 31). */
   canDelete: boolean;
+  /** ADMIN: the "Funcionalidades" switches work (PRD 0010, D234). */
+  canEditFeatures: boolean;
   /** The drawer's server calls: the page's actions, or the demo's. */
   actions: UserActions;
 };
 
 /** Usuários (PRD 0006 §4.5): search, filters, the table and the details drawer. */
-export function UsersScreen({ data, query, now, staffName, canDelete, actions }: UsersScreenProps) {
+export function UsersScreen({
+  data,
+  query,
+  now,
+  staffName,
+  canDelete,
+  canEditFeatures,
+  actions,
+}: UsersScreenProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [q, setQ] = useState(query.q);
   const pushed = useRef(query.q);
+  // Switches saved in the drawer since this list loaded; a new list starts clean.
+  const [changed, setChanged] = useState<{
+    data: UsersPage;
+    off: Record<string, FeatureName[]>;
+  }>({ data, off: {} });
+  const changedNow = changed.data === data ? changed.off : {};
+  const offOf = (userId: string, off: FeatureName[]) => changedNow[userId] ?? off;
 
   // A new URL (back, a filter) brings its search in, unless it's the one just typed.
   useEffect(() => {
@@ -143,7 +161,10 @@ export function UsersScreen({ data, query, now, staffName, canDelete, actions }:
               <tr key={user.id} className="hover:[&>*]:bg-gray-300">
                 <th scope="row" className={cx(cell, "pl-6 font-normal")}>
                   <span className="flex flex-col">
-                    <strong className="font-bold">{displayName(user)}</strong>
+                    <span className="flex items-center gap-1.5">
+                      <strong className="font-bold">{displayName(user)}</strong>
+                      <LockedFeatures off={offOf(user.id, user.off)} />
+                    </span>
                     {user.name?.trim() && <span>{user.email}</span>}
                   </span>
                 </th>
@@ -216,7 +237,11 @@ export function UsersScreen({ data, query, now, staffName, canDelete, actions }:
         now={now}
         staffName={staffName}
         canDelete={canDelete}
+        canEditFeatures={canEditFeatures}
         onDeleted={() => router.refresh()}
+        onFeaturesChanged={(userId, features) =>
+          setChanged({ data, off: { ...changedNow, [userId]: offFeatures(features) } })
+        }
       />
     </>
   );
@@ -227,4 +252,23 @@ function openDrawer(userId: string) {
   const params = new URLSearchParams(window.location.search);
   params.set("usuario", userId);
   window.history.pushState({ pinboxDrawer: true }, "", `?${params.toString()}`);
+}
+
+/**
+ * The padlock next to a name (PRD 0010 req. 7): a 22 px tile named after what is off, so
+ * staff see it in the list without opening the drawer.
+ */
+function LockedFeatures({ off }: { off: readonly FeatureName[] }) {
+  const label = lockedLabel(off);
+  if (!label) return null;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="inline-flex size-[22px] flex-none items-center justify-center rounded-[6px] bg-gray-400"
+    >
+      <LockIcon size={14} />
+    </span>
+  );
 }

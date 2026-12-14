@@ -9,7 +9,7 @@ vi.mock("./staff", () => ({ staffAccess: vi.fn() }));
 
 const { loadKpis } = await import("./kpis");
 
-const staff = { userId: "s1", name: "Ana", role: "SUPPORT" as const };
+const staff = { userId: "s1", memberId: "m1", name: "Ana", role: "SUPPORT" as const };
 
 describe("loadKpis (PRD 0006 req. 21, D150)", () => {
   it("logs every view, but computes once per period inside the cache", async () => {

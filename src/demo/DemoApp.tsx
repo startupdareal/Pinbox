@@ -4,6 +4,7 @@
 // and the visitor's changes (store.ts), with the demo's actions (actions.ts). It renders
 // only in the browser: the changes live in localStorage, and the server has no data.
 
+import type { FeatureName } from "@/lib/features";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { use, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -167,7 +168,7 @@ function DemoShell({ path }: { path: string }) {
 
   const query = useMemo(() => Object.fromEntries(search.entries()), [search]);
   const { title, screen } = adminPage
-    ? renderAdminScreen(path, query, state.deletedAccounts, now)
+    ? renderAdminScreen(path, query, state.deletedAccounts, state.accountFeatures, now)
     : renderScreen(path, query, {
         world,
         state,
@@ -249,9 +250,10 @@ function renderAdminScreen(
   path: string,
   query: Record<string, string>,
   deleted: readonly string[],
+  switched: Readonly<Record<string, FeatureName[]>>,
   now: Date,
 ): { title: string; screen: ReactNode } {
-  const accounts = demoAccounts(deleted);
+  const accounts = demoAccounts(deleted, switched);
   if (path === "/admin") {
     return {
       title: `${adminCopy.kpis} · Admin`,
@@ -274,6 +276,7 @@ function renderAdminScreen(
         now={now}
         staffName={DEMO_STAFF_NAME}
         canDelete
+        canEditFeatures
         actions={demoUserActions}
       />
     ),

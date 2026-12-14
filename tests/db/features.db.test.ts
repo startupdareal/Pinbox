@@ -111,4 +111,69 @@ describe("AdminAccessLog.detail", () => {
       { action: "VIEW_KPIS", detail: null },
     ]);
   });
+
+  it("deletes nothing: post-its, follow-ups and suggestions stay (req. 8)", async () => {
+    const at = new Date("2026-12-10T12:00:00Z");
+    const thread = await db.thread.create({
+      data: {
+        userId,
+        gmailThreadId: "g1",
+        subject: "s",
+        messageCount: 1,
+        firstMessageAt: at,
+        lastMessageAt: at,
+      },
+    });
+    const note = await db.note.create({
+      data: {
+        userId,
+        threadId: thread.id,
+        llmCategory: "AWAITING_REPLY",
+        category: "AWAITING_REPLY",
+        status: "OPEN",
+        title: "t",
+        summary: "s",
+        sortAt: at,
+      },
+    });
+    await db.followUp.create({
+      data: {
+        userId,
+        noteId: note.id,
+        threadId: thread.id,
+        sentAt: at,
+        waitFor: "w",
+        recipientEmail: "r@exemplo.com",
+        dueAt: at,
+      },
+    });
+    await db.boardSuggestion.create({
+      data: {
+        userId,
+        batchId: "0193c0de-0000-7000-8000-000000000009",
+        position: 1,
+        name: "Tema",
+        goal: "Acompanhar o tema de perto",
+        about: "Sobre o tema",
+        noteCount: 2,
+        promptVersion: "board-suggest.v1",
+      },
+    });
+    const counts = async () => ({
+      notes: await db.note.count({ where: { userId } }),
+      followUps: await db.followUp.count({ where: { userId } }),
+      suggestions: await db.boardSuggestion.count({ where: { userId } }),
+    });
+    const before = await counts();
+    expect(before).toEqual({ notes: 1, followUps: 1, suggestions: 1 });
+
+    for (const feature of ["FOLLOW_UP_NUDGE", "BOARD_SUGGESTIONS"] as const) {
+      await setFeature(db, { userId, feature, enabled: false, staffMemberId });
+    }
+    expect(await counts()).toEqual(before);
+    for (const feature of ["FOLLOW_UP_NUDGE", "BOARD_SUGGESTIONS"] as const) {
+      await setFeature(db, { userId, feature, enabled: true, staffMemberId });
+    }
+    expect(await counts()).toEqual(before);
+  });
 });

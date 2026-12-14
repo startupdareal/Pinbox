@@ -12,6 +12,7 @@ import {
   type UserFilter,
   type UsersQuery,
 } from "@/lib/admin-users";
+import { featuresWithOff, offFeatures, type FeatureName, type Features } from "@/lib/features";
 import { summarizeLedger } from "@/lib/time-saved";
 import type { GmailErrorKind } from "../gmail/client";
 import { ledgerGroups } from "../queries/stats";
@@ -40,6 +41,8 @@ export type UserRow = {
   ai: { provider: LlmProvider | null; state: AiState };
   /** Post-its created in the last 30 days. */
   notes: number;
+  /** Features turned off (PRD 0010 req. 7): the padlock next to the name. */
+  off: FeatureName[];
 };
 
 export type UsersPage = {
@@ -128,6 +131,7 @@ export async function searchUsers(db: Db, query: UsersQuery, now: Date): Promise
       googleAccount: { select: { status: true, syncState: true } },
       llmConnection: { select: { provider: true, status: true } },
       _count: { select: { notes: { where: { createdAt: { gte: since } } } } },
+      features: { where: { enabled: false }, select: { feature: true } },
     },
   });
   return {
@@ -140,6 +144,7 @@ export async function searchUsers(db: Db, query: UsersQuery, now: Date): Promise
       gmail: gmailState(user.googleAccount),
       ai: aiState(user.llmConnection),
       notes: user._count.notes,
+      off: offFeatures(featuresWithOff(user.features.map((row) => row.feature))),
     })),
     matches,
     counts: Object.fromEntries(USER_FILTERS.map((filter, i) => [filter, counts[i]])) as Record<
@@ -198,6 +203,8 @@ export type UserDetails = {
   };
   /** Staff accounts can't be deleted here (D157). */
   isStaff: boolean;
+  /** "Funcionalidades" (PRD 0010 req. 5). Not Gmail data: a setting staff made. */
+  features: Features;
 };
 
 export async function userDetails(db: Db, userId: string, now: Date): Promise<UserDetails | null> {
@@ -223,6 +230,7 @@ export async function userDetails(db: Db, userId: string, now: Date): Promise<Us
       llmConnection: {
         select: { provider: true, status: true, model: true, lastError: true, lastCheckedAt: true },
       },
+      features: { where: { enabled: false }, select: { feature: true } },
     },
   });
   if (!user) return null;
@@ -270,5 +278,6 @@ export async function userDetails(db: Db, userId: string, now: Date): Promise<Us
       lastSeenAt: user.lastSeenAt,
     },
     isStaff: user.staffMember !== null,
+    features: featuresWithOff(user.features.map((row) => row.feature)),
   };
 }

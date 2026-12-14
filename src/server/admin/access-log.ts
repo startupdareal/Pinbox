@@ -13,6 +13,8 @@ export type AccessEntry = {
   targetUserId?: string | null;
   /** The request's IP as received; stored truncated. */
   ip?: string | null;
+  /** SET_FEATURE only: "FOLLOW_UP_NUDGE=off" (PRD 0010 req. 4). */
+  detail?: string | null;
 };
 
 /**
@@ -54,6 +56,7 @@ export async function logAccess(db: Db, entry: AccessEntry): Promise<void> {
       action: entry.action,
       targetUserId: entry.targetUserId ?? null,
       ip: truncateIp(entry.ip),
+      detail: entry.detail ?? null,
     },
   });
 }
