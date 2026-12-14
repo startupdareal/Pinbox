@@ -25,6 +25,14 @@ import {
   type StatsTrust,
 } from "@/lib/stats";
 import { summarizeLedger, type LedgerGroup, type LedgerSummary } from "@/lib/time-saved";
+import {
+  IN_USE_DAYS,
+  suggestionAnswer,
+  suggestionReason,
+  summarizeSuggestions,
+  type RecentSuggestion,
+  type StatsSuggestions,
+} from "@/lib/board-suggestions";
 import { switchesFrom } from "../analysis/board-category";
 import { requireUser } from "../auth/session";
 import { getDb } from "../db";
@@ -54,6 +62,8 @@ export type StatsOverview = {
   shouldBeOnBoard: number;
   /** "Conversas que você fechou" (PRD 0005 req. 36); null when the switch is off. */
   closed: StatsClosedConversations | null;
+  /** "Quadros sugeridos pela IA" (PRD 0008 req. 26–30). */
+  suggestions: StatsSuggestions;
 };
 
 export type StatsData = {
@@ -67,7 +77,13 @@ export type StatsData = {
 
 type Db = Pick<
   PrismaClient,
-  "$queryRaw" | "googleAccount" | "llmConnection" | "note" | "settings" | "timeSavedEntry"
+  | "$queryRaw"
+  | "boardSuggestion"
+  | "googleAccount"
+  | "llmConnection"
+  | "note"
+  | "settings"
+  | "timeSavedEntry"
 >;
 
 /**
@@ -320,6 +336,70 @@ async function rejectionEvents(
   }));
 }
 
+/**
+ * "Quadros sugeridos pela IA" (PRD 0008 req. 27–28, D189, D190): the suggestions first
+ * shown in the period, by the local day of `shownAt`, in one grouped query. "Ainda em uso"
+ * looks at the last 7 days from now, whatever the period.
+ */
+export async function suggestionTotals(
+  db: Pick<PrismaClient, "$queryRaw">,
+  userId: string,
+  timeZone: string,
+  range: StatsRange,
+  now: Date,
+) {
+  const openedSince = new Date(now.getTime() - IN_USE_DAYS * 24 * 60 * 60_000);
+  const [row] = await db.$queryRaw<
+    { accepted: number; dismissed: number; unanswered: number; in_use: number }[]
+  >`
+    SELECT count(*) FILTER (WHERE s.status = 'ACCEPTED' AND s.undone_at IS NULL)::int AS accepted,
+           count(*) FILTER (WHERE s.status = 'DISMISSED'
+                               OR (s.status = 'ACCEPTED' AND s.undone_at IS NOT NULL))::int AS dismissed,
+           count(*) FILTER (WHERE s.status IN ('PENDING', 'EXPIRED'))::int AS unanswered,
+           count(*) FILTER (WHERE s.status = 'ACCEPTED' AND s.undone_at IS NULL
+                               AND b.last_opened_at >= ${openedSince})::int AS in_use
+    FROM board_suggestions s
+    LEFT JOIN custom_boards b ON b.id = s.board_id
+    WHERE s.user_id = ${userId}::uuid
+      AND s.shown_at IS NOT NULL
+      AND (s.shown_at AT TIME ZONE ${timeZone})::date BETWEEN ${range.from}::date AND ${range.to}::date`;
+  return {
+    accepted: row.accepted,
+    dismissed: row.dismissed,
+    unanswered: row.unanswered,
+    inUse: row.in_use,
+  };
+}
+
+/** "Sugestões mais recentes" (req. 29): the last 5 shown, whatever the period. */
+export async function recentSuggestions(
+  db: Pick<PrismaClient, "boardSuggestion">,
+  userId: string,
+  timeZone: string,
+): Promise<RecentSuggestion[]> {
+  const rows = await db.boardSuggestion.findMany({
+    where: { userId, shownAt: { not: null } },
+    orderBy: [{ shownAt: "desc" }, { position: "asc" }],
+    take: 5,
+    select: {
+      id: true,
+      shownAt: true,
+      name: true,
+      about: true,
+      noteCount: true,
+      status: true,
+      undoneAt: true,
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    day: localDay(row.shownAt!, timeZone),
+    name: row.name,
+    reason: suggestionReason(row.about, row.noteCount),
+    answer: suggestionAnswer(row.status, row.undoneAt),
+  }));
+}
+
 async function modelName(db: Db, userId: string): Promise<string | null> {
   const connection = await db.llmConnection.findUnique({
     where: { userId },
@@ -339,18 +419,31 @@ export async function loadStats(
 ): Promise<StatsData> {
   const today = localDay(now, timeZone);
   const range = statsRange(period, today, await firstDay(db, userId, timeZone));
-  const [ledger, counts, dates, shown, llm, feedback, model, rejections, cycles] =
-    await Promise.all([
-      ledgerGroups(db, userId, range),
-      periodNoteCounts(db, userId, range),
-      calendarDates(db, userId, timeZone, range),
-      shownCategories(db, userId),
-      llmTotals(db, userId, timeZone, range),
-      feedbackTotals(db, userId, timeZone, range),
-      modelName(db, userId),
-      rejectionEvents(db, userId, timeZone, range),
-      awaitingTotalsSql(db, userId, timeZone, range),
-    ]);
+  const [
+    ledger,
+    counts,
+    dates,
+    shown,
+    llm,
+    feedback,
+    model,
+    rejections,
+    cycles,
+    suggestionCounts,
+    recent,
+  ] = await Promise.all([
+    ledgerGroups(db, userId, range),
+    periodNoteCounts(db, userId, range),
+    calendarDates(db, userId, timeZone, range),
+    shownCategories(db, userId),
+    llmTotals(db, userId, timeZone, range),
+    feedbackTotals(db, userId, timeZone, range),
+    modelName(db, userId),
+    rejectionEvents(db, userId, timeZone, range),
+    awaitingTotalsSql(db, userId, timeZone, range),
+    suggestionTotals(db, userId, timeZone, range, now),
+    recentSuggestions(db, userId, timeZone),
+  ]);
   const time = summarizeLedger(ledger, range);
   return {
     timeZone,
@@ -373,6 +466,7 @@ export async function loadStats(
       ...llm,
       ...feedback,
       closed: shown.awaiting ? summarizeClosedConversations(cycles) : null,
+      suggestions: summarizeSuggestions(suggestionCounts, recent),
     },
   };
 }

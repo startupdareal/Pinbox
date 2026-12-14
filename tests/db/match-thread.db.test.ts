@@ -107,6 +107,23 @@ describe("match-thread job (PRD req. 45; task 9.4)", () => {
     expect(await pins()).toEqual([]);
   });
 
+  it('leaves a pin the user confirmed with "Criar" on a suggestion (PRD 0008 D200)', async () => {
+    const move = await board("Acompanhar a mudança de apartamento");
+    const t = await thread("Agora é sobre outra coisa");
+    await db.customBoardPin.create({
+      data: { boardId: move.id, threadId: t.id, score: 1, promptVersion: "suggestion" },
+    });
+    const { deps: d, adapter } = deps([]);
+    // Not re-scored: no call, the pin stays.
+    await expect(runMatchThread(userId, t.id, d)).resolves.toMatchObject({ status: "matched" });
+    expect(adapter.calls).toHaveLength(0);
+    expect(await pins()).toEqual([{ boardId: move.id, threadId: t.id, score: 1 }]);
+    // Skipped now: other pins go, this one stays.
+    await db.note.update({ where: { threadId: t.id }, data: { category: "SKIPPED" } });
+    await runMatchThread(userId, t.id, d);
+    expect(await pins()).toEqual([{ boardId: move.id, threadId: t.id, score: 1 }]);
+  });
+
   it.each([
     ["skipped now", { category: "SKIPPED" as const }],
     ["outside the 30 days", { at: daysAgo(31) }],

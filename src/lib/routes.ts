@@ -73,6 +73,10 @@ export const routes = {
   get newBoard() {
     return `${base()}${paths.newBoard}`;
   },
+  /** The board with "Sugerir quadros" open, from any other page (PRD 0008 req. 3, D212). */
+  get suggestBoards() {
+    return `${base()}${paths.board}?sugerir=1`;
+  },
   customBoard: (boardId: string) => `${base()}${paths.customBoard}/${encodeURIComponent(boardId)}`,
   get settings() {
     return `${base()}${paths.settings}`;

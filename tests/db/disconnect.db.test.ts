@@ -105,6 +105,19 @@ async function makeUser(email: string) {
       promptVersion: "board-relevance.v1",
     },
   });
+  await db.boardSuggestion.create({
+    data: {
+      userId: id,
+      batchId: board.id,
+      position: 1,
+      name: "Mudança de casa",
+      goal: "Acompanhar a mudança de casa",
+      about: "Orçamentos da transportadora",
+      noteCount: 2,
+      promptVersion: "board-suggest.v1",
+      notes: { create: [{ threadId: thread.id }] },
+    },
+  });
   await db.feedbackEvent.create({
     data: { userId: id, threadId: thread.id, kind: "DONE", category: "NEEDS_REPLY" },
   });
@@ -166,6 +179,8 @@ async function emailData(id: string) {
     threadContacts: await db.threadContact.count({ where: { thread: { userId: id } } }),
     customBoards: await db.customBoard.count(where),
     pins: await db.customBoardPin.count({ where: { board: { userId: id } } }),
+    boardSuggestions: await db.boardSuggestion.count(where),
+    suggestionNotes: await db.boardSuggestionNote.count({ where: { suggestion: { userId: id } } }),
     feedbackEvents: await db.feedbackEvent.count(where),
     dailySummaries: await db.dailySummary.count(where),
     calendarEvents: await db.calendarEvent.count(where),
@@ -184,6 +199,8 @@ const nothing = {
   threadContacts: 0,
   customBoards: 0,
   pins: 0,
+  boardSuggestions: 0,
+  suggestionNotes: 0,
   feedbackEvents: 0,
   dailySummaries: 0,
   calendarEvents: 0,
@@ -351,6 +368,7 @@ describe("delete-user-data (D1)", () => {
     expect(other.followUps).toBe(1);
     expect(other.nudges).toBe(1);
     expect(other.customBoards).toBe(1);
+    expect(other.boardSuggestions).toBe(1);
   });
 
   it("does nothing once the user has signed in again", async () => {
@@ -365,6 +383,7 @@ describe("delete-user-data (D1)", () => {
       threads: 1,
       contacts: 1,
       customBoards: 1,
+      boardSuggestions: 1,
       dailySummaries: 1,
       feedbackEvents: 1,
       calendarEvents: 1,

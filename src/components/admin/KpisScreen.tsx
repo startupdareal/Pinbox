@@ -21,6 +21,7 @@ import { Funnel } from "./Funnel";
 import { NorthStar } from "./NorthStar";
 import { PeriodControl } from "./PeriodControl";
 import { ProviderTable, ReasonBars } from "./QualityCharts";
+import { SuggestionsBlock } from "./SuggestionsBlock";
 import { Block, Tile } from "./Tile";
 
 const orDash = (n: number | null) => (n === null ? NO_DATA : formatCount(n));
@@ -156,6 +157,8 @@ export function KpisScreen({
           <ProviderTable rows={q.providers} />
         </div>
       </Block>
+
+      <SuggestionsBlock suggestions={m.suggestions} />
 
       <Block id="v-h" title={adminCopy.value} text={adminCopy.valueText}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">

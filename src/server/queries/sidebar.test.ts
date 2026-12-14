@@ -2,14 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { loadSidebar } from "./sidebar";
 
-function fakeDb(account: { email: string } | null, boards: { id: string; name: string }[]) {
+function fakeDb(
+  account: { email: string } | null,
+  boards: { id: string; name: string }[],
+  llm: { status: string } | null = null,
+) {
   const findUnique = vi.fn().mockResolvedValue(account);
   const findMany = vi.fn().mockResolvedValue(boards);
   const db = {
     googleAccount: { findUnique },
     customBoard: { findMany },
     settings: { findUnique: vi.fn().mockResolvedValue(null) },
-  } as unknown as Pick<PrismaClient, "googleAccount" | "customBoard" | "settings">;
+    llmConnection: { findUnique: vi.fn().mockResolvedValue(llm) },
+  } as unknown as Pick<
+    PrismaClient,
+    "googleAccount" | "customBoard" | "settings" | "llmConnection"
+  >;
   return { db, findUnique, findMany };
 }
 
@@ -45,5 +53,15 @@ describe("loadSidebar", () => {
     await loadSidebar(db, user);
     expect(findUnique.mock.calls[0][0].select).toEqual({ email: true });
     expect(findMany.mock.calls[0][0].select).toEqual({ id: true, name: true });
+  });
+
+  it('offers "Sugerir quadros" only with a working AI connection (PRD 0008 req. 4)', async () => {
+    expect((await loadSidebar(fakeDb(null, []).db, user)).canSuggest).toBe(false);
+    expect((await loadSidebar(fakeDb(null, [], { status: "ERROR" }).db, user)).canSuggest).toBe(
+      false,
+    );
+    expect((await loadSidebar(fakeDb(null, [], { status: "CONNECTED" }).db, user)).canSuggest).toBe(
+      true,
+    );
   });
 });

@@ -139,6 +139,40 @@ function data(overrides: Partial<StatsData["overview"]> = {}): StatsData {
       meanLatencyMs: 2400,
       rejected: 3,
       shouldBeOnBoard: 1,
+      // The design's sample (PRD 0008 req. 28–29).
+      suggestions: {
+        accepted: 2,
+        dismissed: 2,
+        unanswered: 1,
+        inUse: 1,
+        shown: 5,
+        answered: 4,
+        acceptanceRate: 0.5,
+        dismissedShare: 0.5,
+        recent: [
+          {
+            id: "s1",
+            day: "2026-12-11",
+            name: "Renovação Northwind",
+            reason: "Proposta para o Tomás e pedido do 1º tri: 3 post-its",
+            answer: "ACCEPTED",
+          },
+          {
+            id: "s2",
+            day: "2026-12-11",
+            name: "Nova identidade visual",
+            reason: "Orçamento, NDA e prazos com a Fischer Design: 2 post-its",
+            answer: "DISMISSED",
+          },
+          {
+            id: "s3",
+            day: "2026-12-11",
+            name: "Financeiro e reembolsos",
+            reason: "Faturas da Acme e reembolso de R$ 620: 2 post-its",
+            answer: "UNANSWERED",
+          },
+        ],
+      },
       ...overrides,
     },
   };
@@ -361,6 +395,7 @@ describe("Visão geral (req. 23–27)", () => {
       'Card: o que você lê no post-it: título, resumo e a linha "A fazer". Esse tempo é descontado. Se o card for maior que as mensagens novas, o post-it soma zero.',
       "Quando conta: cada e-mail conta no dia em que chegou. Post-its abertos e resolvidos contam; os que você rejeita saem do total. Ao clicar no ✓, o aviso mostra quanto aquele post-it economizou, mas esse tempo já estava no total.",
       "Ignorados: 6 segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters. Tipos que você desligou em Configurações contam aqui.",
+      'Quadros sugeridos: taxa de aceitação = aceitas ÷ (aceitas + "Agora não"). Sugestões que você viu e não respondeu ficam fora da taxa. Desfazer logo depois de criar conta como "Agora não".',
       "Com e sem Pinbox: sem, você leria as conversas e faria a triagem; com, você lê só os cards.",
     ]);
     const hood = screen.getByRole("region", { name: "Por baixo do capô" });
@@ -758,6 +793,125 @@ describe("Visão geral: Aguardando resposta (PRD 0005 req. 35–36)", () => {
 
   it("has no axe violations", async () => {
     const { container } = renderStats({ data: withAwaiting() });
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe("Visão geral: Quadros sugeridos pela IA (PRD 0008 req. 26–31)", () => {
+  const section = () => screen.getByRole("region", { name: "Quadros sugeridos pela IA" });
+
+  it("comes right after Acerto da triagem, with the subtitle", () => {
+    renderStats();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Quadros sugeridos pela IA")).toBe(
+      headings.indexOf("Acerto da triagem") + 1,
+    );
+    expect(section()).toHaveTextContent(
+      'Quantas sugestões de "Sugerir quadros" você aceitou e quantas dispensou com "Agora não".',
+    );
+  });
+
+  it("shows the four tiles with the design's numbers", () => {
+    renderStats();
+    const tiles = [...section().querySelectorAll(".grid > div")].map((t) =>
+      [...t.children].map((c) => c.textContent).join(" | "),
+    );
+    expect(tiles).toEqual([
+      "Taxa de aceitação | 50,0% | 2 de 4 respondidas viraram quadro",
+      "Dispensadas (Agora não) | 2 | 50,0% das respondidas",
+      "Sem resposta | 1 | de 5 sugeridas no período, fora da taxa",
+      "Ainda em uso | 1 | dos 2 quadros aceitos, abertos nos últimos 7 dias",
+    ]);
+  });
+
+  it("shows '—' for the rates with nothing answered", () => {
+    const base = data().overview.suggestions;
+    renderStats({
+      data: data({
+        suggestions: {
+          ...base,
+          accepted: 0,
+          dismissed: 0,
+          unanswered: 3,
+          inUse: 0,
+          shown: 3,
+          answered: 0,
+          acceptanceRate: null,
+          dismissedShare: null,
+        },
+      }),
+    });
+    expect(section()).toHaveTextContent("Taxa de aceitação—0 de 0 respondidas viraram quadro");
+    expect(section()).toHaveTextContent("Dispensadas (Agora não)0— das respondidas");
+  });
+
+  it("lists the latest with the name as row header and the answer chips", () => {
+    renderStats();
+    const table = within(section()).getByRole("table", { name: "Sugestões mais recentes" });
+    // Wider than the page on small screens: the keyboard can reach the scroll box.
+    expect(
+      within(section()).getByRole("region", { name: "Sugestões mais recentes" }),
+    ).toHaveAttribute("tabindex", "0");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Quando", "Quadro sugerido", "Por que a IA sugeriu", "Sua resposta"]);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+      [
+        "11/12",
+        "Renovação Northwind",
+        "Proposta para o Tomás e pedido do 1º tri: 3 post-its",
+        "Aceita",
+      ],
+      [
+        "11/12",
+        "Nova identidade visual",
+        "Orçamento, NDA e prazos com a Fischer Design: 2 post-its",
+        "Agora não",
+      ],
+      [
+        "11/12",
+        "Financeiro e reembolsos",
+        "Faturas da Acme e reembolso de R$ 620: 2 post-its",
+        "Sem resposta",
+      ],
+    ]);
+    expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("Renovação Northwind");
+    // D215: lime, white with a black border, light gray.
+    expect(within(rows[0]).getByText("Aceita")).toHaveClass("bg-primary");
+    expect(within(rows[1]).getByText("Agora não")).toHaveClass("border-black", "bg-white");
+    expect(within(rows[2]).getByText("Sem resposta")).toHaveClass("bg-gray-400");
+  });
+
+  it("says so, with a link to suggest, when no suggestion was ever shown", () => {
+    renderStats({
+      data: data({
+        suggestions: {
+          accepted: 0,
+          dismissed: 0,
+          unanswered: 0,
+          inUse: 0,
+          shown: 0,
+          answered: 0,
+          acceptanceRate: null,
+          dismissedShare: null,
+          recent: [],
+        },
+      }),
+    });
+    expect(section()).toHaveTextContent("Você ainda não pediu sugestões de quadros. Sugerir agora");
+    expect(within(section()).getByRole("link", { name: "Sugerir agora" })).toHaveAttribute(
+      "href",
+      "/quadro?sugerir=1",
+    );
+    expect(within(section()).queryByRole("table")).toBeNull();
+    expect(within(section()).queryByText("Taxa de aceitação")).toBeNull();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = renderStats();
     await expectNoAxeViolations(container);
   });
 });

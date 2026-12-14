@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { SUGGESTION_PIN_VERSION } from "@/lib/board-suggestions";
 import { NAME_MAX, nameFromGoal, PLACEHOLDER_BOARD_NAME } from "@/lib/custom-boards";
 import { AI_LANGUAGE_NAMES } from "../analysis/classify-prompt";
 import { getDb } from "../db";
@@ -60,7 +61,7 @@ export async function runBuildBoard(
   const log = deps.log.child({ userId, boardId });
   const board = await deps.db.customBoard.findFirst({
     where: { id: boardId, userId },
-    select: { id: true, name: true, goal: true, builtAt: true },
+    select: { id: true, name: true, goal: true, builtAt: true, source: true },
   });
   if (!board) return { status: "skipped", reason: "not_found" };
 
@@ -70,16 +71,26 @@ export async function runBuildBoard(
   });
 
   try {
-    // Named once, on the first build; a rename by the user (9.5) is kept.
-    if (board.builtAt === null && board.name === PLACEHOLDER_BOARD_NAME) {
+    // Named once, on the first build; a rename by the user (9.5) is kept. A suggested
+    // board came with its name (PRD 0008 req. 19, D200).
+    if (
+      board.source === "MANUAL" &&
+      board.builtAt === null &&
+      board.name === PLACEHOLDER_BOARD_NAME
+    ) {
       const name = await nameBoard(deps, userId, board.goal, settings?.aiLanguage ?? "PT_BR", log);
       await deps.db.customBoard.update({ where: { id: board.id }, data: { name } });
     }
     const threads = await loadMatchThreads(deps.db, userId, deps.now());
     const result = await matchThreads({ ...deps, log }, userId, board, threads);
-    // Pins of threads that left the 30-day window or became skipped go too.
+    // Pins of threads that left the 30-day window or became skipped go too, except the
+    // ones the user confirmed with "Criar" on a suggestion (D200).
     await deps.db.customBoardPin.deleteMany({
-      where: { boardId: board.id, threadId: { notIn: threads.map((t) => t.threadId) } },
+      where: {
+        boardId: board.id,
+        threadId: { notIn: threads.map((t) => t.threadId) },
+        promptVersion: { not: SUGGESTION_PIN_VERSION },
+      },
     });
     await deps.db.customBoard.update({
       where: { id: board.id },

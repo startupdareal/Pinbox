@@ -19,6 +19,14 @@ import {
   type CycleRow,
 } from "@/lib/awaiting";
 import { awaitingReasons } from "@/lib/awaiting-copy";
+import {
+  countSuggestions,
+  IN_USE_DAYS,
+  suggestionAnswer,
+  suggestionReason,
+  summarizeSuggestions,
+  type StatsSuggestions,
+} from "@/lib/board-suggestions";
 import type { BoardAwaiting, BoardNote } from "@/lib/board";
 import type { ContactRow } from "@/lib/contacts";
 import {
@@ -559,6 +567,87 @@ export function agendaData(
 }
 
 /** loadStats: the same sums as the SQL, over the demo's rows. */
+/**
+ * Two older made-up suggestions, so the demo's section has a history (D211): one accepted
+ * whose board the visitor no longer has, one dismissed. Days before `now`.
+ */
+const OLDER_SUGGESTIONS = [
+  {
+    id: "demo-sug-older-1",
+    daysAgo: 5,
+    name: "Viagem a Lisboa",
+    about: "Passagens, hotel e seguro viagem",
+    notes: 4,
+    status: "ACCEPTED",
+  },
+  {
+    id: "demo-sug-older-2",
+    daysAgo: 6,
+    name: "Contratação de designer",
+    about: "Currículos e entrevistas marcadas",
+    notes: 3,
+    status: "DISMISSED",
+  },
+] as const;
+
+/**
+ * "Quadros sugeridos pela IA" in the demo (PRD 0008 req. 26–30, D211): the visitor's shown
+ * suggestions plus the older made-up ones, with the app's rules. A board counts as in use
+ * while it exists and was made in the last 7 days: the demo doesn't record visits.
+ */
+export function demoSuggestionStats(
+  state: DemoState,
+  range: { from: string; to: string },
+  timeZone: string,
+  now: Date,
+): StatsSuggestions {
+  const inUseSince = now.getTime() - IN_USE_DAYS * 24 * 60 * 60_000;
+  const boards = new Map(state.boards.map((b) => [b.id, b]));
+  const rows = [
+    ...OLDER_SUGGESTIONS.map((s) => ({
+      id: s.id,
+      shownAt: new Date(now.getTime() - s.daysAgo * 24 * 60 * 60_000).toISOString(),
+      position: 1,
+      name: s.name,
+      reason: suggestionReason(s.about, s.notes),
+      status: s.status,
+      undoneAt: null,
+      boardInUse: false,
+    })),
+    ...(state.suggestions ?? []).flatMap((s) => {
+      if (!s.shownAt) return [];
+      const board = s.boardId ? boards.get(s.boardId) : undefined;
+      return [
+        {
+          id: s.id,
+          shownAt: s.shownAt,
+          position: s.position,
+          name: s.name,
+          reason: suggestionReason(s.about, s.threads.length),
+          status: s.status,
+          undoneAt: s.undoneAt,
+          boardInUse: !!board && Date.parse(board.createdAt) >= inUseSince,
+        },
+      ];
+    }),
+  ];
+  const inPeriod = rows.filter((r) => {
+    const day = localDay(new Date(r.shownAt), timeZone);
+    return day >= range.from && day <= range.to;
+  });
+  const recent = [...rows]
+    .sort((a, b) => b.shownAt.localeCompare(a.shownAt) || a.position - b.position)
+    .slice(0, 5)
+    .map((r) => ({
+      id: r.id,
+      day: localDay(new Date(r.shownAt), timeZone),
+      name: r.name,
+      reason: r.reason,
+      answer: suggestionAnswer(r.status, r.undoneAt),
+    }));
+  return summarizeSuggestions(countSuggestions(inPeriod), recent);
+}
+
 export function statsData(
   world: DemoWorld,
   state: DemoState,
@@ -667,6 +756,7 @@ export function statsData(
           : null,
       rejected,
       shouldBeOnBoard: rescued,
+      suggestions: demoSuggestionStats(state, range, timeZone, now),
     },
   };
 }

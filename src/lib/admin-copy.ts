@@ -97,6 +97,34 @@ export const adminCopy = {
   othersHidden: "Outros (menos de 10 usuários)",
   noProviders: "Nenhum provedor conectado.",
 
+  suggestions: "Quadros sugeridos pela IA",
+  suggestionsText:
+    "Respostas ao botão Sugerir quadros no período. Taxa de aceitação = aceitas ÷ (aceitas + Agora não).",
+  sugRateLabel: "Taxa de aceitação",
+  sugRateLine: (accepted: string, answered: string) =>
+    `${accepted} de ${answered} respondidas viraram quadro`,
+  sugDismissedLabel: "Dispensadas (Agora não)",
+  sugDismissedLine: (share: string, unanswered: string) =>
+    `${share} das respondidas · ${unanswered} sem resposta`,
+  sugUsersLabel: "Aceitaram pelo menos uma",
+  sugUsersValue: (accepted: string, shown: string) => `${accepted} de ${shown}`,
+  sugUsersLine: "pessoas que abriram as sugestões",
+  sugInUseLabel: "Ainda em uso após 14 dias",
+  sugInUseLine: "dos quadros aceitos, com post-it aberto ou visita",
+  sugInUseNone: "nenhum quadro aceito tem 14 dias ainda",
+  // D219, review point: new copy for a hidden tile's line.
+  sugHiddenLine: "menos de 10 pessoas no período",
+  positions: "Respostas por posição na lista",
+  positionsText:
+    "Cada barra soma 100% das sugestões respondidas naquela posição. Não mostramos os nomes dos quadros: eles vêm do Gmail dos usuários.",
+  positionLabel: (n: number) => `${n}ª sugestão`,
+  positionAccepted: "Aceita",
+  positionDismissed: "Agora não",
+  positionRate: "aceitas",
+  positionTip: (label: string, accepted: string, dismissed: string) =>
+    `${label}: ${accepted} aceitas, ${dismissed} com Agora não`,
+  positionHiddenTip: (label: string) => `${label}: menos de 10 pessoas responderam`,
+
   value: "Valor entregue",
   valueText: "O que o Pinbox fez pelos usuários ativos no período.",
   savedLabel: "Tempo de volta por usuário",

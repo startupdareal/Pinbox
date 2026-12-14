@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import type { BoardBuildState, PrismaClient } from "@/generated/prisma/client";
 import type { BoardNote } from "@/lib/board";
 import { requireUser } from "../auth/session";
@@ -50,6 +51,33 @@ export async function loadCustomBoard(
   return { ...rest, pinned: _count.pins };
 }
 
+/** Once per hour per board, at most: "Ainda em uso" needs no more (PRD 0008 req. 32, D190). */
+export const OPENED_EVERY_MS = 60 * 60_000;
+
+/**
+ * The board page was opened (PRD 0008 req. 32): one conditional UPDATE, so a board opened
+ * many times an hour is written once. Scoped to the user's own board.
+ */
+export async function recordBoardOpened(
+  db: Pick<PrismaClient, "customBoard">,
+  userId: string,
+  boardId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const { count } = await db.customBoard.updateMany({
+    where: {
+      id: boardId,
+      userId,
+      OR: [
+        { lastOpenedAt: null },
+        { lastOpenedAt: { lt: new Date(now.getTime() - OPENED_EVERY_MS) } },
+      ],
+    },
+    data: { lastOpenedAt: now },
+  });
+  return count > 0;
+}
+
 /** The signed-in user's board with its notes, or the 404 page. */
 export async function getCustomBoard(boardId: string): Promise<CustomBoardPageData> {
   const user = await requireUser();
@@ -65,6 +93,9 @@ export async function getCustomBoard(boardId: string): Promise<CustomBoardPageDa
     db.googleAccount.findUnique({ where: { userId: user.id }, select: { email: true } }),
   ]);
   if (!board) notFound();
+  // After the response, so the page doesn't wait on it (D213).
+  const userId = user.id;
+  after(() => recordBoardOpened(getDb(), userId, board.id));
   // Only pins inside the saved reading window (PRD 0002 req. 8; D27 still matches 30 days).
   const now = new Date();
   const windowStart = readWindowStart(now, await savedReadWindowDays(db, user.id));

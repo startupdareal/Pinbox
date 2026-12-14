@@ -98,6 +98,19 @@ async function makeUser(email: string) {
   await db.customBoardPin.create({
     data: { boardId: board.id, threadId: thread.id, score: 0.9, promptVersion: "v1" },
   });
+  await db.boardSuggestion.create({
+    data: {
+      userId,
+      batchId: board.id,
+      position: 1,
+      name: "Mudança",
+      goal: "Acompanhar a mudança",
+      about: "Orçamentos da mudança",
+      noteCount: 2,
+      promptVersion: "board-suggest.v1",
+      notes: { create: [{ threadId: thread.id }] },
+    },
+  });
   await db.feedbackEvent.create({
     data: { userId, threadId: thread.id, kind: "DONE", category: "NEEDS_REPLY" },
   });

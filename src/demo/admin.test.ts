@@ -120,6 +120,23 @@ describe("demo admin numbers", () => {
     expect(m.quality.reasons.reduce((t, r) => t + r.count, 0)).toBe(m.quality.rejected);
   });
 
+  it("suggestions: groups that add up, '—' under 14 days, a hidden 3rd bar in 7 dias", () => {
+    for (const period of [7, 30, 90] as const) {
+      const { tiles, positions } = demoMetrics(accounts, period, NOW).suggestions;
+      if (tiles.hidden) throw new Error(`tiles hidden for ${period}`);
+      const t = tiles.value;
+      expect(t.usersShown).toBeGreaterThanOrEqual(MIN_GROUP);
+      expect(t.accepted + t.dismissed + t.unanswered).toBe(t.shown);
+      expect(t.usersAccepted).toBeLessThanOrEqual(t.usersShown);
+      expect(t.inUseShare === null).toBe(period === 7);
+      expect(positions.map((p) => p.position)).toEqual([1, 2, 3]);
+      for (const { bar } of positions)
+        if (!bar.hidden) expect(bar.value.accepted + bar.value.dismissed).toBeGreaterThan(0);
+    }
+    const week = demoMetrics(accounts, 7, NOW).suggestions.positions;
+    expect(week.map((p) => p.bar.hidden)).toEqual([false, false, true]);
+  });
+
   it("hide every group under 10 people, as the real page does", () => {
     const m = demoMetrics(accounts, 30, NOW);
     expect(m.retention.cohorts).toHaveLength(8);

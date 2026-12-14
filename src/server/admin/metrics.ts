@@ -6,6 +6,7 @@ import { loadAcquisition, type Acquisition } from "./acquisition";
 import { loadOperations, type Operations } from "./operations";
 import { loadQuality, type Quality } from "./quality";
 import { loadRetention, type Retention } from "./retention";
+import { loadSuggestions, type AdminSuggestions } from "./suggestions";
 import { metricWindow, type AdminPeriod } from "./time";
 import { loadValue, type Value } from "./value";
 import { loadWeekly, type NorthStar, type WeeklyActives } from "./weekly";
@@ -19,6 +20,8 @@ export type AdminMetrics = {
   acquisition: Acquisition;
   retention: Retention;
   quality: Quality;
+  /** "Quadros sugeridos pela IA" (PRD 0008 req. 33–36). */
+  suggestions: AdminSuggestions;
   value: Value;
   operations: Operations;
 };
@@ -29,14 +32,16 @@ export async function loadMetrics(
   period: AdminPeriod,
 ): Promise<AdminMetrics> {
   const window = metricWindow(now, period);
-  const [weekly, acquisition, retention, quality, value, operations] = await Promise.all([
-    loadWeekly(db, window),
-    loadAcquisition(db, window),
-    loadRetention(db, window),
-    loadQuality(db, window),
-    loadValue(db, window),
-    loadOperations(db, window),
-  ]);
+  const [weekly, acquisition, retention, quality, suggestions, value, operations] =
+    await Promise.all([
+      loadWeekly(db, window),
+      loadAcquisition(db, window),
+      loadRetention(db, window),
+      loadQuality(db, window),
+      loadSuggestions(db, window),
+      loadValue(db, window),
+      loadOperations(db, window),
+    ]);
   return {
     computedAt: now.toISOString(),
     period,
@@ -44,6 +49,7 @@ export async function loadMetrics(
     acquisition,
     retention,
     quality,
+    suggestions,
     value,
     operations,
   };

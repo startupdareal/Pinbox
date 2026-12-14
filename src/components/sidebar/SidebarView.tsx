@@ -13,7 +13,9 @@ import {
   NoteIcon,
   PlusIcon,
 } from "../icons";
+import type { SuggestionActions } from "@/lib/board-suggestions";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { SuggestBoards } from "../suggestions/SuggestBoards";
 import { SyncStatus } from "../sync/SyncStatus";
 import { StatsLink } from "./StatsLink";
 import { Tag } from "../ui/Tag";
@@ -29,6 +31,10 @@ export type SidebarViewProps = {
   boards: SidebarBoard[];
   /** Sync status for the inbox card (4.7), or null while it loads. */
   sync: SyncStatusData | null;
+  /** "Sugerir quadros" shows only with a working AI connection (PRD 0008 req. 4, D199). */
+  canSuggest?: boolean;
+  /** What the panel calls on the board; without them the button links to the board. */
+  suggestions?: SuggestionActions | null;
 };
 
 function NavItem({
@@ -66,11 +72,20 @@ function NavItem({
  * The sidebar on every signed-in screen (PRD req. 65). Pure markup: the current item
  * comes from `pathname`, so tests and the prerendered fallback can render it directly.
  */
-export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps) {
+export function SidebarView({
+  pathname,
+  email,
+  boards,
+  sync,
+  canSuggest = false,
+  suggestions = null,
+}: SidebarViewProps) {
   const section: SidebarSection = pathname ? sidebarSection(pathname) : { kind: "none" };
   const onSettings = section.kind === "settings";
   const onStats = section.kind === "stats";
   const onNewBoard = section.kind === "new-board";
+  // The panel opens on the main board itself; anywhere else the button is a link (req. 2–3).
+  const onMainBoard = pathname !== null && pathname === routes.board;
 
   return (
     <nav
@@ -80,6 +95,9 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
         // Beside the content from 800 px up, stacked above it below (PRD req. 67). Stacked,
         // the spacing is tighter so the page starts sooner on a phone (10.7).
         "nav:sticky nav:top-0 nav:h-screen nav:w-[280px] nav:flex-none nav:overflow-y-auto",
+        // A thin scrollbar when it scrolls (the suggestions panel open): a classic 15 px one
+        // would wrap "Sugerir quadros" onto two lines at 280 px (PRD 0008 §6).
+        "[scrollbar-width:thin]",
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -156,6 +174,11 @@ export function SidebarView({ pathname, email, boards, sync }: SidebarViewProps)
               </li>
             )}
           </ul>
+        )}
+        {canSuggest && (
+          <div className="flex flex-col gap-2">
+            <SuggestBoards actions={onMainBoard ? suggestions : null} />
+          </div>
         )}
       </div>
 

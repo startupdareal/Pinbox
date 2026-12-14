@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createCustomBoard } from "@/server/boards/create";
 import { deleteBoard, renameBoard, retryBuild, updateGoal } from "@/server/boards/manage";
+import { recordBoardOpened } from "@/server/queries/custom-board";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -143,5 +144,26 @@ describe("managing a custom board (task 9.5)", () => {
     expect((await db.customBoard.findUniqueOrThrow({ where: { id: board.id } })).buildState).toBe(
       "BUILDING",
     );
+  });
+});
+
+describe("recordBoardOpened (PRD 0008 req. 32, D190)", () => {
+  it("writes lastOpenedAt at most once an hour, for the owner only", async () => {
+    const board = await db.customBoard.create({
+      data: { userId, name: "Mudança", goal: "Mudança de apartamento em janeiro" },
+    });
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com.br" } })).id;
+    const at = new Date("2026-12-14T12:00:00Z");
+    const plus = (minutes: number) => new Date(at.getTime() + minutes * 60_000);
+    const opened = async () =>
+      (await db.customBoard.findUniqueOrThrow({ where: { id: board.id } })).lastOpenedAt;
+
+    expect(await recordBoardOpened(db, other, board.id, at)).toBe(false);
+    expect(await opened()).toBeNull();
+    expect(await recordBoardOpened(db, userId, board.id, at)).toBe(true);
+    expect(await recordBoardOpened(db, userId, board.id, plus(59))).toBe(false);
+    expect(await opened()).toEqual(at);
+    expect(await recordBoardOpened(db, userId, board.id, plus(61))).toBe(true);
+    expect(await opened()).toEqual(plus(61));
   });
 });

@@ -348,6 +348,12 @@ export function demoMetrics(accounts: UserDetails[], period: AdminPeriod, now: D
   const northStar = Math.round(activeThisWeek * 0.62);
   const growth = [0.24, 0.3, 0.33, 0.4, 0.45, 0.52, 0.58, 0.66, 0.74, 0.83, 0.91];
 
+  // "Quadros sugeridos pela IA": about two thirds of the connected accounts saw suggestions.
+  const suggestionUsers = Math.round(connected.length * (days >= 30 ? 0.66 : 0.4));
+  const sugShown = 28 * days + 12;
+  const sugAccepted = Math.round(sugShown * 0.35);
+  const sugDismissed = Math.round(sugShown * 0.46);
+
   // The funnel: sign-ups are the accounts created in the period.
   const signups = accounts.filter((a) => a.createdAt.getTime() >= since).length;
   const clicked = Math.round(signups * 2.4) + 2;
@@ -473,6 +479,35 @@ export function demoMetrics(accounts: UserDetails[], period: AdminPeriod, now: D
           row: minGroup(others, { users: others, failedRate: 0.021, hitRate: 0.91 }),
         },
       ],
+    },
+    // The design's sample numbers, scaled to the period (PRD 0008 req. 33–36). The 3rd
+    // position falls under 10 people in 7 dias, so the demo shows a hidden bar.
+    suggestions: {
+      tiles: minGroup(suggestionUsers, {
+        shown: sugShown,
+        accepted: sugAccepted,
+        dismissed: sugDismissed,
+        unanswered: sugShown - sugAccepted - sugDismissed,
+        answered: sugAccepted + sugDismissed,
+        acceptanceRate: share(sugAccepted, sugAccepted + sugDismissed),
+        dismissedShare: share(sugDismissed, sugAccepted + sugDismissed),
+        usersShown: suggestionUsers,
+        usersAccepted: Math.round(suggestionUsers * 0.6),
+        acceptedOld: days >= 30 ? Math.round(sugAccepted * 0.4) : 0,
+        inUseShare: days >= 30 ? 0.76 : null,
+      }),
+      positions: ([1, 2, 3] as const).map((position, i) => {
+        const accepted = Math.round(sugAccepted * [0.47, 0.33, 0.2][i]);
+        const dismissed = Math.round(sugDismissed * [0.3, 0.33, 0.37][i]);
+        return {
+          position,
+          bar: minGroup(Math.round(suggestionUsers * [0.9, 0.7, 0.45][i]), {
+            accepted,
+            dismissed,
+            rate: share(accepted, accepted + dismissed) ?? 0,
+          }),
+        };
+      }),
     },
     value: {
       minutesPerUserWeek: 148,
