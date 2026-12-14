@@ -22,7 +22,8 @@ import type { CohortRow } from "@/server/admin/retention";
 import { addDays, adminDay, weekStartDay, type AdminPeriod } from "@/server/admin/time";
 import type { GmailState, UserDetails, UserRow, UsersPage } from "@/server/admin/users";
 import { FEATURE_KEY, featuresWithOff, offFeatures, type FeatureName } from "@/lib/features";
-import { getState, updateState } from "./store";
+import { DEMO_VISITOR_ID, getState, inFreeDemo, updateState } from "./store";
+import { DEMO_EMAIL, DEMO_TIME_ZONE } from "./world";
 
 /** The staff member "signed in" to the demo's admin area. Also one of the accounts. */
 export const DEMO_STAFF_NAME = "Ana Ribeiro";
@@ -236,14 +237,48 @@ export function buildDemoAccounts(now: Date): UserDetails[] {
   return accounts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-let built: { at: Date; accounts: UserDetails[] } | null = null;
+/**
+ * /demo-free's own account, "Você" (the demo mailbox's owner), newest of all so it opens
+ * the list: its switches lock and unlock the app the visitor just saw (PRD 0010).
+ */
+export function visitorAccount(now: Date): UserDetails {
+  return {
+    id: DEMO_VISITOR_ID,
+    name: "Você",
+    email: DEMO_EMAIL,
+    createdAt: new Date(now.getTime() - 10 * 60_000),
+    timeZone: DEMO_TIME_ZONE,
+    gmail: { state: "CONNECTED", lastSyncedAt: new Date(now.getTime() - 3 * 60_000), error: null },
+    ai: { provider: "OLLAMA", state: "WORKING", model: "llama3.1", error: null },
+    usage: {
+      notes: 24,
+      rejected: 1,
+      awaiting: 4,
+      savedMinutes: 96,
+      activeDays: 1,
+      lastSeenAt: now,
+    },
+    isStaff: false,
+    features: featuresWithOff([]),
+  };
+}
+
+let built: { at: Date; free: boolean; accounts: UserDetails[] } | null = null;
 
 /** The accounts of this page load (dates relative to it), minus the ones the visitor deleted. */
 export function demoAccounts(
   deleted: readonly string[] = getState().deletedAccounts,
   switched: Readonly<Record<string, FeatureName[]>> = getState().accountFeatures,
 ): UserDetails[] {
-  built ??= { at: new Date(), accounts: buildDemoAccounts(new Date()) };
+  const free = inFreeDemo();
+  if (built?.free !== free) {
+    const at = new Date();
+    built = {
+      at,
+      free,
+      accounts: [...(free ? [visitorAccount(at)] : []), ...buildDemoAccounts(at)],
+    };
+  }
   const gone = new Set(deleted);
   return built.accounts
     .filter((account) => !gone.has(account.id))

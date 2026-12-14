@@ -7,17 +7,37 @@
 export const DEMO_BASE = "/demo";
 
 /**
+ * The same demo for an account with both features turned off by staff (PRD 0010), to show
+ * the locks and the admin switches. Its own saved state; links stay under it.
+ */
+export const DEMO_FREE_BASE = "/demo-free";
+
+/** Longest first is not needed: "/demo" never matches "/demo-free/…" (see isUnder). */
+const DEMO_BASES = [DEMO_BASE, DEMO_FREE_BASE] as const;
+export type DemoBase = (typeof DEMO_BASES)[number];
+
+/** The demo prefix of a path, or null outside the demo. */
+export function demoBaseOf(pathname: string): DemoBase | null {
+  return DEMO_BASES.find((demoBase) => isUnder(pathname, demoBase)) ?? null;
+}
+
+/**
  * The staff-only admin area (PRD 0006). Not linked from the app. The demo has a copy on
  * made-up numbers and accounts at /demo/admin, so its links follow the demo prefix too.
  */
 export const ADMIN_BASE = "/admin";
 
-/** True in the browser while the demo is open; always false on the server. */
-export function inDemo(): boolean {
-  return typeof window !== "undefined" && isUnder(window.location.pathname, DEMO_BASE);
+/** The open demo's prefix, in the browser; always null on the server. */
+export function currentDemoBase(): DemoBase | null {
+  return typeof window === "undefined" ? null : demoBaseOf(window.location.pathname);
 }
 
-const base = () => (inDemo() ? DEMO_BASE : "");
+/** True in the browser while a demo is open; always false on the server. */
+export function inDemo(): boolean {
+  return currentDemoBase() !== null;
+}
+
+const base = () => currentDemoBase() ?? "";
 
 /** The app's paths without the demo prefix. */
 const paths = {
@@ -111,8 +131,9 @@ function isUnder(pathname: string, base: string): boolean {
 }
 
 export function sidebarSection(pathname: string): SidebarSection {
-  // The demo's pages are the app's under /demo.
-  const path = isUnder(pathname, DEMO_BASE) ? pathname.slice(DEMO_BASE.length) || "/" : pathname;
+  // The demo's pages are the app's under /demo (or /demo-free).
+  const demoBase = demoBaseOf(pathname);
+  const path = demoBase ? pathname.slice(demoBase.length) || "/" : pathname;
   // Skipped list and conversation pages belong to the main board, as in the design.
   if (isUnder(path, paths.board) || isUnder(path, paths.conversation)) return { kind: "board" };
   if (isUnder(path, paths.contacts)) return { kind: "contacts" };
