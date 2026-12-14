@@ -95,6 +95,9 @@ export function SidebarView({
         // Beside the content from 800 px up, stacked above it below (PRD req. 67). Stacked,
         // the spacing is tighter so the page starts sooner on a phone (10.7).
         "nav:sticky nav:top-0 nav:h-screen nav:w-[280px] nav:flex-none nav:overflow-y-auto",
+        // A thin scrollbar when it scrolls (the suggestions panel open): a classic 15 px one
+        // would wrap "Sugerir quadros" onto two lines at 280 px (PRD 0008 §6).
+        "[scrollbar-width:thin]",
       )}
     >
       <div className="flex items-center justify-between gap-2">

@@ -17,6 +17,7 @@ import type { StatsData } from "@/server/queries/stats";
 import { SavedChart } from "./SavedChart";
 import { sourceLabel, SourcesPie } from "./SourcesPie";
 import { StatTile } from "./StatTile";
+import { SuggestionsSection } from "./SuggestionsSection";
 
 const cpm = formatNumber(READING_CPM);
 
@@ -115,6 +116,10 @@ triagem         = e-mails ignorados × 6 s`,
     [
       "Ignorados:",
       "6 segundos para olhar o assunto e decidir que não importa. Não contamos o texto inteiro, porque ninguém leria todas as newsletters. Tipos que você desligou em Configurações contam aqui.",
+    ],
+    [
+      "Quadros sugeridos:",
+      'taxa de aceitação = aceitas ÷ (aceitas + "Agora não"). Sugestões que você viu e não respondeu ficam fora da taxa. Desfazer logo depois de criar conta como "Agora não".',
     ],
     [
       "Com e sem Pinbox:",
@@ -285,6 +290,8 @@ export function Overview({
           />
         </div>
       </section>
+
+      <SuggestionsSection suggestions={overview.suggestions} />
 
       {!empty && (
         <>

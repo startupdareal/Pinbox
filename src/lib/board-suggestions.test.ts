@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   checkSuggestions,
+  countSuggestions,
+  suggestionAnswer,
+  summarizeSuggestions,
   cleanAbout,
   normalizeBoardName,
   suggestionReason,
@@ -114,5 +117,45 @@ describe("checkSuggestions (req. 15)", () => {
       [2, "D"],
       [3, "A"],
     ]);
+  });
+});
+
+describe("the Stats cohort (req. 27, D189)", () => {
+  it("counts undo as Agora não, and pending or expired as Sem resposta", () => {
+    expect(suggestionAnswer("ACCEPTED", null)).toBe("ACCEPTED");
+    expect(suggestionAnswer("ACCEPTED", "2026-12-14T12:00:00Z")).toBe("DISMISSED");
+    expect(suggestionAnswer("DISMISSED", new Date())).toBe("DISMISSED");
+    expect(suggestionAnswer("DISMISSED", null)).toBe("DISMISSED");
+    expect(suggestionAnswer("PENDING", null)).toBe("UNANSWERED");
+    expect(suggestionAnswer("EXPIRED", null)).toBe("UNANSWERED");
+  });
+
+  it("adds up to the shown suggestions, and leaves Sem resposta out of the rate", () => {
+    const counts = countSuggestions([
+      { status: "ACCEPTED", undoneAt: null, boardInUse: true },
+      { status: "ACCEPTED", undoneAt: null, boardInUse: false },
+      { status: "DISMISSED", undoneAt: "2026-12-14T12:00:00Z", boardInUse: false },
+      { status: "DISMISSED", undoneAt: null, boardInUse: false },
+      { status: "PENDING", undoneAt: null, boardInUse: false },
+      { status: "EXPIRED", undoneAt: null, boardInUse: false },
+      { status: "EXPIRED", undoneAt: null, boardInUse: false },
+    ]);
+    expect(counts).toEqual({ accepted: 2, dismissed: 2, unanswered: 3, inUse: 1 });
+    const summary = summarizeSuggestions(counts, []);
+    expect(summary).toMatchObject({
+      shown: 7,
+      answered: 4,
+      acceptanceRate: 0.5,
+      dismissedShare: 0.5,
+    });
+    expect(summary.accepted + summary.dismissed + summary.unanswered).toBe(summary.shown);
+  });
+
+  it("has no rate with nothing answered", () => {
+    const summary = summarizeSuggestions(
+      { accepted: 0, dismissed: 0, unanswered: 2, inUse: 0 },
+      [],
+    );
+    expect(summary).toMatchObject({ shown: 2, acceptanceRate: null, dismissedShare: null });
   });
 });

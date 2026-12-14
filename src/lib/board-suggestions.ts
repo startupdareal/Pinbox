@@ -189,3 +189,89 @@ export const suggestionsCopy = {
   undoFailed: "Não foi possível desfazer.",
   answerFailed: "Não deu para responder agora. Tente de novo.",
 } as const;
+
+// ─── Stats for nerds (req. 26–31, D189, D190, D214) ─────────────────────────────────────
+
+/** "Ainda em uso": the board was opened in the last 7 days (D190). */
+export const IN_USE_DAYS = 7;
+
+export type SuggestionAnswer = "ACCEPTED" | "DISMISSED" | "UNANSWERED";
+
+/**
+ * How a shown suggestion counts (req. 27): accepted and not undone; dismissed, undone ones
+ * included; pending or expired is "Sem resposta".
+ */
+export function suggestionAnswer(
+  status: "PENDING" | "ACCEPTED" | "DISMISSED" | "EXPIRED",
+  undoneAt: Date | string | null,
+): SuggestionAnswer {
+  if (status === "ACCEPTED") return undoneAt ? "DISMISSED" : "ACCEPTED";
+  if (status === "DISMISSED") return "DISMISSED";
+  return "UNANSWERED";
+}
+
+/** The shown suggestions of the period, by answer, and the accepted boards still in use. */
+export type SuggestionCohortCounts = {
+  accepted: number;
+  dismissed: number;
+  unanswered: number;
+  /** Accepted, the board still there and opened in the last 7 days. */
+  inUse: number;
+};
+
+export type RecentSuggestion = {
+  id: string;
+  /** The local day it was first shown, "2026-12-14". */
+  day: string;
+  name: string;
+  reason: string;
+  answer: SuggestionAnswer;
+};
+
+export type StatsSuggestions = SuggestionCohortCounts & {
+  /** Shown in the period: the three groups add up to it. */
+  shown: number;
+  answered: number;
+  /** accepted ÷ answered, or null with nothing answered. */
+  acceptanceRate: number | null;
+  /** dismissed ÷ answered, or null with nothing answered. */
+  dismissedShare: number | null;
+  /** The last 5 shown, newest first, whatever the period (req. 29). */
+  recent: RecentSuggestion[];
+};
+
+export function summarizeSuggestions(
+  counts: SuggestionCohortCounts,
+  recent: RecentSuggestion[],
+): StatsSuggestions {
+  const answered = counts.accepted + counts.dismissed;
+  return {
+    ...counts,
+    shown: answered + counts.unanswered,
+    answered,
+    acceptanceRate: answered ? counts.accepted / answered : null,
+    dismissedShare: answered ? counts.dismissed / answered : null,
+    recent,
+  };
+}
+
+/** Counts a list of shown suggestions, for the demo (the app counts in SQL). */
+export function countSuggestions(
+  rows: {
+    status: "PENDING" | "ACCEPTED" | "DISMISSED" | "EXPIRED";
+    undoneAt: Date | string | null;
+    /** For "Ainda em uso": the board exists and was opened in the last 7 days. */
+    boardInUse: boolean;
+  }[],
+): SuggestionCohortCounts {
+  const counts: SuggestionCohortCounts = { accepted: 0, dismissed: 0, unanswered: 0, inUse: 0 };
+  for (const row of rows) {
+    const answer = suggestionAnswer(row.status, row.undoneAt);
+    if (answer === "ACCEPTED") {
+      counts.accepted += 1;
+      if (row.boardInUse) counts.inUse += 1;
+    } else if (answer === "DISMISSED") counts.dismissed += 1;
+    else counts.unanswered += 1;
+  }
+  return counts;
+}

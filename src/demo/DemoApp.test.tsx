@@ -198,6 +198,15 @@ describe("Sugerir quadros in the demo (PRD 0008 D211)", () => {
     expect(getState().suggestions[0]).toMatchObject({ status: "DISMISSED" });
   });
 
+  it("shows the section in Stats, with the older made-up suggestions", async () => {
+    visit("/demo/stats");
+    await open(["stats"]);
+    const section = await screen.findByRole("region", { name: "Quadros sugeridos pela IA" });
+    expect(section).toHaveTextContent("Taxa de aceitação50,0%1 de 2 respondidas viraram quadro");
+    const table = within(section).getByRole("table", { name: "Sugestões mais recentes" });
+    expect(within(table).getByRole("rowheader", { name: "Viagem a Lisboa" })).toBeInTheDocument();
+  });
+
   it("is a link to the board elsewhere in the demo", async () => {
     visit("/demo/contatos");
     await open(["contatos"]);

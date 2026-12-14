@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoBoardActions, demoNoteActions, finishBuilds, DEMO_BUILD_MS } from "./actions";
 import { getState, getWorld, resetForTests, updateState } from "./store";
 import { demoSuggestionActions as actions } from "./suggestions";
+import { demoSuggestionStats } from "./views";
 
 const NOW = new Date("2026-12-11T15:00:00Z");
 
@@ -115,5 +116,58 @@ describe("demo suggestions (PRD 0008 D211)", () => {
     const accepted = await run(actions.accept(northwind.id));
     if (accepted.ok) await run(demoBoardActions.remove(accepted.boardId));
     expect(getState().suggestions[0].status).toBe("ACCEPTED");
+  });
+});
+
+describe("the demo's Stats section (PRD 0008 req. 27–29, D211)", () => {
+  const TZ = "America/Sao_Paulo";
+  const WEEK = { from: "2026-12-05", to: "2026-12-11" };
+  const stats = () => demoSuggestionStats(getState(), WEEK, TZ, new Date());
+
+  it("starts with the two older made-up suggestions", () => {
+    expect(stats()).toMatchObject({
+      accepted: 1,
+      dismissed: 1,
+      unanswered: 0,
+      inUse: 0,
+      shown: 2,
+      acceptanceRate: 0.5,
+    });
+    expect(stats().recent.map((r) => [r.day, r.name, r.answer])).toEqual([
+      ["2026-12-06", "Viagem a Lisboa", "ACCEPTED"],
+      ["2026-12-05", "Contratação de designer", "DISMISSED"],
+    ]);
+    // Out of a 3-day period.
+    expect(
+      demoSuggestionStats(getState(), { from: "2026-12-09", to: "2026-12-11" }, TZ, new Date()),
+    ).toMatchObject({ shown: 0, acceptanceRate: null });
+  });
+
+  it("adds the visitor's answers: Criar, Desfazer, Agora não and the unanswered", async () => {
+    const result = await run(actions.request());
+    const cards = result.state === "ready" ? result.cards : [];
+    await actions.seen(cards.map((c) => c.id));
+    await run(actions.accept(cards[0].id));
+    await run(actions.accept(cards[1].id));
+    await run(actions.undo(cards[1].id));
+    expect(stats()).toMatchObject({
+      accepted: 2,
+      dismissed: 2,
+      unanswered: 1,
+      inUse: 1,
+      shown: 5,
+      answered: 4,
+    });
+    expect(stats().recent.map((r) => [r.name, r.answer])).toEqual([
+      ["Renovação Northwind", "ACCEPTED"],
+      ["Fischer Design", "DISMISSED"],
+      ["Financeiro da Acme", "UNANSWERED"],
+      ["Viagem a Lisboa", "ACCEPTED"],
+      ["Contratação de designer", "DISMISSED"],
+    ]);
+    // A board the visitor deleted is no longer in use.
+    const boardId = getState().suggestions.find((s) => s.status === "ACCEPTED")!.boardId!;
+    await run(demoBoardActions.remove(boardId));
+    expect(stats()).toMatchObject({ accepted: 2, inUse: 0 });
   });
 });

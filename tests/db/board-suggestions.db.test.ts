@@ -20,6 +20,7 @@ import { generateJson } from "@/server/llm/gateway";
 import type { AdapterRequest } from "@/server/llm/types";
 import { LlmNotConnectedError } from "@/server/llm/user-llm";
 import { createLogger } from "@/server/log";
+import { recentSuggestions, suggestionTotals } from "@/server/queries/stats";
 import { createTestDb, resetTestDb } from "./test-db";
 
 const db = createTestDb();
@@ -674,5 +675,106 @@ describe("answering: Criar, Agora não, Desfazer (req. 19–21, D185, D186, D201
       reason: "not_found",
     });
     expect(await db.customBoard.count()).toBe(1);
+  });
+});
+
+describe("Stats: suggestionTotals and recentSuggestions (req. 27–29, D189, D190, D214)", () => {
+  const TZ = "America/Sao_Paulo";
+  const RANGE = { from: "2026-12-08", to: "2026-12-14", bucket: "day" as const, days: 7 };
+  let pos = 0;
+
+  async function shown(
+    name: string,
+    shownAt: Date | null,
+    data: {
+      status?: "PENDING" | "ACCEPTED" | "DISMISSED" | "EXPIRED";
+      undoneAt?: Date;
+      boardId?: string;
+      user?: string;
+    } = {},
+  ) {
+    pos = (pos % 3) + 1;
+    return db.boardSuggestion.create({
+      data: {
+        userId: data.user ?? userId,
+        batchId: BATCH,
+        position: pos,
+        name,
+        goal: `Acompanhar ${name} de perto`,
+        about: `Sobre ${name}`,
+        noteCount: 2,
+        promptVersion: "board-suggest.v1",
+        shownAt,
+        status: data.status ?? "PENDING",
+        undoneAt: data.undoneAt ?? null,
+        boardId: data.boardId ?? null,
+      },
+    });
+  }
+
+  async function board(name: string, lastOpenedAt: Date | null) {
+    return db.customBoard.create({
+      data: {
+        userId,
+        name,
+        goal: `Acompanhar ${name} de perto`,
+        source: "SUGGESTED",
+        lastOpenedAt,
+      },
+    });
+  }
+
+  it("counts the shown in the period by their local day, and the boards still in use", async () => {
+    const opened = await board("Aberto", hoursAgo(24 * 3));
+    const stale = await board("Esquecido", hoursAgo(24 * 8));
+    await shown("Aceita aberta", hoursAgo(5), { status: "ACCEPTED", boardId: opened.id });
+    await shown("Aceita parada", hoursAgo(6), { status: "ACCEPTED", boardId: stale.id });
+    await shown("Desfeita", hoursAgo(7), { status: "ACCEPTED", undoneAt: hoursAgo(7) });
+    await shown("Agora não", hoursAgo(8), { status: "DISMISSED" });
+    await shown("Pendente", hoursAgo(9));
+    await shown("Expirada", hoursAgo(10), { status: "EXPIRED" });
+    // Never shown: counts nowhere (req. 25).
+    await shown("Nunca vista", null, { status: "EXPIRED" });
+    // 8 Dec 02:00 UTC is 7 Dec 23:00 in São Paulo: before the period.
+    await shown("Ontem à noite", new Date("2026-12-08T02:00:00Z"), { status: "DISMISSED" });
+    // 8 Dec 03:30 UTC is 8 Dec 00:30 in São Paulo: inside.
+    await shown("Logo depois", new Date("2026-12-08T03:30:00Z"), { status: "DISMISSED" });
+    // Someone else's.
+    const other = await db.user.create({ data: { email: "outra@exemplo.com.br" } });
+    await shown("De outra pessoa", hoursAgo(3), { status: "ACCEPTED", user: other.id });
+
+    await expect(suggestionTotals(db, userId, TZ, RANGE, NOW)).resolves.toEqual({
+      accepted: 2,
+      dismissed: 3,
+      unanswered: 2,
+      inUse: 1,
+    });
+    // A deleted board leaves the suggestion accepted, but not in use.
+    await db.customBoard.delete({ where: { id: opened.id } });
+    await expect(suggestionTotals(db, userId, TZ, RANGE, NOW)).resolves.toMatchObject({
+      accepted: 2,
+      inUse: 0,
+    });
+  });
+
+  it("lists the last 5 shown, newest first, whatever the period, with their answers", async () => {
+    await shown("Antiga", new Date("2026-11-01T12:00:00Z"), { status: "ACCEPTED" });
+    await shown("Desfeita", hoursAgo(30), { status: "ACCEPTED", undoneAt: hoursAgo(30) });
+    await shown("Pendente", hoursAgo(20));
+    await shown("Nunca vista", null);
+    await shown("Expirada", hoursAgo(40), { status: "EXPIRED" });
+    await shown("Aceita", new Date("2026-12-14T02:30:00Z"), { status: "ACCEPTED" });
+    await shown("Mais antiga", new Date("2026-10-01T12:00:00Z"), { status: "DISMISSED" });
+
+    const recent = await recentSuggestions(db, userId, TZ);
+    expect(recent.map((r) => [r.name, r.day, r.answer])).toEqual([
+      // 14 Dec 02:30 UTC is 13 Dec in São Paulo.
+      ["Aceita", "2026-12-13", "ACCEPTED"],
+      ["Pendente", "2026-12-13", "UNANSWERED"],
+      ["Desfeita", "2026-12-13", "DISMISSED"],
+      ["Expirada", "2026-12-12", "UNANSWERED"],
+      ["Antiga", "2026-11-01", "ACCEPTED"],
+    ]);
+    expect(recent[0].reason).toBe("Sobre Aceita: 2 post-its");
   });
 });
