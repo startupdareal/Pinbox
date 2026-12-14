@@ -1,6 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { NoteCategory, NoteStatus } from "@/generated/prisma/client";
 import {
+  acceptSuggestion,
+  dismissSuggestion,
+  undoSuggestion,
+  type AcceptDeps,
+} from "@/server/boards/answer-suggestion";
+import {
   expireShownSuggestions,
   markSuggestionsShown,
   readSuggestionBatch,
@@ -528,5 +534,145 @@ describe("expireShownSuggestions (req. 24, D208)", () => {
       "Nunca vista": "PENDING",
       "Aceita há tempo": "ACCEPTED",
     });
+  });
+});
+
+describe("answering: Criar, Agora não, Desfazer (req. 19–21, D185, D186, D201)", () => {
+  async function pending() {
+    const [a, b, c] = await fourNotes();
+    const suggestion = await db.boardSuggestion.create({
+      data: {
+        userId,
+        batchId: BATCH,
+        position: 1,
+        name: "Renovação Northwind",
+        goal: "Acompanhar a renovação do contrato da Northwind",
+        about: "Proposta para o Tomás",
+        noteCount: 3,
+        promptVersion: "board-suggest.v1",
+        createdAt: hoursAgo(1),
+        notes: { create: [a, b, c].map((threadId) => ({ threadId })) },
+      },
+    });
+    return { suggestion, threads: [a, b, c] };
+  }
+
+  function acceptDeps(now = NOW) {
+    const queued: { userId: string; boardId: string }[] = [];
+    const deps: AcceptDeps = {
+      db,
+      now: () => now,
+      queueBuild: async (owner, boardId) => queued.push({ userId: owner, boardId }),
+    };
+    return { deps, queued };
+  }
+
+  it("Criar makes the board with its name, pins the threads and queues the build", async () => {
+    const { suggestion, threads } = await pending();
+    const { deps, queued } = acceptDeps();
+    const result = await acceptSuggestion(userId, suggestion.id, deps);
+    expect(result).toEqual({ ok: true, boardId: expect.any(String), name: "Renovação Northwind" });
+    const boardId = result.ok ? result.boardId : "";
+    expect(await db.customBoard.findUniqueOrThrow({ where: { id: boardId } })).toMatchObject({
+      userId,
+      name: "Renovação Northwind",
+      goal: "Acompanhar a renovação do contrato da Northwind",
+      source: "SUGGESTED",
+      suggestionId: suggestion.id,
+      buildState: "BUILDING",
+    });
+    const pins = await db.customBoardPin.findMany({ where: { boardId } });
+    expect(pins.map((p) => p.threadId).sort()).toEqual([...threads].sort());
+    expect(pins.every((p) => p.score === 1 && p.promptVersion === "suggestion")).toBe(true);
+    expect(
+      await db.boardSuggestion.findUniqueOrThrow({ where: { id: suggestion.id } }),
+    ).toMatchObject({
+      status: "ACCEPTED",
+      answeredAt: NOW,
+      boardId,
+    });
+    expect(queued).toEqual([{ userId, boardId }]);
+  });
+
+  it("answers only the owner's pending suggestions, once", async () => {
+    const { suggestion } = await pending();
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com.br" } })).id;
+    const { deps, queued } = acceptDeps();
+    expect(await acceptSuggestion(other, suggestion.id, deps)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await dismissSuggestion(db, other, suggestion.id)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await acceptSuggestion(userId, suggestion.id, deps)).toMatchObject({ ok: true });
+    expect(await acceptSuggestion(userId, suggestion.id, deps)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await dismissSuggestion(db, userId, suggestion.id)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await db.customBoard.count()).toBe(1);
+    expect(queued).toHaveLength(1);
+  });
+
+  it("Agora não dismisses with answeredAt and has no undo", async () => {
+    const { suggestion } = await pending();
+    expect(await dismissSuggestion(db, userId, suggestion.id, NOW)).toEqual({ ok: true });
+    expect(
+      await db.boardSuggestion.findUniqueOrThrow({ where: { id: suggestion.id } }),
+    ).toMatchObject({
+      status: "DISMISSED",
+      answeredAt: NOW,
+      undoneAt: null,
+    });
+    expect(await undoSuggestion(db, userId, suggestion.id, NOW)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  it("Desfazer deletes the board and counts as Agora não; threads and notes stay", async () => {
+    const { suggestion, threads } = await pending();
+    const accepted = await acceptSuggestion(userId, suggestion.id, acceptDeps().deps);
+    const later = new Date(NOW.getTime() + 9 * 60_000);
+    expect(await undoSuggestion(db, userId, suggestion.id, later)).toEqual({ ok: true });
+    expect(await db.customBoard.count({ where: { id: accepted.ok ? accepted.boardId : "" } })).toBe(
+      0,
+    );
+    expect(await db.customBoardPin.count()).toBe(0);
+    expect(
+      await db.boardSuggestion.findUniqueOrThrow({ where: { id: suggestion.id } }),
+    ).toMatchObject({
+      status: "DISMISSED",
+      answeredAt: NOW,
+      undoneAt: later,
+      boardId: null,
+    });
+    expect(await db.thread.count({ where: { id: { in: threads } } })).toBe(3);
+    // Once only; and the name now counts as dismissed for 30 days (req. 22).
+    expect(await undoSuggestion(db, userId, suggestion.id, later)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  it("Desfazer works for 10 minutes only, and only for the owner", async () => {
+    const { suggestion } = await pending();
+    await acceptSuggestion(userId, suggestion.id, acceptDeps().deps);
+    const other = (await db.user.create({ data: { email: "outra@exemplo.com.br" } })).id;
+    expect(await undoSuggestion(db, other, suggestion.id, NOW)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    const tooLate = new Date(NOW.getTime() + 10 * 60_000 + 1);
+    expect(await undoSuggestion(db, userId, suggestion.id, tooLate)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await db.customBoard.count()).toBe(1);
   });
 });

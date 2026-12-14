@@ -4,6 +4,11 @@
 import { z } from "zod";
 import { cleanGoal, cleanName, goalError, nameError } from "./custom-boards";
 
+/**
+ * `CustomBoardPin.promptVersion` of the pins "Criar" makes (req. 19). The user confirmed
+ * them with the click, so the build and match jobs never re-score or remove them (D200).
+ */
+export const SUGGESTION_PIN_VERSION = "suggestion";
 /** At most three cards per request (req. 6, D196). */
 export const MAX_SUGGESTIONS = 3;
 /** Below this many open notes the AI isn't asked (req. 13, D194). */

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { SUGGESTION_PIN_VERSION } from "@/lib/board-suggestions";
 import { LlmError } from "../llm/errors";
 import type { generateForUser } from "../llm/user-llm";
 import type { Logger } from "../log";
@@ -138,10 +139,20 @@ export async function matchThreads(
   deps: MatchDeps,
   userId: string,
   board: { id: string; goal: string },
-  threads: MatchThread[],
+  allThreads: MatchThread[],
 ): Promise<MatchResult> {
   const template = loadPrompt("board-relevance");
   const result: MatchResult = { scored: 0, pinned: 0, unscored: 0 };
+  // Pins from "Criar" on a suggestion were confirmed by the user: never re-scored (D200).
+  const confirmed = new Set(
+    (
+      await deps.db.customBoardPin.findMany({
+        where: { boardId: board.id, promptVersion: SUGGESTION_PIN_VERSION },
+        select: { threadId: true },
+      })
+    ).map((pin) => pin.threadId),
+  );
+  const threads = allThreads.filter((thread) => !confirmed.has(thread.threadId));
 
   for (let start = 0; start < threads.length; start += MATCH_BATCH_SIZE) {
     const batch = threads.slice(start, start + MATCH_BATCH_SIZE);

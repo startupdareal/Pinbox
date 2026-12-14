@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "../db";
+import { SUGGESTION_PIN_VERSION } from "@/lib/board-suggestions";
 import { LlmError } from "../llm/errors";
 import { generateForUser, LlmNotConnectedError } from "../llm/user-llm";
 import { log as rootLog, type Logger } from "../log";
@@ -48,8 +49,9 @@ export async function runMatchThread(
 
   const [thread] = await loadMatchThreads(deps.db, userId, deps.now(), [threadId]);
   if (!thread) {
+    // A pin the user confirmed with "Criar" on a suggestion stays (PRD 0008 D200).
     const { count } = await deps.db.customBoardPin.deleteMany({
-      where: { threadId, board: { userId } },
+      where: { threadId, board: { userId }, promptVersion: { not: SUGGESTION_PIN_VERSION } },
     });
     return { status: "unpinned", removed: count };
   }

@@ -117,6 +117,49 @@ const pinnedTitles = async (boardId: string) =>
     .sort();
 
 describe("build-board job (PRD req. 43; task 9.2)", () => {
+  it("keeps a suggested board's name and the pins the user confirmed (PRD 0008 D200)", async () => {
+    const confirmed = await thread("Contrato da mudança");
+    const old = await thread("Mudança antiga", { at: daysAgo(40) });
+    await thread("Transportadora para a mudança");
+    await thread("Reunião de orçamento");
+    const b = await db.customBoard.create({
+      data: {
+        userId,
+        name: "Casa nova",
+        goal: GOAL,
+        source: "SUGGESTED",
+        buildState: "BUILDING",
+        pins: {
+          create: [confirmed, old].map((t) => ({
+            threadId: t.id,
+            score: 1,
+            promptVersion: "suggestion",
+          })),
+        },
+      },
+    });
+    const { deps: d, adapter } = deps([scoreByWord]);
+
+    await expect(runBuildBoard(userId, b.id, d)).resolves.toMatchObject({
+      status: "built",
+      scored: 2,
+      pinned: 1,
+    });
+    // One call: no naming, and the confirmed thread isn't scored again.
+    expect(adapter.calls).toHaveLength(1);
+    expect(adapter.calls[0].request.prompt).not.toContain("Contrato da mudança");
+    expect(await db.customBoard.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({
+      name: "Casa nova",
+      buildState: "READY",
+    });
+    // The out-of-window pin stays too: the user chose it.
+    expect(await pinnedTitles(b.id)).toEqual([
+      "Contrato da mudança",
+      "Mudança antiga",
+      "Transportadora para a mudança",
+    ]);
+  });
+
   it("names the board, pins threads scoring 0.6 or more, and marks it ready", async () => {
     await thread("Contrato da mudança");
     await thread("Transportadora para a mudança", { category: "NEEDS_REPLY" });
