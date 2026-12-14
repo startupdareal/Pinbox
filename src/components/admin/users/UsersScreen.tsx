@@ -19,7 +19,7 @@ import { cx } from "@/lib/cx";
 import type { UsersPage } from "@/server/admin/users";
 import { SearchIcon } from "../../icons";
 import { AiStateText, GmailChip, aiName, displayName } from "./labels";
-import { UserDrawer } from "./UserDrawer";
+import { UserDrawer, type UserActions } from "./UserDrawer";
 
 export type UsersScreenProps = {
   data: UsersPage;
@@ -29,10 +29,12 @@ export type UsersScreenProps = {
   staffName: string;
   /** ADMIN: "Excluir conta…" shows (req. 31). */
   canDelete: boolean;
+  /** The drawer's server calls: the page's actions, or the demo's. */
+  actions: UserActions;
 };
 
 /** Usuários (PRD 0006 §4.5): search, filters, the table and the details drawer. */
-export function UsersScreen({ data, query, now, staffName, canDelete }: UsersScreenProps) {
+export function UsersScreen({ data, query, now, staffName, canDelete, actions }: UsersScreenProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [q, setQ] = useState(query.q);
@@ -210,6 +212,7 @@ export function UsersScreen({ data, query, now, staffName, canDelete }: UsersScr
       </div>
 
       <UserDrawer
+        actions={actions}
         now={now}
         staffName={staffName}
         canDelete={canDelete}

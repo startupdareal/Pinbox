@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { deleteUser, openUser, resyncUser, type OpenedUser } from "@/app/admin/usuarios/actions";
+import type { DeleteAnswer, OpenedUser, ResyncAnswer } from "@/app/admin/usuarios/actions";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { IconButton } from "@/components/ui/IconButton";
@@ -26,6 +26,16 @@ import { AiStateText, GmailChip, aiName, displayName } from "./labels";
 
 type Loaded = { id: string; opened: NonNullable<OpenedUser> };
 
+/**
+ * What the drawer asks the server: the page passes its server actions (actions.ts), and
+ * the demo (/demo/admin) its own, on made-up accounts.
+ */
+export type UserActions = {
+  openUser: (userId: string) => Promise<OpenedUser>;
+  resyncUser: (userId: string) => Promise<ResyncAnswer>;
+  deleteUser: (userId: string, typedEmail: string) => Promise<DeleteAnswer>;
+};
+
 /** Takes `?usuario=` off the URL: back when the drawer added it, else a replace. */
 function closeDrawer() {
   const params = new URLSearchParams(window.location.search);
@@ -45,11 +55,13 @@ function closeDrawer() {
  * which logs VIEW_USER before returning it (D152).
  */
 export function UserDrawer({
+  actions,
   now,
   staffName,
   canDelete,
   onDeleted,
 }: {
+  actions: UserActions;
   now: Date;
   staffName: string;
   canDelete: boolean;
@@ -71,7 +83,7 @@ export function UserDrawer({
     // One call per opening, even when React runs this twice in development.
     if (requested.current === userId) return;
     requested.current = userId;
-    openUser(userId).then(
+    actions.openUser(userId).then(
       (opened) => {
         if (requested.current !== userId) return;
         if (!opened) {
@@ -87,7 +99,7 @@ export function UserDrawer({
         closeDrawer();
       },
     );
-  }, [userId, toast]);
+  }, [userId, toast, actions]);
 
   const shown = loaded && loaded.id === userId ? loaded.opened : null;
 
@@ -120,6 +132,7 @@ export function UserDrawer({
     >
       {shown && (
         <DrawerBody
+          actions={actions}
           key={shown.details.id}
           details={shown.details}
           openedAt={shown.openedAt}
@@ -139,6 +152,7 @@ export function UserDrawer({
 }
 
 function DrawerBody({
+  actions,
   details: user,
   openedAt,
   now,
@@ -146,6 +160,7 @@ function DrawerBody({
   canDelete,
   onDeleted,
 }: {
+  actions: UserActions;
   details: UserDetails;
   openedAt: Date;
   now: Date;
@@ -162,7 +177,7 @@ function DrawerBody({
 
   const resync = () =>
     startResync(async () => {
-      const answer = await resyncUser(user.id).catch(() => "failed" as const);
+      const answer = await actions.resyncUser(user.id).catch(() => "failed" as const);
       toast.show({
         message:
           answer === "requested"
@@ -298,6 +313,7 @@ function DrawerBody({
 
       {canDelete && (
         <DeleteDialog
+          deleteUser={actions.deleteUser}
           open={confirming}
           user={user}
           name={name}
@@ -323,12 +339,14 @@ function ErrorText({ error }: { error: UserDetails["gmail"]["error"] }) {
 
 /** "Excluir conta…" (req. 31, D157): the email typed again, checked again on the server. */
 function DeleteDialog({
+  deleteUser,
   open,
   user,
   name,
   onClose,
   onDeleted,
 }: {
+  deleteUser: UserActions["deleteUser"];
   open: boolean;
   user: UserDetails;
   name: string;

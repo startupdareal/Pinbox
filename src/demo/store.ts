@@ -33,6 +33,8 @@ export type DemoState = {
   /** "Já cobrei por outro canal" clicks on Aguardando post-its (PRD 0005 req. 41). */
   nudges: { id: string; noteId: string; at: string }[];
   boards: DemoBoard[];
+  /** Accounts deleted in the demo's admin area (/demo/admin/usuarios), by id. */
+  deletedAccounts: string[];
   settings: SettingsView;
   connection: SavedConnection;
 };
@@ -60,6 +62,7 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
         createdAt: source.builtAt.toISOString(),
       },
     ],
+    deletedAccounts: [],
     settings: { ...DEFAULT_SETTINGS, timeZone: DEMO_TIME_ZONE },
     connection: {
       provider: "OLLAMA",

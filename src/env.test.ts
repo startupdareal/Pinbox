@@ -137,9 +137,12 @@ describe(".env.example", () => {
     "EVAL_DEPLOYMENT",
   ];
 
+  // `next dev` reads ALLOWED_DEV_ORIGINS in next.config.ts; the app never does.
+  const devServerKeys = ["ALLOWED_DEV_ORIGINS"];
+
   it("lists exactly the variables the app reads (NODE_ENV aside)", () => {
     const schemaKeys = Object.keys(envSchema.shape).filter((k) => k !== "NODE_ENV");
-    const appKeys = keys.filter((k) => !k.startsWith("EVAL_"));
+    const appKeys = keys.filter((k) => !k.startsWith("EVAL_") && !devServerKeys.includes(k));
     expect([...appKeys].sort()).toEqual([...schemaKeys].sort());
   });
 

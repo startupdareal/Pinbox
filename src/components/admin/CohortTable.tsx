@@ -1,6 +1,7 @@
 import { adminCopy } from "@/lib/admin-copy";
 import { formatCount, formatDayMonth, formatPercent } from "@/lib/admin-format";
-import { COHORT_WEEKS, type CohortRow } from "@/server/admin/retention";
+import { COHORT_WEEKS } from "@/lib/admin-cohorts";
+import type { CohortRow } from "@/server/admin/retention";
 import { BarTip } from "./BarTip";
 
 /** A cell's shade: black at 10–90% opacity (req. 17). */

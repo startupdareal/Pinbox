@@ -143,15 +143,18 @@ const account = (userId: string) => db.googleAccount.findUniqueOrThrow({ where: 
 
 describe("changedThreads", () => {
   it("collects every thread named, and which got a new message", () => {
-    const { all, withNewMessage } = changedThreads([
+    const { all, withNewMessage, unhidden } = changedThreads([
       added("m1", "a", "1"),
       labeled("m2", "b", "2"),
       { id: "3", messages: [{ id: "m3", threadId: "c" }] },
       { id: "4", messagesDeleted: [{ message: { id: "m4", threadId: "d" } }] },
       { id: "5", labelsRemoved: [{ message: { id: "m5", threadId: "a" } }] },
+      { id: "6", labelsRemoved: [{ message: { id: "m6", threadId: "e" }, labelIds: ["SPAM"] }] },
+      { id: "7", labelsRemoved: [{ message: { id: "m7", threadId: "f" }, labelIds: ["UNREAD"] }] },
     ]);
-    expect([...all].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...all].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
     expect([...withNewMessage]).toEqual(["a"]);
+    expect([...unhidden]).toEqual(["e"]);
   });
 });
 
@@ -281,6 +284,36 @@ describe("history sync", () => {
     });
     expect(client.getThread).not.toHaveBeenCalled();
     expect(await db.thread.count()).toBe(2);
+  });
+
+  it("imports a thread Pinbox skipped while it was in spam, once it's marked not spam", async () => {
+    const threads = initial();
+    const userId = await syncedUser(threads);
+    // m41 arrived in spam (saved nothing then); now it's in the inbox.
+    const t4 = thread("t4", "1003", [msg("m41", "t4", { date: 8 })]);
+    const client = fakeGmail({
+      threads: { ...threads, t4 },
+      history: [
+        {
+          history: [
+            {
+              id: "1003",
+              labelsRemoved: [{ message: { id: "m41", threadId: "t4" }, labelIds: ["SPAM"] }],
+              labelsAdded: [{ message: { id: "m41", threadId: "t4" }, labelIds: ["INBOX"] }],
+            },
+          ],
+          historyId: "1003",
+        },
+      ],
+    });
+    const { deps: d, queued } = deps(client);
+    await expect(runHistorySync(userId, d)).resolves.toMatchObject({
+      changed: 1,
+      saved: 1,
+      queued: 1,
+      ignored: 0,
+    });
+    expect(await Promise.all(queued.map(gmailIdOf))).toEqual(["t4"]);
   });
 
   it("removes a thread that was deleted or moved to the trash (D20)", async () => {

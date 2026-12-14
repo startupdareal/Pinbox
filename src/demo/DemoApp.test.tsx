@@ -6,10 +6,11 @@ import { expectNoAxeViolations } from "../../tests/axe";
 
 const push = vi.fn();
 const replace = vi.fn();
+let pathname = "/demo/quadro";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace, refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => "/demo/quadro",
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  usePathname: () => pathname,
 }));
 // The real screens import their server actions; the demo never calls them.
 vi.mock("@/app/entrar/actions", () => ({ signInWithGoogle: vi.fn() }));
@@ -38,7 +39,15 @@ beforeEach(() => resetForTests(new Date()));
 afterEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  pathname = "/demo/quadro";
+  window.history.replaceState(null, "", "/");
 });
+
+/** Puts the browser on a /demo address, so the app's links take the /demo prefix. */
+function visit(path: string) {
+  pathname = path.split("?")[0];
+  window.history.replaceState(null, "", path);
+}
 
 describe("DemoApp", () => {
   it("shows the board with the demo banner, and has no axe violations", async () => {
@@ -93,5 +102,63 @@ describe("DemoApp", () => {
       expect(within(main).getAllByRole("heading", { name: heading }).length).toBeGreaterThan(0);
       document.body.innerHTML = "";
     }
+  });
+
+  it("shows Indicadores in the admin frame, on made-up numbers, with demo links", async () => {
+    visit("/demo/admin");
+    const main = await open(["admin"]);
+    expect(within(main).getByRole("heading", { level: 1, name: "Indicadores" })).toBeVisible();
+    expect(within(main).getByRole("complementary", { name: demoCopy.label })).toHaveTextContent(
+      demoCopy.adminText,
+    );
+    const nav = screen.getByRole("navigation", { name: "Administração" });
+    expect(within(nav).getByRole("link", { name: "Indicadores" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav).getByRole("link", { name: "Indicadores" })).toHaveAttribute(
+      "href",
+      "/demo/admin",
+    );
+    expect(within(nav).getByRole("link", { name: "Usuários" })).toHaveAttribute(
+      "href",
+      "/demo/admin/usuarios",
+    );
+    expect(within(nav).getByRole("link", { name: "Voltar ao app" })).toHaveAttribute(
+      "href",
+      "/demo/quadro",
+    );
+    expect(within(nav).getByText("Ana Ribeiro")).toBeInTheDocument();
+    // The app's own sidebar isn't there: this is the staff area's frame.
+    expect(screen.queryByRole("link", { name: /Seu quadro/ })).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(document.title).toBe("Indicadores · Admin · Demonstração · Pinbox"),
+    );
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("follows ?periodo= on Indicadores", async () => {
+    visit("/demo/admin?periodo=90");
+    const main = await open(["admin"]);
+    expect(within(main).getByRole("radio", { name: "90 dias" })).toBeChecked();
+    expect(within(main).getByText("permitiram o Gmail em 90 dias")).toBeInTheDocument();
+  });
+
+  it("lists made-up accounts on Usuários, opens one, and Restaurar demo stays on the page", async () => {
+    const user = userEvent.setup();
+    visit("/demo/admin/usuarios");
+    const main = await open(["admin", "usuarios"]);
+    expect(within(main).getByRole("heading", { level: 1, name: "Usuários" })).toBeVisible();
+    const table = within(main).getByRole("table");
+    expect(within(table).getAllByRole("row")).toHaveLength(26); // header + 25
+    expect(within(table).getAllByText(/@example\.(com|org|net)$/).length).toBeGreaterThan(10);
+
+    const [details] = within(table).getAllByRole("button", { name: /^Ver detalhes de / });
+    await user.click(details);
+    expect(window.location.search).toMatch(/^\?usuario=[0-9a-f-]{36}$/);
+    await expectNoAxeViolations(main);
+
+    await user.click(within(main).getByRole("button", { name: demoCopy.reset }));
+    expect(push).not.toHaveBeenCalled();
   });
 });

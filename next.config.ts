@@ -16,6 +16,14 @@ const nextConfig: NextConfig = {
       headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
     }));
   },
+  // `next dev` only trusts localhost. To open it from another device on the network
+  // (a phone on the same Wi-Fi), list this computer's address in .env.local, e.g.
+  // ALLOWED_DEV_ORIGINS=192.168.0.10. Without it, the page never starts: in development
+  // it waits for the dev server's live-reload connection, which Next refuses.
+  allowedDevOrigins: (process.env.ALLOWED_DEV_ORIGINS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean),
   partialPrefetching: true,
   logging: {
     // The dev server logs every request URL. Auth.js URLs carry one-time OAuth codes and

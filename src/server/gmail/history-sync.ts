@@ -11,7 +11,7 @@ import {
   type GmailHistoryRecord,
 } from "./client";
 import { importRecentThreads, METADATA_HEADERS, shouldRetry, syncErrorCode } from "./first-sync";
-import { removeThread, saveThread } from "./save-thread";
+import { HIDDEN_LABELS, removeThread, saveThread } from "./save-thread";
 
 // Ongoing sync (PRD req. 10, task 4.5): what changed in Gmail since the saved historyId,
 // on the schedule the user picked in Settings (jobs/schedules.ts). Runs in the worker.
@@ -66,21 +66,31 @@ export type HistorySyncResult =
         "no_account" | "not_active" | "first_sync_pending" | "needs_reconnect" | "gmail_refused";
     };
 
-/** Gmail thread ids touched by these records, and which of them got a new message. */
+/**
+ * Gmail thread ids touched by these records, which of them got a new message, and which
+ * had a message leave spam, trash, drafts or chats (`unhidden`): an email marked "not
+ * spam" or restored from the trash, which Pinbox skipped while it was hidden.
+ */
 export function changedThreads(records: GmailHistoryRecord[]) {
   const all = new Set<string>();
   const withNewMessage = new Set<string>();
+  const unhidden = new Set<string>();
   for (const record of records) {
     for (const { threadId } of record.messages ?? []) all.add(threadId);
     for (const { message } of record.messagesAdded ?? []) {
       all.add(message.threadId);
       withNewMessage.add(message.threadId);
     }
-    for (const list of [record.messagesDeleted, record.labelsAdded, record.labelsRemoved]) {
+    for (const list of [record.messagesDeleted, record.labelsAdded]) {
       for (const { message } of list ?? []) all.add(message.threadId);
     }
+    for (const { message, labelIds } of record.labelsRemoved ?? []) {
+      all.add(message.threadId);
+      if ((labelIds ?? []).some((label) => HIDDEN_LABELS.has(label)))
+        unhidden.add(message.threadId);
+    }
   }
-  return { all, withNewMessage };
+  return { all, withNewMessage, unhidden };
 }
 
 export async function runHistorySync(
@@ -193,7 +203,7 @@ async function syncFrom(
     throw error;
   }
 
-  const { all, withNewMessage } = changedThreads(records);
+  const { all, withNewMessage, unhidden } = changedThreads(records);
   const stored = new Set(
     (
       await deps.db.thread.findMany({
@@ -203,8 +213,12 @@ async function syncFrom(
     ).map((t) => t.gmailThreadId),
   );
   // A label change on a thread Pinbox never imported (an old email archived, say) isn't
-  // a reason to import it. A new message is.
-  const relevant = [...all].filter((id) => stored.has(id) || withNewMessage.has(id));
+  // a reason to import it. A new message is, and so is a message leaving spam, trash,
+  // drafts or chats: Pinbox skipped it while it was hidden, and Gmail won't report it as
+  // new again.
+  const relevant = [...all].filter(
+    (id) => stored.has(id) || withNewMessage.has(id) || unhidden.has(id),
+  );
 
   const counts = { saved: 0, removed: 0, queued: 0 };
   const limit = createLimiter(THREAD_CONCURRENCY);

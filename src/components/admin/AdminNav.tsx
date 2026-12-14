@@ -6,14 +6,14 @@ import { adminCopy } from "@/lib/admin-copy";
 import { cx } from "@/lib/cx";
 import { routes } from "@/lib/routes";
 
-const links = [
-  { href: routes.admin, label: adminCopy.kpis, icon: <ChartIcon /> },
-  { href: routes.adminUsers, label: adminCopy.users, icon: <PeopleIcon /> },
-];
-
 /** The two admin links; the current one is lime with aria-current (req. 4). */
 export function AdminNav() {
   const pathname = usePathname();
+  // Built while rendering: in the demo, the routes start with /demo.
+  const links = [
+    { href: routes.admin, label: adminCopy.kpis, icon: <ChartIcon /> },
+    { href: routes.adminUsers, label: adminCopy.users, icon: <PeopleIcon /> },
+  ];
   return (
     <ul className="flex flex-col gap-2">
       {links.map((link) => {
