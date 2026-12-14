@@ -293,6 +293,24 @@ describe("loadBoard (task 6.3)", () => {
     });
   });
 
+  it("hides every note of a switched-off category, even ones moved onto the board (D13)", async () => {
+    await db.settings.create({ data: { userId, showGoodToKnow: false } });
+    const reply = await boardNote();
+    const rescued = await boardNote({ category: "GOOD_TO_KNOW" });
+    await db.note.update({ where: { id: rescued.id }, data: { override: "SHOULD_BE_ON_BOARD" } });
+    await boardNote({ category: "GOOD_TO_KNOW", status: "DONE" });
+
+    const board = await loadBoard(db, userId, NOW);
+    expect(board.notes.map((n) => n.id)).toEqual([reply.id]);
+    expect(board.hiddenCategories).toEqual(["GOOD_TO_KNOW"]);
+
+    // Switched on again, the moved note is back, still marked.
+    await db.settings.update({ where: { userId }, data: { showGoodToKnow: true } });
+    const again = await loadBoard(db, userId, NOW);
+    expect(again.notes.map((n) => n.id)).toContain(rescued.id);
+    expect(again.notes.filter((n) => n.category === "GOOD_TO_KNOW")).toHaveLength(2);
+  });
+
   it("reports no AI when none is saved", async () => {
     expect(await loadBoard(db, userId, NOW)).toMatchObject({
       llm: { status: "NOT_CONFIGURED", lastError: null },

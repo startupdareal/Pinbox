@@ -14,6 +14,7 @@ import {
   reopenNote,
   undoFeedback,
   type FeedbackResult,
+  type MoveToBoardResult,
   type UndoResult,
 } from "@/server/notes/feedback";
 import { FEATURE_LOCKED } from "@/lib/features";
@@ -60,7 +61,7 @@ export async function undoNoteFeedback(eventId: string): Promise<UndoResult> {
 }
 
 /** "Deveria estar no quadro", on the skipped list (6.7). */
-export async function moveNoteToBoard(noteId: string): Promise<FeedbackResult> {
+export async function moveNoteToBoard(noteId: string): Promise<MoveToBoardResult> {
   const user = await requireUser();
   const parsed = id.safeParse(noteId);
   if (!parsed.success) return { ok: false, reason: "not_found" };

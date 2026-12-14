@@ -8,6 +8,7 @@ const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const { SkippedList } = await import("./SkippedList");
+type SkippedListProps = import("./SkippedList").SkippedListProps;
 const { ToastProvider } = await import("../ui/Toast");
 
 const NOW = "2026-12-10T15:00:00.000Z";
@@ -33,7 +34,7 @@ const items = [
   }),
 ];
 
-function show(moveToBoard = vi.fn(async () => ({ ok: true }))) {
+function show(moveToBoard: SkippedListProps["moveToBoard"] = vi.fn(async () => ({ ok: true }))) {
   render(
     <ToastProvider>
       <SkippedList items={items} timeZone="America/Sao_Paulo" now={NOW} moveToBoard={moveToBoard} />
@@ -99,6 +100,19 @@ describe("SkippedList (PRD req. 28, 31; D7)", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Deveria estar no quadro: Digest semanal" }),
     );
+  });
+
+  it("says where the note went when its category is switched off (D13)", async () => {
+    show(vi.fn(async () => ({ ok: true, offCategory: "GOOD_TO_KNOW" as const })));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Deveria estar no quadro: Recibo do pedido" }),
+    );
+    expect(
+      await screen.findByText(
+        "Movido para Para saber, que está desligado em Configurações. Ligue para ver no quadro.",
+      ),
+    ).toBeInTheDocument();
+    expect(rows()).not.toContain("Recibo do pedido");
   });
 
   it("brings the row back and says so when saving fails", async () => {

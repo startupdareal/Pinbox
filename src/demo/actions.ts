@@ -7,7 +7,8 @@ import type { NoteFeedbackActions, NudgeActions } from "@/components/board/Board
 import type { BoardActionHandlers } from "@/components/boards/BoardActions";
 import type { ConnectionAction } from "@/components/settings/LlmConnectionSection";
 import type { AgendaActions } from "@/components/agenda/AgendaScreen";
-import { llmFieldMessage } from "@/lib/copy";
+import { llmFieldMessage, type BoardCategory } from "@/lib/copy";
+import { switchedOffCategories, switchesFrom } from "@/server/analysis/board-category";
 import {
   cleanGoal,
   cleanName,
@@ -87,7 +88,9 @@ function noteClick(
 }
 
 export const demoNoteActions: NoteFeedbackActions & {
-  moveToBoard: (noteId: string) => Promise<{ ok: true; eventId: string } | typeof notFound>;
+  moveToBoard: (
+    noteId: string,
+  ) => Promise<{ ok: true; eventId: string; offCategory?: BoardCategory } | typeof notFound>;
 } = {
   async done(noteId) {
     await pause();
@@ -137,7 +140,12 @@ export const demoNoteActions: NoteFeedbackActions & {
       eventId = id;
       return next;
     });
-    return { ok: true, eventId };
+    // As in the app: say so when the board hides it (its category is switched off).
+    const category = current(noteId)?.category;
+    const off = switchedOffCategories(switchesFrom(getState().settings));
+    return category && (off as string[]).includes(category)
+      ? { ok: true, eventId, offCategory: category as BoardCategory }
+      : { ok: true, eventId };
   },
 };
 
