@@ -154,8 +154,33 @@ beforeAll(async () => {
       skippedCount: 0,
     },
   });
-  await db.customBoard.create({
-    data: { userId, name: `${MARK} quadro`, goal: `${MARK} objetivo`, buildState: "READY" },
+  const board = await db.customBoard.create({
+    data: {
+      userId,
+      name: `${MARK} quadro`,
+      goal: `${MARK} objetivo`,
+      buildState: "READY",
+      source: "SUGGESTED",
+      lastOpenedAt: at,
+    },
+  });
+  // PRD 0008 D209: a suggestion's name, goal and reason come from the mailbox too.
+  await db.boardSuggestion.create({
+    data: {
+      userId,
+      batchId: "0193c0de-0000-7000-8000-00000000000a",
+      position: 1,
+      name: `${MARK} sugestão`,
+      goal: `${MARK} objetivo sugerido`,
+      about: `${MARK} motivo`,
+      noteCount: 2,
+      promptVersion: "board-suggest.v1",
+      status: "ACCEPTED",
+      shownAt: at,
+      answeredAt: at,
+      boardId: board.id,
+      notes: { create: [{ threadId: thread.id }] },
+    },
   });
 
   const staff = await db.user.create({ data: { email: "equipe@pinbox.example", name: "Equipe" } });
@@ -168,6 +193,9 @@ afterAll(() => db.$disconnect());
 describe("nothing from Gmail reaches staff (req. 29)", () => {
   it("the seed holds the markers", async () => {
     expect(leaks(await db.note.findMany({ select: { title: true } }))).not.toEqual([]);
+    expect(
+      leaks(await db.boardSuggestion.findMany({ select: { name: true, goal: true, about: true } })),
+    ).toHaveLength(3);
   });
 
   it("Indicadores: the metrics, the logged loader and the rendered page", async () => {

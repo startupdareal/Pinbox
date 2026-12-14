@@ -79,6 +79,36 @@ function metrics(overrides: Partial<AdminMetrics> = {}): AdminMetrics {
         { provider: "OTHERS", row: { hidden: true } },
       ],
     },
+    // The design's 30-day sample (PRD 0008 req. 34–35).
+    suggestions: {
+      tiles: {
+        hidden: false,
+        value: {
+          shown: 860,
+          accepted: 301,
+          dismissed: 402,
+          unanswered: 157,
+          answered: 703,
+          acceptanceRate: 301 / 703,
+          dismissedShare: 402 / 703,
+          usersShown: 52,
+          usersAccepted: 37,
+          acceptedOld: 120,
+          inUseShare: 0.76,
+        },
+      },
+      positions: [
+        {
+          position: 1,
+          bar: { hidden: false, value: { accepted: 142, dismissed: 121, rate: 142 / 263 } },
+        },
+        {
+          position: 2,
+          bar: { hidden: false, value: { accepted: 98, dismissed: 134, rate: 98 / 232 } },
+        },
+        { position: 3, bar: { hidden: true } },
+      ],
+    },
     value: {
       minutesPerUserWeek: 155,
       answeredRate: 0.72,
@@ -251,5 +281,107 @@ describe("chart helpers", () => {
     const points = sparkPoints([0, 5, 10]);
     expect(points[0]).toEqual([6, 82]);
     expect(points[2]).toEqual([254, 6]);
+  });
+});
+
+describe("Quadros sugeridos pela IA (PRD 0008 req. 33–36)", () => {
+  const block = () => screen.getByRole("region", { name: "Quadros sugeridos pela IA" });
+  const tiles = () =>
+    [...block().querySelectorAll(".grid > div")].map((t) =>
+      [...t.children].map((c) => visibleText(c)).join(" | "),
+    );
+  /** The text without the closed tooltips. */
+  const visibleText = (el: Element) => {
+    const copy = el.cloneNode(true) as Element;
+    copy.querySelectorAll('[role="tooltip"]').forEach((tip) => tip.remove());
+    return copy.textContent;
+  };
+
+  it("comes right before Valor entregue, with the four tiles", () => {
+    render(<KpisScreen metrics={metrics()} cap={100} oauthTesting={false} />);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Quadros sugeridos pela IA")).toBe(
+      headings.indexOf("Valor entregue") - 1,
+    );
+    expect(block()).toHaveTextContent(
+      "Respostas ao botão Sugerir quadros no período. Taxa de aceitação = aceitas ÷ (aceitas + Agora não).",
+    );
+    expect(tiles()).toEqual([
+      "Taxa de aceitação | 42,8% | 301 de 703 respondidas viraram quadro",
+      "Dispensadas (Agora não) | 402 | 57,2% das respondidas · 157 sem resposta",
+      "Aceitaram pelo menos uma | 37 de 52 | pessoas que abriram as sugestões",
+      "Ainda em uso após 14 dias | 76% | dos quadros aceitos, com post-it aberto ou visita",
+    ]);
+  });
+
+  it("shows '—' when no accepted board is 14 days old yet", () => {
+    const base = metrics().suggestions;
+    const tilesValue = base.tiles.hidden ? null : base.tiles.value;
+    render(
+      <KpisScreen
+        metrics={metrics({
+          suggestions: {
+            ...base,
+            tiles: { hidden: false, value: { ...tilesValue!, acceptedOld: 0, inUseShare: null } },
+          },
+        })}
+        cap={100}
+        oauthTesting={false}
+      />,
+    );
+    expect(tiles()[3]).toBe(
+      "Ainda em uso após 14 dias | — | nenhum quadro aceito tem 14 dias ainda",
+    );
+  });
+
+  it("hides every tile under 10 people, with the usual tooltip", () => {
+    render(
+      <KpisScreen
+        metrics={metrics({ suggestions: { ...metrics().suggestions, tiles: { hidden: true } } })}
+        cap={100}
+        oauthTesting={false}
+      />,
+    );
+    expect(tiles()).toEqual([
+      "Taxa de aceitação | oculto | menos de 10 pessoas no período",
+      "Dispensadas (Agora não) | oculto | menos de 10 pessoas no período",
+      "Aceitaram pelo menos uma | oculto | menos de 10 pessoas no período",
+      "Ainda em uso após 14 dias | oculto | menos de 10 pessoas no período",
+    ]);
+    expect(
+      within(block()).getAllByRole("img", { name: "Turma com menos de 10 pessoas" }),
+    ).toHaveLength(4);
+  });
+
+  it("draws one 100% bar per position, hiding a small one on its own", () => {
+    render(<KpisScreen metrics={metrics()} cap={100} oauthTesting={false} />);
+    const figure = block().querySelector("figure")!;
+    expect(figure.querySelector("figcaption")).toHaveTextContent("Respostas por posição na lista");
+    expect(figure).toHaveTextContent("Não mostramos os nomes dos quadros");
+    const first = within(figure).getByRole("img", {
+      name: "1ª sugestão: 142 aceitas, 121 com Agora não",
+    });
+    const [accepted, dismissed] = [...first.children] as HTMLElement[];
+    expect(accepted).toHaveClass("bg-black");
+    expect(accepted.style.width).toBe("54%");
+    expect(dismissed).toHaveClass("bg-gray-700");
+    expect(first).toHaveClass("gap-0.5");
+    expect(visibleText(figure)).toContain("1ª sugestão54% aceitas");
+    expect(visibleText(figure)).toContain("2ª sugestão42,2% aceitas");
+    expect(
+      within(figure).getByRole("img", { name: "3ª sugestão: menos de 10 pessoas responderam" }),
+    ).toBeInTheDocument();
+    expect(visibleText(figure)).toContain("3ª sugestãooculto");
+  });
+
+  it("has no axe violations with hidden tiles", async () => {
+    const { container } = render(
+      <KpisScreen
+        metrics={metrics({ suggestions: { ...metrics().suggestions, tiles: { hidden: true } } })}
+        cap={100}
+        oauthTesting
+      />,
+    );
+    await expectNoAxeViolations(container);
   });
 });

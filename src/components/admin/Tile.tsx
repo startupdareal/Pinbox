@@ -1,7 +1,16 @@
 import type { ReactNode } from "react";
 
 /** A #F9F9F9 tile: label, a 40 px value (D163), one line under it (PRD 0006 §6). */
-export function Tile({ label, value, line }: { label: string; value: string; line: ReactNode }) {
+export function Tile({
+  label,
+  value,
+  line,
+}: {
+  label: string;
+  /** A string, or a hidden value with its tooltip (req. 10). */
+  value: ReactNode;
+  line: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-1 rounded-m bg-gray-300 p-6">
       <span className="text-body-s font-medium">{label}</span>
