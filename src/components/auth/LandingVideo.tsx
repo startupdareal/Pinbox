@@ -6,10 +6,11 @@ import { VIDEO_COMPLETE_SECONDS } from "@/lib/funnel";
 import { sendFunnelEvent } from "@/lib/funnel-client";
 import { Tag } from "../ui/Tag";
 import { useLandingVideo } from "./LandingVideoProvider";
-import { CHAPTERS, PLAY_LABELS, TRANSCRIPT, VIDEO, chapterAt } from "./landing-video";
+import { CHAPTERS, PLAY_LABELS, VIDEO, chapterAt } from "./landing-video";
 
-// The landing page's video (PRD 0003 §4.4): a native <video> behind a play button, two
-// decorative sticky notes, chapters and the transcript. Nothing plays until a click.
+// The landing page's video (PRD 0003 §4.4, PRD 0009): a native <video> behind a play
+// button, two decorative sticky notes and the chapters. The captions are the narration's
+// text; the transcript went in v9 (D222). Nothing plays until a click.
 
 export function PlayTriangle({ size, className }: { size: number; className?: string }) {
   return (
@@ -131,32 +132,6 @@ export function LandingVideo() {
           );
         })}
       </nav>
-
-      <details className="group w-full max-w-[760px]">
-        <summary className="flex cursor-pointer list-none items-center justify-center gap-2 text-button-m font-semibold [&::-webkit-details-marker]:hidden">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            focusable="false"
-            className="transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none"
-          >
-            <path d="M6 3l5 5-5 5" />
-          </svg>
-          Ler a transcrição do vídeo
-        </summary>
-        <div className="mt-4 flex flex-col gap-2.5 rounded-m bg-gray-300 px-7 py-6 text-left text-body-m leading-[1.6]">
-          {TRANSCRIPT.map((paragraph) => (
-            <p key={paragraph[0]}>{paragraph.join(" ")}</p>
-          ))}
-        </div>
-      </details>
     </section>
   );
 }

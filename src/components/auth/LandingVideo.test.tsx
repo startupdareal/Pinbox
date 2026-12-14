@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LandingView } from "./LandingView";
-import { CHAPTERS, TRANSCRIPT, VIDEO } from "./landing-video";
+import { CHAPTERS, VIDEO } from "./landing-video";
 
 // The landing page's video (PRD 0003 §4.4, Tech. §7). jsdom has no media playback, so
 // play(), pause(), currentTime and readyState are stubbed; play() fires "play" as a
@@ -56,7 +56,7 @@ function renderPage() {
 }
 
 const firstOverlay = () =>
-  screen.queryByRole("button", { name: "Assistir ao vídeo do Pinbox, 55 segundos, com som" });
+  screen.queryByRole("button", { name: "Assistir ao vídeo do Pinbox, 1 minuto, com som" });
 const chapterButton = (chapters: HTMLElement, label: string) =>
   within(chapters).getByRole("button", { name: new RegExp(label) });
 
@@ -78,7 +78,7 @@ describe("LandingVideo", () => {
   it("never plays by itself: overlay and no controls until a click", () => {
     const { video } = renderPage();
     expect(play).not.toHaveBeenCalled();
-    expect(firstOverlay()).toHaveTextContent("Ver em 55 segundos · com som");
+    expect(firstOverlay()).toHaveTextContent("Veja em 1 minuto · com som");
     expect(video).not.toHaveAttribute("controls");
   });
 
@@ -108,14 +108,16 @@ describe("LandingVideo", () => {
     expect(within(chapters).queryByRole("button", { current: true })).toBeNull();
 
     await userEvent.click(firstOverlay()!);
-    expect(chapterButton(chapters, "O caos da caixa")).toHaveAttribute("aria-current", "true");
+    expect(chapterButton(chapters, "Caos na caixa")).toHaveAttribute("aria-current", "true");
 
     for (const [time, label] of [
       [16, "Conheça o Pinbox"],
       [30, "O quadro"],
-      [40, "Agenda"],
-      [50, "Stats for nerds"],
-      [5, "O caos da caixa"],
+      [37, "Sem resposta"],
+      [42, "Agenda"],
+      [46, "Sugestões da IA"],
+      [55, "Stats"],
+      [5, "Caos na caixa"],
     ] as const) {
       video.currentTime = time;
       fireEvent.timeUpdate(video);
@@ -128,7 +130,7 @@ describe("LandingVideo", () => {
   it("offers Assistir de novo when it ends, restarting from 0:00", async () => {
     const { video } = renderPage();
     await userEvent.click(firstOverlay()!);
-    video.currentTime = 55;
+    video.currentTime = 59.8;
     fireEvent.ended(video);
 
     const again = screen.getByRole("button", { name: "Assistir de novo ao vídeo do Pinbox" });
@@ -184,7 +186,7 @@ describe("LandingVideo", () => {
     expect(video.currentTime).toBe(0);
 
     fireEvent(video, new Event("loadedmetadata"));
-    expect(video.currentTime).toBe(38);
+    expect(video.currentTime).toBe(CHAPTERS.find((c) => c.label === "Agenda")!.at);
   });
 
   it("shows the overlay again when the browser refuses to play", async () => {
@@ -201,7 +203,7 @@ describe("LandingVideo", () => {
     // Clicking it tries again, from where the video is.
     await userEvent.click(firstOverlay()!);
     expect(play).toHaveBeenCalledTimes(3);
-    expect(video.currentTime).toBe(38);
+    expect(video.currentTime).toBe(CHAPTERS.find((c) => c.label === "Agenda")!.at);
     fireEvent.playing(video);
     expect(firstOverlay()).toBeNull();
   });
@@ -215,15 +217,9 @@ describe("LandingVideo", () => {
     await waitFor(() => expect(firstOverlay()).not.toBeNull());
   });
 
-  it("has the transcript in a closed <details>, every paragraph of the narration", async () => {
+  it("has no transcript under the video (PRD 0009 req. 10, D222)", () => {
     const { region } = renderPage();
-    const details = region.querySelector("details")!;
-    expect(details).not.toHaveAttribute("open");
-    const summary = within(details).getByText("Ler a transcrição do vídeo");
-    expect(summary.tagName).toBe("SUMMARY");
-    await userEvent.click(summary);
-    expect(details).toHaveAttribute("open");
-    const paragraphs = [...details.querySelectorAll("p")].map((p) => p.textContent);
-    expect(paragraphs).toEqual(TRANSCRIPT.map((cues) => cues.join(" ")));
+    expect(region.querySelector("details")).toBeNull();
+    expect(screen.queryByText("Ler a transcrição do vídeo")).toBeNull();
   });
 });
