@@ -1,7 +1,9 @@
 // The one source of truth for a user's features (PRD 0010 §4.1, §7). Every server check and
 // every page that shows a lock reads them from here; no row means on (D233).
+//
+// No `import "server-only"`: the worker's jobs (board suggestions, follow-ups, sync status)
+// call `featuresFor`, and that import throws anywhere outside Next.js.
 
-import "server-only";
 import { cache } from "react";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getEnv } from "@/env";
