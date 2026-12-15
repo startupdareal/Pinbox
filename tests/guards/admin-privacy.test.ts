@@ -141,6 +141,7 @@ const SERVER_IMPORTS = new Set([
   "@/server/jobs/queue", // resync and deletion
   "@/server/funnel/server-events", // the grant key, for the deletion
   "@/server/account/delete-account",
+  "@/server/account/features", // PRD 0010: reads and writes user_features only (on/off flags)
   "../db",
   "../auth/session", // the signed-in user, for the staff check
   "../jobs/definitions", // job names

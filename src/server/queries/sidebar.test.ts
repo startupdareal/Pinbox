@@ -6,6 +6,7 @@ function fakeDb(
   account: { email: string } | null,
   boards: { id: string; name: string }[],
   llm: { status: string } | null = null,
+  off: string[] = [],
 ) {
   const findUnique = vi.fn().mockResolvedValue(account);
   const findMany = vi.fn().mockResolvedValue(boards);
@@ -14,9 +15,10 @@ function fakeDb(
     customBoard: { findMany },
     settings: { findUnique: vi.fn().mockResolvedValue(null) },
     llmConnection: { findUnique: vi.fn().mockResolvedValue(llm) },
+    userFeature: { findMany: vi.fn().mockResolvedValue(off.map((feature) => ({ feature }))) },
   } as unknown as Pick<
     PrismaClient,
-    "googleAccount" | "customBoard" | "settings" | "llmConnection"
+    "googleAccount" | "customBoard" | "settings" | "llmConnection" | "userFeature"
   >;
   return { db, findUnique, findMany };
 }
@@ -63,5 +65,12 @@ describe("loadSidebar", () => {
     expect((await loadSidebar(fakeDb(null, [], { status: "CONNECTED" }).db, user)).canSuggest).toBe(
       true,
     );
+  });
+
+  it("locks the button when the feature is off, whatever the AI's state (PRD 0010, D244)", async () => {
+    const on = await loadSidebar(fakeDb(null, [], { status: "CONNECTED" }).db, user);
+    expect(on.suggestLocked).toBe(false);
+    const off = await loadSidebar(fakeDb(null, [], null, ["BOARD_SUGGESTIONS"]).db, user);
+    expect(off).toMatchObject({ suggestLocked: true, canSuggest: false });
   });
 });

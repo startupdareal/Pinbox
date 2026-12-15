@@ -1,6 +1,6 @@
 import { clientIp } from "@/server/admin/access-log";
 import { getDb } from "@/server/db";
-import { funnelBodySchema, recordBrowserEvent } from "@/server/funnel/events";
+import { funnelBodySchema, recordBrowserEvent, recordUpgradeClick } from "@/server/funnel/events";
 import { linkFunnelSession } from "@/server/funnel/server-events";
 import { createRateLimiter } from "@/server/funnel/rate-limit";
 import { getCurrentUser } from "@/server/auth/session";
@@ -31,6 +31,11 @@ export async function POST(request: Request): Promise<Response> {
     const user = await getCurrentUser();
     if (!user) return new Response(null, { status: 401 });
     await linkFunnelSession(getDb(), user.id, body.data.link);
+  } else if (!("sessionId" in body.data)) {
+    // "Assine agora" (PRD 0010, D243): signed-in users only, stored with their id.
+    const user = await getCurrentUser();
+    if (!user) return new Response(null, { status: 401 });
+    await recordUpgradeClick(getDb(), user.id);
   } else {
     await recordBrowserEvent(getDb(), body.data);
   }

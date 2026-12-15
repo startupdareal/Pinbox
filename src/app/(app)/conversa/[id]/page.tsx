@@ -4,6 +4,8 @@ import { ConversationScreen, conversationCopy } from "@/components/conversation/
 import { ConversationAside } from "@/components/conversation/ConversationAside";
 import { ConversationNudge } from "@/components/conversation/ConversationNudge";
 import { markNudgedOffChannel, undoNudgedOffChannel, writeNudge } from "../../quadro/actions";
+import { getContact, getFeatures } from "@/server/account/features";
+import { requireUser } from "@/server/auth/session";
 import { getConversation } from "@/server/queries/conversation";
 
 export const metadata: Metadata = { title: conversationCopy.pageTitle };
@@ -11,7 +13,8 @@ export const metadata: Metadata = { title: conversationCopy.pageTitle };
 /** Loads the conversation (request-time data, behind Suspense); 404 if it isn't the user's. */
 async function Conversation({ params }: { params: PageProps<"/conversa/[id]">["params"] }) {
   const { id } = await params;
-  const data = await getConversation(id);
+  const [data, user] = await Promise.all([getConversation(id), requireUser()]);
+  const features = await getFeatures(user.id);
   const { awaiting, title } = data.conversation;
   return (
     <ConversationScreen
@@ -22,6 +25,8 @@ async function Conversation({ params }: { params: PageProps<"/conversa/[id]">["p
           <ConversationNudge
             target={{ id: awaiting.noteId, title, gmailUrl: awaiting.gmailUrl }}
             due={awaiting.state === "DUE"}
+            locked={!features.followUpNudge}
+            supportEmail={getContact().supportEmail}
             actions={{
               write: writeNudge,
               offChannel: markNudgedOffChannel,

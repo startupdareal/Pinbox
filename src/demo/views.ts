@@ -61,6 +61,7 @@ import {
 import { contactStatus } from "@/server/contacts/status";
 import type { AgendaData } from "@/server/queries/agenda";
 import type { BoardData } from "@/server/queries/board";
+import type { BoardNoteCategory } from "@/lib/copy";
 import type { ConversationData } from "@/server/queries/conversation";
 import type { SkippedItem } from "@/server/queries/skipped";
 import type { StatsData } from "@/server/queries/stats";
@@ -318,8 +319,15 @@ export function boardData(
     skippedByReason[note.skipReason ?? "OTHER"] += 1;
   }
   const sync = syncStatus(world, state);
+  const hiddenCategories: BoardNoteCategory[] = [
+    ...switchedOffCategories(switchesFrom(state.settings)),
+    ...(state.settings.showAwaitingReply ? [] : (["AWAITING_REPLY"] as const)),
+  ];
   return {
-    notes: boardNotes(world, state, now, { windowStart, withResolved: true }),
+    // As in the app: a switched-off category hides even the notes moved onto the board.
+    notes: boardNotes(world, state, now, { windowStart, withResolved: true }).filter(
+      (note) => !hiddenCategories.includes(note.category),
+    ),
     sync,
     timeZone: sync.timeZone,
     tilt: state.settings.tiltNotes,
@@ -333,10 +341,7 @@ export function boardData(
     llm: { status: state.connection.status, lastError: null },
     waiting: 0,
     readWindow: { active, saved },
-    hiddenCategories: [
-      ...switchedOffCategories(switchesFrom(state.settings)),
-      ...(state.settings.showAwaitingReply ? [] : (["AWAITING_REPLY"] as const)),
-    ],
+    hiddenCategories,
   };
 }
 

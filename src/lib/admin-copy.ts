@@ -224,6 +224,16 @@ export const adminUsersCopy = {
   ai: "IA",
   model: "Modelo",
   usage: "Uso nos últimos 30 dias",
+  // "Funcionalidades" (PRD 0010 req. 5–6).
+  features: "Funcionalidades",
+  featuresText:
+    "Desativada, a função aparece com um cadeado para a pessoa e não pode ser usada. Vale na hora e fica no registro de acesso.",
+  featuresAdminOnly: "Só administradores podem mudar.",
+  featureOn: "Ativada",
+  featureOff: "Desativada · a pessoa vê o cadeado",
+  featureSaved: (label: string, enabled: boolean, name: string) =>
+    `${label} ${enabled ? "ativada" : "desativada"} para ${name}. Registrado no log de acesso.`,
+  featureFailed: "Não deu para salvar. Tente de novo.",
   usageLabels: {
     notes: "Post-its criados",
     rejected: "Rejeitados",

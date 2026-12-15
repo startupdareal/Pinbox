@@ -3,14 +3,19 @@
 // `dueAt` are recomputed from the rows. "DESFAZER" deletes that row and recomputes again.
 
 import type { PrismaClient } from "@/generated/prisma/client";
+import { FEATURE_LOCKED } from "@/lib/features";
+import { featuresFor } from "../account/features";
 import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
 import { UNDO_WINDOW_MS } from "../notes/feedback";
 import { OPEN_CYCLE, recountCycle } from "./cycle";
 
-type Db = Pick<PrismaClient, "followUp" | "settings" | "$transaction">;
+type Db = Pick<PrismaClient, "followUp" | "settings" | "userFeature" | "$transaction">;
 
 export type OffChannelResult =
-  { ok: true; nudgeId: string; businessDays: number } | { ok: false; reason: "not_found" };
+  | { ok: true; nudgeId: string; businessDays: number }
+  | { ok: false; reason: "not_found" }
+  /** "Cobrança de resposta" is off for this user (PRD 0010 req. 12). */
+  | { ok: false; error: typeof FEATURE_LOCKED };
 
 async function waitSettings(db: Pick<PrismaClient, "settings">, userId: string) {
   const row = await db.settings.findUnique({
@@ -30,6 +35,9 @@ export async function nudgeOffChannel(
   noteId: string,
   now: Date = new Date(),
 ): Promise<OffChannelResult> {
+  // First thing (req. 12): nothing written. Its "DESFAZER" stays open: it only removes
+  // the row this click just made.
+  if (!(await featuresFor(db, userId)).followUpNudge) return { ok: false, error: FEATURE_LOCKED };
   const { days, timeZone } = await waitSettings(db, userId);
   return db.$transaction(async (tx) => {
     // Not after a bounce: the email never arrived, so there's nothing to follow up (req. 25).

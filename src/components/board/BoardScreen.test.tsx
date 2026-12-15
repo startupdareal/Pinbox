@@ -611,4 +611,57 @@ describe("Aguardando post-its on the board (PRD 0005 req. 4, 15, 26–28)", () =
     await userEvent.click(screen.getByRole("button", { name: "Desfazer" }));
     expect(actions.undoOffChannel).toHaveBeenCalledWith("u1");
   });
+
+  // PRD 0010 req. 9–10, 22 (D235).
+  it("locks the Aguardando post-its, keeping the filter and its count", async () => {
+    const contact = { upgradeUrl: "https://pinbox.app/assinar", supportEmail: null };
+    const { container } = show({
+      notes: [...notes, due, waiting],
+      nudge: nudge(),
+      nudgeLocked: true,
+      contact,
+    });
+    expect(filter(/^Aguardando/)).toHaveTextContent("Aguardando · 2");
+    await userEvent.click(filter(/^Aguardando/));
+    const locked = screen.getAllByRole("note", { name: "Cobrança de resposta desativada" });
+    expect(locked).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Cobrar resposta/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Proposta para a Northwind" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Assine agora" })).toHaveLength(2);
+    await expectNoAxeViolations(container);
+  });
+
+  it("closes a dialog opened before the switch when the server says FEATURE_LOCKED", async () => {
+    const actions = {
+      ...nudge(),
+      write: vi.fn(async () => ({ ok: false as const, error: "FEATURE_LOCKED" as const })),
+    };
+    show({ notes: [due], nudge: actions, contact: { upgradeUrl: null, supportEmail: "a@b.co" } });
+    await userEvent.click(screen.getByRole("button", { name: /^Cobrar resposta/ }));
+    expect(
+      await screen.findByText("A cobrança de resposta está desativada na sua conta."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "suporte" })).toHaveAttribute("href", "mailto:a@b.co");
+    expect(screen.queryByRole("dialog", { name: "Cobrar resposta" })).toBeNull();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("says why when Já cobrei por outro canal comes back FEATURE_LOCKED", async () => {
+    const actions = {
+      ...nudge(),
+      offChannel: vi.fn(async () => ({ ok: false as const, error: "FEATURE_LOCKED" as const })),
+    };
+    show({ notes: [due], nudge: actions });
+    await userEvent.click(screen.getByRole("button", { name: /^Cobrar resposta/ }));
+    const dialog = screen.getByRole("dialog", { name: "Cobrar resposta" });
+    await within(dialog).findByText("Oi, Tomás!");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Já cobrei por outro canal" }),
+    );
+    expect(
+      await screen.findByText("A cobrança de resposta está desativada na sua conta."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Fale com o suporte do Pinbox para reativar\./)).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+  });
 });

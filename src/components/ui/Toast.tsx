@@ -15,8 +15,11 @@ import {
 export type ToastOptions = {
   /** The first line; bold when there is a second. */
   message: string;
-  /** A second line, in gray (the resolve snackbar, PRD 0002 req. 14). */
-  detail?: string;
+  /**
+   * A second line, in gray (the resolve snackbar, PRD 0002 req. 14). May hold a link,
+   * e.g. "suporte" in a locked feature's snackbar (PRD 0010 req. 11).
+   */
+  detail?: ReactNode;
   /** The lime hourglass square on the left: only the resolve snackbar has it (D45). */
   icon?: "hourglass";
   /** e.g. { label: "Desfazer", onClick } after "Concluído" (6.6). */

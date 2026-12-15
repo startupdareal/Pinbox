@@ -97,6 +97,25 @@ export const envSchema = z.object({
       .optional(),
   ),
 
+  /**
+   * Where "Assine agora" goes (PRD 0010 req. 19, D236). Optional. Read on the server and
+   * passed down as a prop (D242), so a change needs a restart, not a rebuild.
+   */
+  NEXT_PUBLIC_UPGRADE_URL: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .refine((v) => URL.canParse(v) && new URL(v).protocol === "https:", {
+        error: "must be an https URL, for example https://pinbox.app/assinar",
+      })
+      .optional(),
+  ),
+  /** The support contact: "Fale com o suporte" links and "Assine agora"'s fallback (D236). */
+  NEXT_PUBLIC_SUPPORT_EMAIL: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.email({ error: "must be an e-mail address" }).optional(),
+  ),
+
   LOG_LEVEL: z.preprocess(
     (v) => (v === "" || v === undefined ? "info" : v),
     z.enum(["debug", "info", "warn", "error"], {
@@ -123,6 +142,16 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   if (result.success) return result.data;
   const problems = result.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
   throw new EnvError(problems);
+}
+
+/**
+ * The contact variables that are empty (PRD 0010 req. 19), for the startup warning. Without
+ * both, "Assine agora" is hidden; without the e-mail, "suporte" is plain text.
+ */
+export function missingContactVars(env: Env): string[] {
+  return (["NEXT_PUBLIC_UPGRADE_URL", "NEXT_PUBLIC_SUPPORT_EMAIL"] as const).filter(
+    (name) => env[name] === undefined,
+  );
 }
 
 let cached: Env | undefined;

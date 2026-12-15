@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routes, sidebarSection } from "./routes";
+import { demoBaseOf, routes, sidebarSection } from "./routes";
 
 describe("sidebarSection", () => {
   it.each([
@@ -28,6 +28,25 @@ describe("routes", () => {
     expect(sidebarSection(routes.customBoard("a b"))).toEqual({
       kind: "custom-board",
       boardId: "a b",
+    });
+  });
+});
+
+describe("the two demos (PRD 0010)", () => {
+  it("knows each prefix, and not look-alikes", () => {
+    expect(demoBaseOf("/demo")).toBe("/demo");
+    expect(demoBaseOf("/demo/quadro")).toBe("/demo");
+    expect(demoBaseOf("/demo-free")).toBe("/demo-free");
+    expect(demoBaseOf("/demo-free/admin/usuarios")).toBe("/demo-free");
+    expect(demoBaseOf("/demox")).toBeNull();
+    expect(demoBaseOf("/quadro")).toBeNull();
+  });
+
+  it("marks the sidebar the same under /demo-free", () => {
+    expect(sidebarSection("/demo-free/contatos")).toEqual({ kind: "contacts" });
+    expect(sidebarSection("/demo-free/quadros/b1")).toEqual({
+      kind: "custom-board",
+      boardId: "b1",
     });
   });
 });

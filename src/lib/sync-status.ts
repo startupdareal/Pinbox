@@ -4,6 +4,7 @@
 // polls.
 
 import type { GoogleAccountStatus, SyncState } from "@/generated/prisma/enums";
+import type { Features } from "./features";
 import { formatAgoInline } from "./format";
 
 export type SyncStatusData = {
@@ -17,6 +18,11 @@ export type SyncStatusData = {
   /** Short machine code from the last failed sync (gmail_unavailable…), never content. */
   lastSyncError: string | null;
   timeZone: string;
+  /**
+   * The user's features (PRD 0010 req. 22): an open page refreshes when one changes.
+   * Always set by the server; absent in the demo and older fixtures.
+   */
+  features?: Features;
 };
 
 export type SyncTone = "ok" | "busy" | "warning";

@@ -6,7 +6,7 @@ import { parseUsersQuery } from "@/lib/admin-users";
 import { requireStaff, staffAccess } from "@/server/admin/staff";
 import { searchUsers } from "@/server/admin/users";
 import { getDb } from "@/server/db";
-import { deleteUser, openUser, resyncUser } from "./actions";
+import { deleteUser, openUser, resyncUser, setUserFeature } from "./actions";
 
 // Usuários (PRD 0006 §4.5). The staff check comes first, then the SEARCH_USERS row (without
 // the search text, D151), then the list. The drawer's data comes from its own action.
@@ -31,7 +31,8 @@ async function Users({
       now={now}
       staffName={staff.name}
       canDelete={staff.role === "ADMIN"}
-      actions={{ openUser, resyncUser, deleteUser }}
+      canEditFeatures={staff.role === "ADMIN"}
+      actions={{ openUser, resyncUser, deleteUser, setUserFeature }}
     />
   );
 }

@@ -28,6 +28,8 @@ import { localDay } from "@/lib/local-day";
 import { isReadWindowDays, readWindowStart, DEFAULT_READ_WINDOW_DAYS } from "@/lib/read-window";
 import { zonedToUtc } from "@/lib/zoned-time";
 import { AI_LANGUAGE_NAMES } from "../analysis/classify-prompt";
+import { FEATURE_LOCKED } from "@/lib/features";
+import { featuresFor } from "../account/features";
 import { getDb } from "../db";
 import { jobs } from "../jobs/definitions";
 import { enqueue, getBoss } from "../jobs/queue";
@@ -43,7 +45,13 @@ const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
 
 type Db = Pick<
   PrismaClient,
-  "settings" | "note" | "customBoard" | "boardSuggestion" | "llmConnection" | "$transaction"
+  | "settings"
+  | "note"
+  | "customBoard"
+  | "boardSuggestion"
+  | "llmConnection"
+  | "userFeature"
+  | "$transaction"
 >;
 
 // ─── The input (req. 12, D203) ──────────────────────────────────────────────────────────
@@ -193,7 +201,9 @@ export type SuggestBoardsResult =
   /** The AI found no theme, or every item failed the checks. */
   | { status: "none" }
   /** Fewer than 4 open notes by the time the job ran (D194). */
-  | { status: "too_few" };
+  | { status: "too_few" }
+  /** The feature was turned off after the request (PRD 0010 req. 16): no AI call. */
+  | { status: typeof FEATURE_LOCKED };
 
 /**
  * Asks the AI, checks the answer and saves the batch. The user's pending suggestions from
@@ -207,6 +217,10 @@ export async function runSuggestBoards(
   deps: SuggestBoardsDeps = defaultDeps(),
 ): Promise<SuggestBoardsResult> {
   const log = deps.log.child({ userId, batchId });
+  if (!(await featuresFor(deps.db, userId)).boardSuggestions) {
+    log.info("board suggestions skipped: feature off");
+    return { status: FEATURE_LOCKED };
+  }
   const now = deps.now();
   const notes = await suggestionNotes(deps.db, userId, now);
   if (notes.length < MIN_SUGGESTION_NOTES) {

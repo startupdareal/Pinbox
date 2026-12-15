@@ -5,11 +5,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const order: string[] = [];
 const requireStaff = vi.fn();
 const staffAccess = vi.fn(
-  async (_staff: unknown, action: string, _target: unknown, load: () => unknown) => {
-    order.push(`log:${action}`);
+  async (
+    _staff: unknown,
+    action: string,
+    _target: unknown,
+    load: () => unknown,
+    detail?: string,
+  ) => {
+    order.push(detail ? `log:${action}:${detail}` : `log:${action}`);
     return load();
   },
 );
+const setFeature = vi.fn(async () => {
+  order.push("upsert");
+});
 const userDetails = vi.fn(async () => {
   order.push("read");
   return { id: "x" };
@@ -22,6 +31,7 @@ vi.mock("@/server/admin/staff", () => ({ requireStaff, staffAccess }));
 vi.mock("@/server/admin/users", () => ({ userDetails }));
 vi.mock("@/server/account/delete-account", () => ({ deleteAccount }));
 vi.mock("@/server/admin/resync", () => ({ requestResync }));
+vi.mock("@/server/account/features", () => ({ setFeature }));
 vi.mock("@/server/db", () => ({ getDb: () => ({ user: { findUnique } }) }));
 vi.mock("@/server/jobs/queue", () => ({ enqueue: vi.fn(), getBoss: vi.fn(async () => ({})) }));
 vi.mock("@/server/crypto/encryption", () => ({ secrets: () => ({}) }));
@@ -31,10 +41,15 @@ vi.mock("@/server/log", () => ({
   log: { error: vi.fn(), child: () => ({ info: vi.fn() }) },
 }));
 
-const { deleteUser, openUser, resyncUser } = await import("./actions");
+const { deleteUser, openUser, resyncUser, setUserFeature } = await import("./actions");
 
 const ID = "01a26e07-7b92-7199-9afa-4378d2862d31";
-const admin = { userId: "01a20000-0000-7000-8000-000000000001", name: "Ana", role: "ADMIN" };
+const admin = {
+  userId: "01a20000-0000-7000-8000-000000000001",
+  memberId: "01a20000-0000-7000-8000-0000000000aa",
+  name: "Ana",
+  role: "ADMIN",
+};
 
 beforeEach(() => {
   order.length = 0;
@@ -92,5 +107,51 @@ describe("deleteUser (D157)", () => {
     expect(await deleteUser(ID, "e@exemplo.com")).toBe("not_allowed");
     expect(await deleteUser(admin.userId, "e@exemplo.com")).toBe("not_allowed");
     expect(deleteAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("setUserFeature (PRD 0010 req. 6)", () => {
+  it("logs SET_FEATURE with the detail, then upserts with the staff member's id", async () => {
+    findUnique.mockResolvedValue({ id: ID });
+    expect(await setUserFeature(ID, "FOLLOW_UP_NUDGE", false)).toBe("saved");
+    expect(order).toEqual(["log:SET_FEATURE:FOLLOW_UP_NUDGE=off", "upsert"]);
+    expect(setFeature).toHaveBeenCalledWith(expect.anything(), {
+      userId: ID,
+      feature: "FOLLOW_UP_NUDGE",
+      enabled: false,
+      staffMemberId: admin.memberId,
+    });
+    order.length = 0;
+    expect(await setUserFeature(ID, "BOARD_SUGGESTIONS", true)).toBe("saved");
+    expect(order).toEqual(["log:SET_FEATURE:BOARD_SUGGESTIONS=on", "upsert"]);
+  });
+
+  it("refuses SUPPORT staff, with no log row and no change (D234)", async () => {
+    requireStaff.mockResolvedValue({ ...admin, role: "SUPPORT" });
+    expect(await setUserFeature(ID, "FOLLOW_UP_NUDGE", false)).toBe("not_allowed");
+    expect(order).toEqual([]);
+    expect(setFeature).not.toHaveBeenCalled();
+  });
+
+  it("is a 404 for non-staff", async () => {
+    requireStaff.mockRejectedValue(new Error("NOT_FOUND"));
+    await expect(setUserFeature(ID, "FOLLOW_UP_NUDGE", false)).rejects.toThrow("NOT_FOUND");
+    expect(setFeature).not.toHaveBeenCalled();
+  });
+
+  it("ignores bad input and unknown users", async () => {
+    findUnique.mockResolvedValue({ id: ID });
+    expect(await setUserFeature("nope", "FOLLOW_UP_NUDGE", false)).toBe("failed");
+    expect(await setUserFeature(ID, "ADMIN" as never, false)).toBe("failed");
+    expect(await setUserFeature(ID, "FOLLOW_UP_NUDGE", "no" as never)).toBe("failed");
+    findUnique.mockResolvedValue(null);
+    expect(await setUserFeature(ID, "FOLLOW_UP_NUDGE", false)).toBe("failed");
+    expect(order).toEqual([]);
+  });
+
+  it("says failed when the write fails", async () => {
+    findUnique.mockResolvedValue({ id: ID });
+    setFeature.mockRejectedValueOnce(new Error("db down"));
+    expect(await setUserFeature(ID, "FOLLOW_UP_NUDGE", false)).toBe("failed");
   });
 });

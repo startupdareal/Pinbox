@@ -13,6 +13,7 @@ import {
   skipReasonPlural,
   pageTitle,
 } from "@/lib/copy";
+import { categoryLabel, type BoardCategory } from "@/lib/copy";
 import { cx } from "@/lib/cx";
 import { formatRelative } from "@/lib/format";
 import { routes } from "@/lib/routes";
@@ -32,6 +33,9 @@ export const skippedCopy = {
   none: "Nenhum e-mail ficou fora do quadro.",
   noneForReason: "Nenhum e-mail com esse motivo.",
   moved: "Movido para o quadro.",
+  /** The note's category is switched off in Settings, so the board hides it (D13). */
+  movedOff: (label: string) =>
+    `Movido para ${label}, que está desligado em Configurações. Ligue para ver no quadro.`,
   failed: "Não foi possível salvar. Tente de novo.",
 } as const;
 
@@ -43,7 +47,7 @@ export type SkippedListProps = {
   /** ISO time the page was made on the server. */
   now: string;
   /** "Deveria estar no quadro" (server action). */
-  moveToBoard: (noteId: string) => Promise<{ ok: boolean }>;
+  moveToBoard: (noteId: string) => Promise<{ ok: boolean; offCategory?: BoardCategory }>;
 };
 
 /**
@@ -92,8 +96,9 @@ export function SkippedList({ items, timeZone, now, moveToBoard }: SkippedListPr
     focusIndex.current = shown.findIndex((i) => i.noteId === item.noteId);
     setItemMoved(item.noteId, true);
     let ok = false;
+    let offCategory: BoardCategory | undefined;
     try {
-      ok = (await moveToBoard(item.noteId)).ok;
+      ({ ok, offCategory } = await moveToBoard(item.noteId));
     } catch {
       ok = false;
     }
@@ -102,7 +107,9 @@ export function SkippedList({ items, timeZone, now, moveToBoard }: SkippedListPr
       toast.show({ message: skippedCopy.failed });
       return;
     }
-    toast.show({ message: skippedCopy.moved });
+    toast.show({
+      message: offCategory ? skippedCopy.movedOff(categoryLabel[offCategory]) : skippedCopy.moved,
+    });
     router.refresh();
   }
 

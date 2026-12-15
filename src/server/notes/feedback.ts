@@ -6,6 +6,8 @@ import type {
   RejectReason,
 } from "@/generated/prisma/client";
 import { DEFAULT_FOLLOW_UP_DAYS, isFollowUpDays } from "@/lib/awaiting";
+import type { BoardCategory } from "@/lib/copy";
+import { switchedOffCategories, switchesFrom } from "../analysis/board-category";
 import { OPEN_CYCLE, recountCycle } from "../awaiting/cycle";
 
 // The note's "⋯" menu (PRD req. 30, D3; task 6.6). Every click is saved as a
@@ -67,6 +69,13 @@ async function undoCloseCycle(tx: Tx, noteId: string, closedAs: FollowUpOutcome)
 }
 
 export type FeedbackResult = { ok: true; eventId: string } | { ok: false; reason: "not_found" };
+
+/**
+ * "Deveria estar no quadro": also the category the note went to when its switch in
+ * Settings › "O que vira post-it" is off, so the message can say why it isn't on the board.
+ */
+export type MoveToBoardResult =
+  { ok: true; eventId: string; offCategory?: BoardCategory } | { ok: false; reason: "not_found" };
 export type UndoResult = { ok: true } | { ok: false; reason: "not_found" | "too_late" | "changed" };
 
 /** An open note on the board (not already skipped or finished), or null. */
@@ -210,19 +219,22 @@ export async function reopenNote(
  * "Deveria estar no quadro" (PRD req. 31; task 6.7), on the skipped list: the note goes
  * back to the board in the LLM's category, or Para saber when the LLM had skipped it,
  * marked SHOULD_BE_ON_BOARD so a later analysis keeps it there and it doesn't age out
- * (D21). No undo: "Não é importante" on the board reverses it.
+ * (D21). No undo: "Não é importante" on the board reverses it. With that category switched
+ * off, the board hides it until the switch is on again (D13): the result says so.
  */
 export async function moveToBoard(
   db: FeedbackDb,
   userId: string,
   noteId: string,
-): Promise<FeedbackResult> {
+): Promise<MoveToBoardResult> {
   const note = await db.note.findFirst({
     where: { id: noteId, userId, status: "OPEN", category: "SKIPPED" },
     select: { id: true, threadId: true, llmCategory: true },
   });
   if (!note) return { ok: false, reason: "not_found" };
   const category = note.llmCategory === "SKIPPED" ? "GOOD_TO_KNOW" : note.llmCategory;
+  const settings = await db.settings.findUnique({ where: { userId } });
+  const off = (switchedOffCategories(switchesFrom(settings)) as string[]).includes(category);
   const [, event] = await db.$transaction([
     db.note.update({
       where: { id: note.id },
@@ -233,7 +245,9 @@ export async function moveToBoard(
       select: { id: true },
     }),
   ]);
-  return { ok: true, eventId: event.id };
+  return off
+    ? { ok: true, eventId: event.id, offCategory: category as BoardCategory }
+    : { ok: true, eventId: event.id };
 }
 
 export async function undoFeedback(

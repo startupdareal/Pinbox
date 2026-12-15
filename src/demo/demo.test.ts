@@ -221,6 +221,32 @@ describe("demo actions", () => {
     );
   });
 
+  it("hides Para saber when it's switched off, even a note moved onto the board (D13)", async () => {
+    const [first, second] = skippedItems(getWorld(), getState(), NOW).filter(
+      (i) => i.reason === "NEWSLETTER" || i.reason === "PROMOTION",
+    );
+    expect(await run(demoNoteActions.moveToBoard(first.noteId))).toEqual({
+      ok: true,
+      eventId: expect.any(String),
+    });
+    expect(board().notes.find((n) => n.id === first.noteId)?.category).toBe("GOOD_TO_KNOW");
+
+    expect(await run(demoSaveSettings({ showGoodToKnow: false }))).toEqual({ ok: true });
+    expect(board().notes.filter((n) => n.category === "GOOD_TO_KNOW")).toEqual([]);
+    expect(board().hiddenCategories).toContain("GOOD_TO_KNOW");
+    // Moved while it's off: the action says where it went.
+    expect(await run(demoNoteActions.moveToBoard(second.noteId))).toEqual({
+      ok: true,
+      eventId: expect.any(String),
+      offCategory: "GOOD_TO_KNOW",
+    });
+
+    expect(await run(demoSaveSettings({ showGoodToKnow: true }))).toEqual({ ok: true });
+    const ids = board().notes.map((n) => n.id);
+    expect(ids).toContain(first.noteId);
+    expect(ids).toContain(second.noteId);
+  });
+
   it("hides an Agenda event and brings it back", async () => {
     const params = { view: "lista" as const, week: "2026-12-07", eventId: null };
     const first = agendaData(getWorld(), getState(), params, NOW).events[0];

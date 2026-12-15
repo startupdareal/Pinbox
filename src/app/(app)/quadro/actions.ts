@@ -14,8 +14,10 @@ import {
   reopenNote,
   undoFeedback,
   type FeedbackResult,
+  type MoveToBoardResult,
   type UndoResult,
 } from "@/server/notes/feedback";
+import { FEATURE_LOCKED } from "@/lib/features";
 import { writeNudgeText } from "@/server/awaiting/nudge-text";
 import { nudgeOffChannel, undoOffChannel } from "@/server/awaiting/off-channel";
 
@@ -59,7 +61,7 @@ export async function undoNoteFeedback(eventId: string): Promise<UndoResult> {
 }
 
 /** "Deveria estar no quadro", on the skipped list (6.7). */
-export async function moveNoteToBoard(noteId: string): Promise<FeedbackResult> {
+export async function moveNoteToBoard(noteId: string): Promise<MoveToBoardResult> {
   const user = await requireUser();
   const parsed = id.safeParse(noteId);
   if (!parsed.success) return { ok: false, reason: "not_found" };
@@ -74,23 +76,27 @@ export async function moveNoteToBoard(noteId: string): Promise<FeedbackResult> {
  */
 export async function writeNudge(
   noteId: string,
-): Promise<{ ok: true; text: string } | { ok: false }> {
+): Promise<{ ok: true; text: string } | { ok: false; error?: typeof FEATURE_LOCKED }> {
   const user = await requireUser();
   const parsed = id.safeParse(noteId);
   if (!parsed.success) return { ok: false };
   const result = await writeNudgeText(user.id, parsed.data);
-  return result.ok ? { ok: true, text: result.text } : { ok: false };
+  if (result.ok) return { ok: true, text: result.text };
+  return "error" in result ? { ok: false, error: result.error } : { ok: false };
 }
 
 /** "Já cobrei por outro canal" (req. 15): the wait starts again from now. */
 export async function markNudgedOffChannel(
   noteId: string,
-): Promise<{ ok: true; nudgeId: string; businessDays: number } | { ok: false }> {
+): Promise<
+  { ok: true; nudgeId: string; businessDays: number } | { ok: false; error?: typeof FEATURE_LOCKED }
+> {
   const user = await requireUser();
   const parsed = id.safeParse(noteId);
   if (!parsed.success) return { ok: false };
   const result = await nudgeOffChannel(getDb(), user.id, parsed.data);
-  return result.ok ? result : { ok: false };
+  if (result.ok) return result;
+  return "error" in result ? { ok: false, error: result.error } : { ok: false };
 }
 
 /** Its "DESFAZER". */

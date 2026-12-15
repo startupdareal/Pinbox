@@ -201,7 +201,13 @@ export type BoardData = {
 export async function loadBoard(
   db: Pick<
     PrismaClient,
-    "note" | "googleAccount" | "settings" | "dailySummary" | "llmConnection" | "thread"
+    | "note"
+    | "googleAccount"
+    | "settings"
+    | "dailySummary"
+    | "llmConnection"
+    | "thread"
+    | "userFeature"
   >,
   userId: string,
   now: Date,
@@ -251,8 +257,15 @@ export async function loadBoard(
       },
     }),
   ]);
+  const hiddenCategories: BoardNoteCategory[] = [
+    ...switchedOffCategories(switchesFrom(settings)),
+    ...(showAwaiting ? [] : (["AWAITING_REPLY"] as const)),
+  ];
   return {
-    notes,
+    // A switched-off category shows none of its notes, not even the ones the user moved
+    // onto the board ("Deveria estar no quadro"): they keep that mark and come back when
+    // the switch is on again (D13).
+    notes: notes.filter((note) => !hiddenCategories.includes(note.category)),
     sync,
     timeZone: sync.timeZone,
     tilt: settings?.tiltNotes ?? true,
@@ -263,10 +276,7 @@ export async function loadBoard(
     llm: llm ?? { status: "NOT_CONFIGURED", lastError: null },
     waiting,
     readWindow: { active, saved },
-    hiddenCategories: [
-      ...switchedOffCategories(switchesFrom(settings)),
-      ...(showAwaiting ? [] : (["AWAITING_REPLY"] as const)),
-    ],
+    hiddenCategories,
   };
 }
 

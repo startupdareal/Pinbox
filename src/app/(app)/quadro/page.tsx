@@ -6,6 +6,7 @@ import { DailySummaryCard } from "@/components/board/DailySummaryCard";
 import { SkippedStrip } from "@/components/board/SkippedStrip";
 import { filterFromParam, onBoardCount } from "@/lib/board";
 import { parseReadWindowParam } from "@/lib/read-window";
+import { getContact } from "@/server/account/features";
 import { getBoardData } from "@/server/queries/board";
 import { getBoardWeek } from "@/server/queries/stats";
 import {
@@ -34,6 +35,9 @@ async function Board({ searchParams }: { searchParams: PageProps<"/quadro">["sea
     <BoardScreen
       {...board}
       initialFilter={filterFromParam(params.filtro)}
+      // The flags come with the sync status, one query (PRD 0010 req. 21).
+      nudgeLocked={board.sync.features?.followUpNudge === false}
+      contact={getContact()}
       hasSummary={summary !== null}
       feedback={{
         done: markNoteDone,

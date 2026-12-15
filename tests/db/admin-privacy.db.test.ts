@@ -32,7 +32,8 @@ const { loadMetrics } = await import("@/server/admin/metrics");
 const { loadKpis } = await import("@/server/admin/kpis");
 const { requireStaff, staffAccess } = await import("@/server/admin/staff");
 const { searchUsers, userDetails } = await import("@/server/admin/users");
-const { openUser, resyncUser, deleteUser } = await import("@/app/admin/usuarios/actions");
+const { openUser, resyncUser, deleteUser, setUserFeature } =
+  await import("@/app/admin/usuarios/actions");
 const { KpisScreen } = await import("@/components/admin/KpisScreen");
 const { UsersScreen } = await import("@/components/admin/users/UsersScreen");
 const { ToastProvider } = await import("@/components/ui/Toast");
@@ -235,7 +236,8 @@ describe("nothing from Gmail reaches staff (req. 29)", () => {
             now,
             staffName: staff.name,
             canDelete: true,
-            actions: { openUser, resyncUser, deleteUser },
+            canEditFeatures: true,
+            actions: { openUser, resyncUser, deleteUser, setUserFeature },
           }),
         ),
       );
@@ -249,12 +251,26 @@ describe("nothing from Gmail reaches staff (req. 29)", () => {
     expect(leaks(opened)).toEqual([]);
     expect(leaks(await resyncUser(userId))).toEqual([]);
     expect(await deleteUser(userId, "outra@exemplo.com")).toBe("wrong_email");
+    // PRD 0010: a feature switch, and the drawer and list that show it.
+    expect(await setUserFeature(userId, "FOLLOW_UP_NUDGE", false)).toBe("saved");
+    expect((await openUser(userId))?.details.features).toEqual({
+      followUpNudge: false,
+      boardSuggestions: true,
+    });
+    const listed = await searchUsers(db, { q: "", filter: "todos", page: 1 }, now);
+    expect(listed.rows.find((r) => r.id === userId)?.off).toEqual(["FOLLOW_UP_NUDGE"]);
+    expect(leaks(listed)).toEqual([]);
 
-    // Each of those left its row; the IP truncated.
-    const rows = await db.adminAccessLog.findMany({ select: { action: true, ip: true } });
+    // Each of those left its row; the IP truncated; only SET_FEATURE has a detail.
+    const rows = await db.adminAccessLog.findMany({
+      select: { action: true, ip: true, detail: true },
+    });
     expect(new Set(rows.map((r) => r.action))).toEqual(
-      new Set(["VIEW_KPIS", "SEARCH_USERS", "VIEW_USER", "RESYNC_USER"]),
+      new Set(["VIEW_KPIS", "SEARCH_USERS", "VIEW_USER", "RESYNC_USER", "SET_FEATURE"]),
     );
+    expect(rows.filter((r) => r.detail !== null)).toEqual([
+      { action: "SET_FEATURE", ip: "203.0.113.0", detail: "FOLLOW_UP_NUDGE=off" },
+    ]);
     expect(new Set(rows.map((r) => r.ip))).toEqual(new Set(["203.0.113.0"]));
   });
 });

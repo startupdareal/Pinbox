@@ -5,6 +5,8 @@
 
 import { getEnv } from "@/env";
 import { emailMatches } from "@/lib/admin-users";
+import { featureDetail, isFeatureName, type FeatureName } from "@/lib/features";
+import { setFeature } from "@/server/account/features";
 import { deleteAccount } from "@/server/account/delete-account";
 import { requestResync } from "@/server/admin/resync";
 import { requireStaff, staffAccess } from "@/server/admin/staff";
@@ -82,6 +84,37 @@ export async function deleteUser(userId: string, typedEmail: string): Promise<De
     return result.ok ? "deleted" : result.reason === "staff" ? "not_allowed" : "failed";
   } catch (error) {
     log.error("admin account deletion failed", { userId, err: error });
+    return "failed";
+  }
+}
+
+export type FeatureAnswer = "saved" | "not_allowed" | "failed";
+
+/**
+ * A "Funcionalidades" switch (PRD 0010 req. 6, D234): ADMIN only. Logs SET_FEATURE with
+ * the detail first, then upserts the row. Nothing else about the user changes (req. 8).
+ */
+export async function setUserFeature(
+  userId: string,
+  feature: FeatureName,
+  enabled: boolean,
+): Promise<FeatureAnswer> {
+  const staff = await requireStaff();
+  if (staff.role !== "ADMIN") return "not_allowed";
+  if (!isId(userId) || !isFeatureName(feature) || typeof enabled !== "boolean") return "failed";
+  const db = getDb();
+  if (!(await db.user.findUnique({ where: { id: userId }, select: { id: true } }))) return "failed";
+  try {
+    await staffAccess(
+      staff,
+      "SET_FEATURE",
+      userId,
+      () => setFeature(db, { userId, feature, enabled, staffMemberId: staff.memberId }),
+      featureDetail(feature, enabled),
+    );
+    return "saved";
+  } catch (error) {
+    log.error("admin feature change failed", { userId, feature, err: error });
     return "failed";
   }
 }

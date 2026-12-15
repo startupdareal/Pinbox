@@ -240,3 +240,59 @@ describe("Sugerir quadros in the demo (PRD 0008 D211)", () => {
     expect(getState().suggestions).toEqual([]);
   });
 });
+
+describe("/demo-free: both features off (PRD 0010)", () => {
+  it("locks the waiting post-its and Sugerir quadros, and links to the team area", async () => {
+    visit("/demo-free/quadro?filtro=aguardando");
+    const main = await open(["quadro"]);
+    const banner = within(main).getByRole("complementary", { name: demoCopy.freeLabel });
+    expect(within(banner).getByRole("link", { name: demoCopy.freeAdmin })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/demo-free\/admin\/usuarios\?usuario=/),
+    );
+    expect(
+      within(main).getAllByRole("note", { name: "Cobrança de resposta desativada" }).length,
+    ).toBeGreaterThan(0);
+    expect(within(main).queryByRole("button", { name: /^Cobrar resposta/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Sugerir quadros, bloqueado: desativado na sua conta" }),
+    ).toBeInTheDocument();
+    expect(within(main).getAllByRole("link", { name: "Assine agora" })[0]).toHaveAttribute(
+      "href",
+      "/demo-free/assinar",
+    );
+    // Its own saved state: /demo stays as it was.
+    expect(localStorage.getItem("pinbox-demo-v2")).toBeNull();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("lists the visitor's account first in the team area; a switch there unlocks the app", async () => {
+    const user = userEvent.setup();
+    visit("/demo-free/admin/usuarios?usuario=0193d000-0000-4000-a000-00000000f0ce");
+    const main = await open(["admin", "usuarios"]);
+    const table = within(main).getByRole("table");
+    const [first] = within(table).getAllByRole("rowheader");
+    expect(first).toHaveTextContent("Você");
+    expect(
+      within(first).getByRole("img", {
+        name: "cobrança de resposta e sugestão de quadros desativadas",
+      }),
+    ).toBeInTheDocument();
+    const drawer = await screen.findByRole("dialog", { name: "Você" });
+    await user.click(await within(drawer).findByRole("switch", { name: "Cobrança de resposta" }));
+    expect(
+      await screen.findByText(
+        "Cobrança de resposta ativada para Você. Registrado no log de acesso.",
+      ),
+    ).toBeInTheDocument();
+    expect(getState().accountFeatures).toMatchObject({
+      "0193d000-0000-4000-a000-00000000f0ce": ["BOARD_SUGGESTIONS"],
+    });
+  });
+
+  it("leaves /demo with everything on and no visitor account", async () => {
+    visit("/demo/admin/usuarios?q=voce");
+    const main = await open(["admin", "usuarios"]);
+    expect(within(main).queryByText("voce@suaempresa.com.br")).toBeNull();
+  });
+});

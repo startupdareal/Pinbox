@@ -52,6 +52,7 @@ model User {
   funnelEvents     FunnelEvent[]
   gmailApiUsage    GmailApiMinute[]
   boardSuggestions BoardSuggestion[]
+  features         UserFeature[]
 
   @@map("users")
 }
@@ -887,6 +888,8 @@ model AdminAccessLog {
   at           DateTime    @default(now()) @db.Timestamptz(3)
   /// Truncated before it's written: /24 for IPv4, /48 for IPv6. Null when unknown.
   ip           String?
+  /// What changed, for SET_FEATURE only: "FOLLOW_UP_NUDGE=off" (PRD 0010 req. 4). No other text.
+  detail       String?
 
   @@index([staffUserId, at])
   @@index([at])
@@ -900,6 +903,33 @@ enum AdminAction {
   VIEW_USER
   RESYNC_USER
   DELETE_USER
+  /// A feature turned on or off for one user (PRD 0010 req. 6); `detail` says which.
+  SET_FEATURE
+}
+
+/// A feature staff can turn off for one user (PRD 0010 §4.1). More values may come later.
+enum Feature {
+  /// "Cobrança de resposta": "Cobrar" and the follow-up text (PRD 0005).
+  FOLLOW_UP_NUDGE
+  /// "Sugestão de quadros por IA": "Sugerir quadros" and its panel (PRD 0008).
+  BOARD_SUGGESTIONS
+}
+
+/// A feature's setting for one user. No row means on (D233): turning one back on keeps the
+/// row with `enabled = true`, so the last change stays visible. Changing it never touches
+/// the user's data (PRD 0010 req. 8).
+model UserFeature {
+  userId           String   @map("user_id") @db.Uuid
+  feature          Feature
+  enabled          Boolean
+  /// The StaffMember.id who changed it. A plain ID, no foreign key, like the access log (D246).
+  changedByStaffId String   @map("changed_by_staff_id") @db.Uuid
+  changedAt        DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, feature])
+  @@map("user_features")
 }
 
 /// A day the user opened the app (PRD 0006 req. 5, D135): `day` is the São Paulo date.
@@ -940,8 +970,10 @@ enum FunnelEventName {
   AI_CONNECTED
   FIRST_BOARD_SEEN
   VIDEO_PLAY
-  /// The landing video reached 48 s (PRD 0003 §8).
+  /// The landing video reached 54 s (PRD 0003 §8, PRD 0009 D224).
   VIDEO_COMPLETE
+  /// "Assine agora" on a locked waiting card (PRD 0010 req. 19). Signed in: has the user id.
+  UPGRADE_CLICK
 }
 
 /// A Google account that ever granted access (PRD 0006 req. 20, D131), for Google's user cap

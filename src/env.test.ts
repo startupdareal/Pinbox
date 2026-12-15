@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { EnvError, envSchema, parseEnv } from "./env";
+import { EnvError, envSchema, missingContactVars, parseEnv } from "./env";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
@@ -65,6 +65,33 @@ describe("parseEnv", () => {
       "GOOGLE_USER_CAP must be a whole number, 0 or more",
       "GOOGLE_OAUTH_STATUS must be testing or production",
       "GOOGLE_GRANT_SALT must be at least 32 characters (run `pnpm gen:secrets`)",
+    ]);
+  });
+
+  it("reads the contact variables (PRD 0010 req. 19), both optional", () => {
+    const env = parseEnv(valid);
+    expect(env.NEXT_PUBLIC_UPGRADE_URL).toBeUndefined();
+    expect(env.NEXT_PUBLIC_SUPPORT_EMAIL).toBeUndefined();
+    expect(missingContactVars(env)).toEqual([
+      "NEXT_PUBLIC_UPGRADE_URL",
+      "NEXT_PUBLIC_SUPPORT_EMAIL",
+    ]);
+    const set = parseEnv({
+      ...valid,
+      NEXT_PUBLIC_UPGRADE_URL: "https://pinbox.example/assinar",
+      NEXT_PUBLIC_SUPPORT_EMAIL: "suporte@pinbox.example",
+    });
+    expect(missingContactVars(set)).toEqual([]);
+    expect(missingContactVars(parseEnv({ ...valid, NEXT_PUBLIC_UPGRADE_URL: "" }))).toHaveLength(2);
+    expect(
+      problemsFor({
+        ...valid,
+        NEXT_PUBLIC_UPGRADE_URL: "http://pinbox.example/assinar",
+        NEXT_PUBLIC_SUPPORT_EMAIL: "suporte",
+      }),
+    ).toEqual([
+      "NEXT_PUBLIC_UPGRADE_URL must be an https URL, for example https://pinbox.app/assinar",
+      "NEXT_PUBLIC_SUPPORT_EMAIL must be an e-mail address",
     ]);
   });
 

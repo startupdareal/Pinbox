@@ -232,4 +232,20 @@ describe('"Sugerir quadros" in the sidebar (PRD 0008 req. 1–4)', () => {
     await screen.findByText("Renovação Northwind");
     await expectNoAxeViolations(document.body);
   });
+
+  it.each([true, false])(
+    "is locked when the feature is off, with or without an AI connection (D244; canSuggest %s)",
+    async (canSuggest) => {
+      renderWith({ canSuggest, suggestLocked: true, suggestions: actions, supportEmail: null });
+      const locked = screen.getByRole("button", {
+        name: "Sugerir quadros, bloqueado: desativado na sua conta",
+      });
+      expect(screen.queryByRole("button", { name: "Sugerir quadros IA" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Sugerir quadros IA" })).toBeNull();
+      await userEvent.click(locked);
+      expect(actions.request).not.toHaveBeenCalled();
+      expect(screen.getByText(/A sugestão de quadros está desativada/)).toBeInTheDocument();
+      await expectNoAxeViolations(document.body);
+    },
+  );
 });

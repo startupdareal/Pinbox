@@ -4,6 +4,7 @@
 // and the visitor's changes (store.ts), with the demo's actions (actions.ts). It renders
 // only in the browser: the changes live in localStorage, and the server has no data.
 
+import { ALL_ON, featuresWithOff, type Contact, type FeatureName } from "@/lib/features";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { use, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -41,7 +42,7 @@ import { filterFromParam, onBoardCount } from "@/lib/board";
 import { pageTitle } from "@/lib/copy";
 import { localDay } from "@/lib/local-day";
 import { parseReadWindowParam } from "@/lib/read-window";
-import { routes } from "@/lib/routes";
+import { DEMO_FREE_BASE, routes } from "@/lib/routes";
 import { boardWeek, parseStatsPeriod, parseStatsTab } from "@/lib/stats";
 import { knownTimeZones, timeZoneOptions } from "@/lib/time-zones";
 import { parseAdminPeriod } from "@/server/admin/time";
@@ -65,7 +66,7 @@ import {
   demoUserActions,
   demoUsersPage,
 } from "./admin";
-import { getWorld, resetState, useDemoState } from "./store";
+import { DEMO_VISITOR_ID, getWorld, inFreeDemo, resetState, useDemoState } from "./store";
 import {
   agendaData,
   boardData,
@@ -79,6 +80,12 @@ import {
 import { demoCopy } from "./copy";
 import { demoSuggestionActions } from "./suggestions";
 import { DEMO_EMAIL } from "./world";
+
+/**
+ * "Assine agora" in the demo opens the demo's own page that says where it would go; the
+ * support e-mail stays unset, so "suporte" is plain words (PRD 0010).
+ */
+const DEMO_CONTACT: Contact = { upgradeUrl: `${DEMO_FREE_BASE}/assinar`, supportEmail: null };
 
 /** Boards deleted in this visit: their page shows nothing while the board page opens. */
 const deletedBoards = new Set<string>();
@@ -157,6 +164,9 @@ function DemoShell({ path }: { path: string }) {
 
   // The staff area's two pages, in their own frame (AdminShell) as in the app.
   const adminPage = path === "/admin" || path === "/admin/usuarios";
+  // /demo-free: the visitor's account as staff set it in the demo's admin; /demo: all on.
+  const free = inFreeDemo();
+  const features = free ? featuresWithOff(state.accountFeatures[DEMO_VISITOR_ID] ?? []) : ALL_ON;
 
   function reset() {
     resetState();
@@ -167,21 +177,28 @@ function DemoShell({ path }: { path: string }) {
 
   const query = useMemo(() => Object.fromEntries(search.entries()), [search]);
   const { title, screen } = adminPage
-    ? renderAdminScreen(path, query, state.deletedAccounts, now)
+    ? renderAdminScreen(path, query, state.deletedAccounts, state.accountFeatures, now)
     : renderScreen(path, query, {
         world,
         state,
         now,
         onNavigate: (href) => router.push(href),
         onReset: reset,
+        features,
       });
 
-  useEffect(() => keepTitle(`${title} · ${demoCopy.label} · Pinbox`), [title]);
+  const label = free ? demoCopy.freeLabel : demoCopy.label;
+  useEffect(() => keepTitle(`${title} · ${label} · Pinbox`), [title, label]);
 
   if (adminPage) {
     return (
       <AdminShell staffName={DEMO_STAFF_NAME}>
-        <DemoBanner onReset={reset} text={demoCopy.adminText} className="" />
+        <DemoBanner
+          onReset={reset}
+          label={label}
+          text={free ? demoCopy.freeAdminText : demoCopy.adminText}
+          className=""
+        />
         {screen}
       </AdminShell>
     );
@@ -203,10 +220,24 @@ function DemoShell({ path }: { path: string }) {
             .map(({ id, name }) => ({ id, name }))}
           sync={syncStatus(world, state)}
           canSuggest={state.connection.status === "CONNECTED"}
+          suggestLocked={!features.boardSuggestions}
+          supportEmail={DEMO_CONTACT.supportEmail}
           suggestions={demoSuggestionActions}
         />
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 p-6 outline-none nav:p-10">
-          <DemoBanner onReset={reset} />
+          <DemoBanner
+            onReset={reset}
+            label={label}
+            text={free ? demoCopy.freeText : demoCopy.text}
+            link={
+              free
+                ? {
+                    href: `${routes.adminUsers}?usuario=${DEMO_VISITOR_ID}`,
+                    text: demoCopy.freeAdmin,
+                  }
+                : undefined
+            }
+          />
           {screen}
         </main>
       </div>
@@ -216,22 +247,32 @@ function DemoShell({ path }: { path: string }) {
 
 function DemoBanner({
   onReset,
+  label = demoCopy.label,
   text = demoCopy.text,
+  link,
   className = "mb-8",
 }: {
   onReset: () => void;
+  label?: string;
   text?: string;
+  /** /demo-free: between the app and the admin, where the switches are (PRD 0010). */
+  link?: { href: string; text: string };
   className?: string;
 }) {
   return (
     <aside
-      aria-label={demoCopy.label}
+      aria-label={label}
       className={`${className} flex flex-wrap items-center justify-between gap-4 rounded-m border-2 border-black bg-tertiary p-4`}
     >
       <p className="min-w-0 flex-[1_1_420px] text-body-s">
-        <strong>{demoCopy.label}.</strong> {text}
+        <strong>{label}.</strong> {text}
       </p>
       <div className="flex flex-wrap gap-2">
+        {link && (
+          <Link href={link.href} className={buttonClasses({ variant: "secondary", size: "s" })}>
+            {link.text}
+          </Link>
+        )}
         <Button variant="secondary" size="s" onClick={onReset}>
           {demoCopy.reset}
         </Button>
@@ -249,9 +290,10 @@ function renderAdminScreen(
   path: string,
   query: Record<string, string>,
   deleted: readonly string[],
+  switched: Readonly<Record<string, FeatureName[]>>,
   now: Date,
 ): { title: string; screen: ReactNode } {
-  const accounts = demoAccounts(deleted);
+  const accounts = demoAccounts(deleted, switched);
   if (path === "/admin") {
     return {
       title: `${adminCopy.kpis} · Admin`,
@@ -274,6 +316,7 @@ function renderAdminScreen(
         now={now}
         staffName={DEMO_STAFF_NAME}
         canDelete
+        canEditFeatures
         actions={demoUserActions}
       />
     ),
@@ -286,16 +329,27 @@ type ScreenContext = {
   now: Date;
   onNavigate: (href: string) => void;
   onReset: () => void;
+  /** The visitor's features: all on in /demo, as set in the admin in /demo-free. */
+  features: { followUpNudge: boolean; boardSuggestions: boolean };
 };
 
 /** The demo's router: the app's paths under /demo, each with its page's props. */
 function renderScreen(
   path: string,
   query: Record<string, string>,
-  { world, state, now, onNavigate, onReset }: ScreenContext,
+  { world, state, now, onNavigate, onReset, features }: ScreenContext,
 ): { title: string; screen: ReactNode } {
   const timeZone = state.settings.timeZone;
   const segments = path.split("/").filter(Boolean);
+  const nudgeLocked = !features.followUpNudge;
+
+  // Where "Assine agora" goes in the demo.
+  if (path === "/assinar") {
+    return {
+      title: demoCopy.upgradeTitle,
+      screen: <NotFound title={demoCopy.upgradeTitle} text={demoCopy.upgradeText} />,
+    };
+  }
 
   if (path === "/" || path === "/quadro") {
     const data = boardData(world, state, now, parseReadWindowParam(query.dias));
@@ -310,6 +364,8 @@ function renderScreen(
           hasSummary={summary !== null}
           feedback={demoNoteActions}
           nudge={demoNudgeActions}
+          nudgeLocked={nudgeLocked}
+          contact={DEMO_CONTACT}
           skipped={<SkippedStrip byReason={skippedByReason} />}
           summary={
             <DailySummaryCard
@@ -369,6 +425,8 @@ function renderScreen(
                 }}
                 due={data.awaiting.state === "DUE"}
                 actions={demoNudgeActions}
+                locked={nudgeLocked}
+                supportEmail={DEMO_CONTACT.supportEmail}
               />
             )
           }
@@ -489,6 +547,7 @@ function renderScreen(
           timeZone={timeZone}
           tilt={state.settings.tiltNotes}
           now={now.toISOString()}
+          nudgeLocked={nudgeLocked ? DEMO_CONTACT : undefined}
           actions={
             <BoardActions
               boardId={board.id}

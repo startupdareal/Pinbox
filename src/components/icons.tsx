@@ -123,11 +123,15 @@ export function LogoMark({ size = 32 }: { size?: number }) {
   );
 }
 
+/**
+ * The one padlock (PRD 0010 §6): locked features, and the sidebar's privacy line. The
+ * shape is the design's.
+ */
 export function LockIcon(props: IconProps) {
   return (
     <Icon strokeWidth={2.4} {...props}>
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </Icon>
   );
 }

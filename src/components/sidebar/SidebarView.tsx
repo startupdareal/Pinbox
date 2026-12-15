@@ -15,7 +15,7 @@ import {
 } from "../icons";
 import type { SuggestionActions } from "@/lib/board-suggestions";
 import type { SyncStatusData } from "@/lib/sync-status";
-import { SuggestBoards } from "../suggestions/SuggestBoards";
+import { LockedSuggestBoards, SuggestBoards } from "../suggestions/SuggestBoards";
 import { SyncStatus } from "../sync/SyncStatus";
 import { StatsLink } from "./StatsLink";
 import { Tag } from "../ui/Tag";
@@ -33,6 +33,10 @@ export type SidebarViewProps = {
   sync: SyncStatusData | null;
   /** "Sugerir quadros" shows only with a working AI connection (PRD 0008 req. 4, D199). */
   canSuggest?: boolean;
+  /** The feature is off: the locked button, whatever `canSuggest` says (PRD 0010, D244). */
+  suggestLocked?: boolean;
+  /** "suporte" in the locked button's note links here when set (PRD 0010 req. 14). */
+  supportEmail?: string | null;
   /** What the panel calls on the board; without them the button links to the board. */
   suggestions?: SuggestionActions | null;
 };
@@ -78,6 +82,8 @@ export function SidebarView({
   boards,
   sync,
   canSuggest = false,
+  suggestLocked = false,
+  supportEmail = null,
   suggestions = null,
 }: SidebarViewProps) {
   const section: SidebarSection = pathname ? sidebarSection(pathname) : { kind: "none" };
@@ -175,10 +181,16 @@ export function SidebarView({
             )}
           </ul>
         )}
-        {canSuggest && (
+        {suggestLocked ? (
           <div className="flex flex-col gap-2">
-            <SuggestBoards actions={onMainBoard ? suggestions : null} />
+            <LockedSuggestBoards supportEmail={supportEmail} />
           </div>
+        ) : (
+          canSuggest && (
+            <div className="flex flex-col gap-2">
+              <SuggestBoards actions={onMainBoard ? suggestions : null} />
+            </div>
+          )
         )}
       </div>
 

@@ -10,8 +10,10 @@ import {
   type SuggestionActions,
   type SuggestionCard,
 } from "@/lib/board-suggestions";
+import { lockedCopy } from "@/lib/features";
 import { routes } from "@/lib/routes";
-import { MagicWand } from "../icons";
+import { SupportLine } from "../features/SupportLine";
+import { LockIcon, MagicWand } from "../icons";
 import { useToast } from "../ui/Toast";
 
 // "Sugerir quadros" under "Meus quadros" (PRD 0008 §4.1–4.2): the button, and on the board
@@ -47,6 +49,55 @@ function TriggerContent() {
   );
 }
 
+/**
+ * The button when the feature is off (PRD 0010 req. 14–15): gray, the wand faded, a
+ * padlock tile instead of "IA". It never opens the panel or asks the server; a click
+ * shows or hides why. `?sugerir=1` is dropped without asking.
+ */
+export function LockedSuggestBoards({ supportEmail }: { supportEmail: string | null }) {
+  const [showNote, setShowNote] = useState(false);
+  const noteId = useId();
+  return (
+    <>
+      <Suspense fallback={null}>
+        <OpenFromLink onOpen={ignore} />
+      </Suspense>
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-label={lockedCopy.suggestLabel}
+        aria-describedby={showNote ? noteId : undefined}
+        title={lockedCopy.suggestTitle}
+        onClick={() => setShowNote((shown) => !shown)}
+        className="flex min-h-12 w-full cursor-not-allowed items-center gap-3 rounded-m bg-gray-400 px-4 text-left text-button-m leading-[1.3] text-[#595959]"
+      >
+        <MagicWand className="flex-none opacity-45" />
+        <span className="flex-auto">{lockedCopy.suggest}</span>
+        <span
+          aria-hidden="true"
+          className="flex size-[26px] flex-none items-center justify-center rounded-s bg-white text-black"
+        >
+          <LockIcon size={14} />
+        </span>
+      </button>
+      {/* Always in the page, so the text is announced when it appears. */}
+      <p
+        id={noteId}
+        aria-live="polite"
+        className="empty:hidden rounded-m bg-white px-3 py-2 text-body-xss"
+      >
+        {showNote && (
+          <>
+            {lockedCopy.suggestNote} <SupportLine supportEmail={supportEmail} />
+          </>
+        )}
+      </p>
+    </>
+  );
+}
+
+const ignore = () => {};
+
 export type SuggestBoardsProps = {
   /** Null outside the board, or before the page knows where it is: the button is a link. */
   actions: SuggestionActions | null;
@@ -69,6 +120,7 @@ export function SuggestBoards({ actions }: SuggestBoardsProps) {
 
 function SuggestPanel({ actions }: { actions: SuggestionActions }) {
   const toast = useToast();
+  const router = useRouter();
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>({ kind: "loading" });
@@ -93,6 +145,12 @@ function SuggestPanel({ actions }: { actions: SuggestionActions }) {
       if (start.state === "too_few") return show({ kind: "too_few" });
       if (start.state === "limit") return show({ kind: "limit" });
       if (start.state === "no_llm") return show({ kind: "error" });
+      if (start.state === "locked") {
+        // Turned off after this page loaded (PRD 0010 req. 22): the refresh locks the button.
+        setOpen(false);
+        router.refresh();
+        return;
+      }
       // Queued: ask every 1.5 s for at most 30 s (req. 16–17).
       const deadline = Date.now() + SUGGESTION_POLL_TIMEOUT_MS;
       while (run.current === id) {
@@ -105,7 +163,7 @@ function SuggestPanel({ actions }: { actions: SuggestionActions }) {
     } catch {
       show({ kind: "error" });
     }
-  }, [actions]);
+  }, [actions, router]);
 
   const openPanel = useCallback(() => {
     setOpen(true);

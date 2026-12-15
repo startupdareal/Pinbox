@@ -74,4 +74,18 @@ describe("POST /api/funnel (PRD 0006 req. 6, D136)", () => {
       data: { sessionId: ID },
     });
   });
+
+  it('stores "Assine agora" with the user id only, and refuses it signed out (D243)', async () => {
+    getCurrentUser.mockResolvedValueOnce(null);
+    expect((await post({ name: "UPGRADE_CLICK" })).status).toBe(401);
+    expect(create).not.toHaveBeenCalled();
+    getCurrentUser.mockResolvedValueOnce({ id: "u1" });
+    expect((await post({ name: "UPGRADE_CLICK" })).status).toBe(204);
+    expect(create).toHaveBeenCalledWith({
+      data: { name: "UPGRADE_CLICK", userId: "u1", at: expect.any(Date) },
+    });
+    // Not as an anonymous browser event, and nothing else rides along.
+    expect((await post({ name: "UPGRADE_CLICK", sessionId: ID })).status).toBe(400);
+    expect((await post({ name: "UPGRADE_CLICK", userId: "u2" })).status).toBe(400);
+  });
 });

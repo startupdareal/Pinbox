@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Contact } from "@/lib/features";
 import type { BoardNote } from "@/lib/board";
 import { Note } from "../board/Note";
 import { Tag } from "../ui/Tag";
@@ -25,6 +26,8 @@ export type CustomBoardScreenProps = {
   now: string;
   /** The header's buttons: "Editar objetivo" and the "⋯" menu (9.5). */
   actions?: ReactNode;
+  /** "Cobrança de resposta" is off: pinned Aguardando post-its render locked (PRD 0010). */
+  nudgeLocked?: Contact;
 };
 
 /**
@@ -40,6 +43,7 @@ export function CustomBoardScreen({
   tilt,
   now,
   actions,
+  nudgeLocked,
 }: CustomBoardScreenProps) {
   const at = new Date(now);
   return (
@@ -69,7 +73,13 @@ export function CustomBoardScreen({
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-x-6 gap-y-8 p-1">
             {notes.map((note) => (
               <li key={note.id} className="flex flex-col *:grow">
-                <Note note={note} now={at} timeZone={timeZone} tilt={tilt} />
+                <Note
+                  note={note}
+                  now={at}
+                  timeZone={timeZone}
+                  tilt={tilt}
+                  nudgeLocked={nudgeLocked}
+                />
               </li>
             ))}
           </ul>

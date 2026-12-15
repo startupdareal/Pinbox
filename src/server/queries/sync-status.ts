@@ -1,6 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { SyncStatusData } from "@/lib/sync-status";
+import { featuresFor } from "../account/features";
 
 /**
  * A sync job gives up after 30 min (jobs.*.defaults.expireInSeconds). A "running" state
@@ -10,13 +11,16 @@ import type { SyncStatusData } from "@/lib/sync-status";
 export const STALE_RUNNING_MS = 35 * 60 * 1000;
 const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
 
-/** What the sync status line needs (task 4.7). No tokens, no email content. */
+/**
+ * What the sync status line needs (task 4.7), and the features, so an open page sees a
+ * change within a poll (PRD 0010 req. 22). No tokens, no email content.
+ */
 export async function loadSyncStatus(
-  db: Pick<PrismaClient, "googleAccount" | "settings">,
+  db: Pick<PrismaClient, "googleAccount" | "settings" | "userFeature">,
   userId: string,
   now: Date = new Date(),
 ): Promise<SyncStatusData> {
-  const [account, settings] = await Promise.all([
+  const [account, settings, features] = await Promise.all([
     db.googleAccount.findUnique({
       where: { userId },
       select: {
@@ -29,6 +33,7 @@ export async function loadSyncStatus(
       },
     }),
     db.settings.findUnique({ where: { userId }, select: { timeZone: true } }),
+    featuresFor(db, userId),
   ]);
   const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE;
   if (!account) {
@@ -39,6 +44,7 @@ export async function loadSyncStatus(
       lastSyncedAt: null,
       lastSyncError: null,
       timeZone,
+      features,
     };
   }
   const running = account.syncState === "FIRST_SYNC" || account.syncState === "SYNCING";
@@ -50,5 +56,6 @@ export async function loadSyncStatus(
     lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null,
     lastSyncError: account.lastSyncError,
     timeZone,
+    features,
   };
 }

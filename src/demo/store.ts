@@ -2,6 +2,8 @@
 // The mailbox itself is rebuilt from the seed on every visit (world.ts), with dates
 // relative to now; this holds only the changes, by the seed's stable ids.
 
+import { FEATURES, type FeatureName } from "@/lib/features";
+import { DEMO_FREE_BASE, currentDemoBase } from "@/lib/routes";
 import { useSyncExternalStore } from "react";
 import type { BoardBuildState, NoteOverride, NoteStatus } from "@/generated/prisma/enums";
 import type { SavedConnection } from "@/components/settings/LlmConnectionSection";
@@ -9,6 +11,21 @@ import { DEFAULT_SETTINGS, type SettingsView } from "@/lib/settings";
 import { buildWorld, DEMO_TIME_ZONE, type DemoFeedback, type DemoWorld } from "./world";
 
 export const DEMO_STORAGE_KEY = "pinbox-demo-v2";
+/** /demo-free keeps its own changes, so each demo starts as it should (PRD 0010). */
+export const DEMO_FREE_STORAGE_KEY = "pinbox-demo-free-v2";
+
+/** True on /demo-free: the visitor's account has both features off until staff turn them on. */
+export function inFreeDemo(): boolean {
+  return currentDemoBase() === DEMO_FREE_BASE;
+}
+
+const storageKey = () => (inFreeDemo() ? DEMO_FREE_STORAGE_KEY : DEMO_STORAGE_KEY);
+
+/**
+ * The visitor's own account in /demo-free's admin ("Você"), so a switch there locks or
+ * unlocks the app around it. A made-up id, like every demo account's.
+ */
+export const DEMO_VISITOR_ID = "0193d000-0000-4000-a000-00000000f0ce";
 
 export type DemoBoard = {
   id: string;
@@ -56,6 +73,12 @@ export type DemoState = {
   suggestions: DemoSuggestion[];
   /** Accounts deleted in the demo's admin area (/demo/admin/usuarios), by id. */
   deletedAccounts: string[];
+  /**
+   * "Funcionalidades" switched in the demo's admin (PRD 0010, D241), by account id: the
+   * features turned off. An account not listed keeps its made-up default. Older saves
+   * have none.
+   */
+  accountFeatures: Record<string, FeatureName[]>;
   settings: SettingsView;
   connection: SavedConnection;
 };
@@ -85,6 +108,8 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
     ],
     suggestions: [],
     deletedAccounts: [],
+    // /demo-free: both features off for the visitor; /demo: everything on (PRD 0010).
+    accountFeatures: inFreeDemo() ? { [DEMO_VISITOR_ID]: [...FEATURES] } : {},
     settings: { ...DEFAULT_SETTINGS, timeZone: DEMO_TIME_ZONE },
     connection: {
       provider: "OLLAMA",
@@ -100,7 +125,7 @@ export function initialState(source: DemoWorld = getWorld()): DemoState {
 
 function read(): DemoState {
   try {
-    const saved = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY) ?? "null") as DemoState | null;
+    const saved = JSON.parse(localStorage.getItem(storageKey()) ?? "null") as DemoState | null;
     // Another version (or something else under the key): start over.
     if (saved?.version === 2 && Array.isArray(saved.boards)) {
       const fresh = initialState();
@@ -123,7 +148,7 @@ export function getState(): DemoState {
 function publish(next: DemoState) {
   state = next;
   try {
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey(), JSON.stringify(next));
   } catch {
     // Full or blocked: keep the change for this visit only.
   }
@@ -138,7 +163,7 @@ export function updateState(change: (current: DemoState) => DemoState) {
 /** "Restaurar demo": back to the seed, as on the first visit. */
 export function resetState() {
   try {
-    localStorage.removeItem(DEMO_STORAGE_KEY);
+    localStorage.removeItem(storageKey());
   } catch {
     // Nothing saved to remove.
   }
@@ -149,7 +174,7 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   // Another tab changed the demo: show the same.
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== DEMO_STORAGE_KEY) return;
+    if (event.key !== storageKey()) return;
     state = read();
     listener();
   };

@@ -214,6 +214,23 @@ describe("Deveria estar no quadro (PRD req. 31)", () => {
     expect((await reload(n.id)).category).toBe("GOOD_TO_KNOW");
   });
 
+  it("says when the note's category is switched off, so the board hides it (D13)", async () => {
+    await db.settings.create({ data: { userId, showGoodToKnow: false } });
+    const newsletter = await skipped("SKIPPED");
+    expect(await moveToBoard(db, userId, newsletter.id)).toEqual({
+      ok: true,
+      eventId: expect.any(String),
+      offCategory: "GOOD_TO_KNOW",
+    });
+    expect((await reload(newsletter.id)).override).toBe("SHOULD_BE_ON_BOARD");
+
+    const action = await skipped("NEEDS_ACTION");
+    expect(await moveToBoard(db, userId, action.id)).toEqual({
+      ok: true,
+      eventId: expect.any(String),
+    });
+  });
+
   it("works only on the user's own open skipped notes", async () => {
     const onBoard = await note();
     const other = await db.user.create({ data: { email: "outra@exemplo.com.br" } });
