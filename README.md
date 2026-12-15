@@ -1,29 +1,98 @@
 # Pinbox
 
-Pinbox reads your Gmail and pins what matters on a board of post-its: emails that need a
-reply, an action or have a deadline, plus a short daily summary. Everything else goes to
-"Ignorados". The interface is in Brazilian Portuguese.
+**Your inbox as a board of post-its.** Pinbox reads your Gmail and pins only what matters:
+the emails that need a reply, an action or have a deadline, the ones still waiting for
+someone's answer, and a short daily summary. Everything else goes to "Ignorados". It never
+sends, changes or deletes anything in your Gmail.
 
-Pinbox is **read-only**. It asks Google for `gmail.readonly` and nothing more, and a test
-(`tests/guards/gmail-readonly.test.ts`) fails if the code ever calls a Gmail endpoint
-that sends, modifies, trashes, deletes, labels or inserts.
+![The board: a daily summary, category filters and one post-it per conversation that needs you](docs/screenshots/board.png)
 
-Pinbox **never touches Google Calendar**. The Agenda is Pinbox's own: it lists the
-meetings, interviews and deadlines the AI finds in your emails, stored in Pinbox's
-database. Nothing is created or changed in your Google Agenda, Pinbox asks for no Calendar
-scope, and a test (`tests/guards/calendar-api.test.ts`) fails if any code calls a Calendar
-API. To put an event in your calendar yourself, use **Baixar .ics** and open the file.
+<sub>The demo board, with a made-up inbox. The interface is in Brazilian Portuguese.</sub>
 
-It has two processes:
+## What it does
+
+- **Sorts every conversation** into Precisa responder (needs a reply), Precisa de ação
+  (needs an action), Prazos (deadlines), Para saber (good to know) or Ignorados (skipped),
+  and writes a short post-it for each one that needs you.
+- **Watches the emails you sent.** A question, proposal or invoice you sent becomes an
+  "Aguardando resposta" (waiting for a reply) post-it. If nobody answers, Pinbox drafts a
+  short follow-up for you to copy. It never sends it.
+- **Builds an Agenda** from the meetings, interviews and deadlines it finds in your
+  emails, without touching Google Calendar. Each event can be downloaded as an `.ics`
+  file.
+- **Custom boards**: describe a goal ("my move in January") and the AI gathers the
+  conversations that belong to it. It can also suggest boards from themes in your
+  post-its.
+- **Stats for nerds**: how much reading time Pinbox saved you, how it's calculated, and
+  every post-it you rejected as a mistake.
+- **An admin area** for the team, with product metrics and per-account feature switches.
+  It shows aggregates only and never anything that came from a user's Gmail.
+
+| Stats for nerds                                                        | The team's admin area                                           |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------- |
+| ![Stats: time saved and what Pinbox found](docs/screenshots/stats.png) | ![Admin: aggregate product metrics](docs/screenshots/admin.png) |
+
+**Try it without Google or an AI key.** Run the app (steps below) and open
+`http://localhost:3000/demo`. It's the full interface on a made-up inbox, and what you
+change stays in your browser. `/demo-free` is the same demo with two features locked, to
+show the per-account switches from the admin side.
+
+## How it's built
+
+**Privacy is enforced by tests, not only by promises.**
+
+- **Read-only Gmail.** Pinbox asks Google for `gmail.readonly` and nothing more, and
+  `tests/guards/gmail-readonly.test.ts` fails if the code ever calls a Gmail endpoint that
+  sends, modifies, trashes, deletes, labels or inserts.
+- **No Google Calendar at all.** The Agenda is Pinbox's own. There's no Calendar scope,
+  and `tests/guards/calendar-api.test.ts` fails if any code calls a Calendar API.
+- **Email text isn't kept.** Bodies are read in memory to be analyzed and never stored or
+  logged. `tests/guards/schema.test.ts` checks the database schema for this, and that
+  tokens and keys are only stored encrypted.
+- **Staff never see Gmail data**, as Google's Limited Use policy requires. The admin area
+  shows aggregates, hides any slice under 10 people, and
+  `tests/guards/admin-privacy.test.ts` checks its code never reads note titles, summaries
+  or AI suggestions.
+
+**Bring your own AI.** Each user connects their own model: Anthropic, OpenAI, Gemini,
+Azure OpenAI, any OpenAI-compatible server, or a local Ollama, so their emails never leave
+their machine. Every answer must match a JSON schema. An invalid answer is retried once,
+then replaced by a plain fallback post-it. Prompts are versioned files in `prompts/`, and
+`evals/` holds labeled test inboxes to score a prompt or model before switching to it.
+
+**Two processes, one database.**
+
+```mermaid
+flowchart LR
+  Browser -->|Next.js app| Web[Web app]
+  Web --> DB[(Postgres)]
+  Worker[Worker: pg-boss jobs] --> DB
+  Worker -->|read-only| Gmail[Gmail API]
+  Worker --> AI[The user's AI provider]
+```
 
 - **The web app** (Next.js): sign-in, the board, conversations, contacts, the Agenda,
-  Stats for nerds and settings.
-- **The worker** (pg-boss): Gmail sync, LLM analysis, the daily summary and custom boards.
-  It runs separately, and nothing gets synced or analyzed unless it is running.
+  Stats, settings and the admin area.
+- **The worker** (pg-boss): Gmail sync, AI analysis, the daily summary and custom boards.
+  It runs separately, and nothing gets synced or analyzed unless it's running.
 
-Both use one Postgres database.
+**Tested.** About 2,300 tests: unit and UI tests (jsdom, with axe accessibility checks)
+and database tests against a real Postgres, plus the guard tests above. CI runs typecheck,
+lint, formatting, tests and the build on every push.
 
-## What you need
+**Built from written specs.** Each feature started as a PRD, and `tasks/` keeps each
+one's task list with the decisions made along the way and why.
+
+**Stack:** Next.js 16 and React 19, TypeScript, Prisma 7 on Postgres 17, pg-boss, Auth.js
+(Google sign-in), Tailwind CSS 4, Zod and Vitest.
+
+## Running it locally
+
+A full Gmail setup takes a Google Cloud OAuth client (step 3). For the demo alone, skip
+step 3: put placeholder values in `GOOGLE_CLIENT_ID` (it must end with
+`.apps.googleusercontent.com`) and `GOOGLE_CLIENT_SECRET`, and no AI connection is needed.
+
+### What you need
 
 - Node.js 24 or newer.
 - pnpm 12. Run `corepack enable` once and the version in `package.json` is used.
@@ -33,7 +102,7 @@ Both use one Postgres database.
   OpenAI-compatible server, or a local [Ollama](https://ollama.com). You pick it inside
   the app after signing in.
 
-## 1. Install and configure
+### 1. Install and configure
 
 ```sh
 pnpm install          # also generates the Prisma client
@@ -49,7 +118,7 @@ locally.
 key that encrypts tokens and API keys in the database. If you lose `ENCRYPTION_KEY`, the
 stored Google tokens and LLM keys can't be decrypted. Sign in again and re-enter the key.
 
-## 2. Start the database
+### 2. Start the database
 
 ```sh
 pnpm db:up        # Postgres 17 in Docker, on 127.0.0.1:5432, waits until it's healthy
@@ -59,7 +128,7 @@ pnpm db:migrate   # creates the tables
 The first start also creates `pinbox_test`, a second database used only by `pnpm test:db`.
 `pnpm db:down` stops the container. The data stays in the `pinbox-pg` Docker volume.
 
-## 3. Create the Google OAuth client (Testing mode)
+### 3. Create the Google OAuth client (Testing mode)
 
 Pinbox signs you in with Google and reads Gmail through the same consent. For local use,
 the OAuth client stays in **Testing** mode, with your own account as a test user. Taking
@@ -93,7 +162,7 @@ In [Google Cloud Console](https://console.cloud.google.com):
 > apps in Testing mode after a week. Pinbox then shows "O Google encerrou o acesso" with
 > a **Reconectar Gmail** button. Click it and sign in again. Your board is kept.
 
-## 4. Run it
+### 4. Run it
 
 Use two terminals:
 
@@ -138,7 +207,7 @@ Then choose _Local (Ollama)_ with the address `http://localhost:11434`. This nee
 analyzed. With Ollama, it never leaves your machine. OAuth tokens and API keys are
 encrypted in the database, and they are never logged or sent to the browser.
 
-### Demo data (optional)
+#### Demo data (optional)
 
 ```sh
 pnpm db:seed
@@ -149,7 +218,7 @@ contacts, a custom board, a daily summary, Agenda events and Stats history. It i
 and UI work. That address
 can't sign in through Google, and the seed refuses any database that isn't on localhost.
 
-### Upgrading an existing database to v2
+#### Upgrading an existing database to v2
 
 After `pnpm db:migrate`, run once:
 
@@ -161,7 +230,7 @@ It fills in the card lengths that "time saved" needs for notes made before v2. I
 to run more than once and prints only counts. Older notes get Agenda events the next time
 their conversation is analyzed.
 
-### Upgrading an existing database to the Stats ledger (v4)
+#### Upgrading an existing database to the Stats ledger (v4)
 
 After `pnpm db:migrate` (and the v2 step above), run once, in this order:
 
@@ -193,7 +262,7 @@ pnpm build
 pnpm eval
 ```
 
-This runs the email classifier on 26 made-up threads (`evals/classify-thread/cases.ts`)
+This runs the email classifier on 35 made-up threads (`evals/classify-thread/cases.ts`)
 and scores the results: the category, and where a case states them, the skip reason,
 action kind, due date and Agenda events. Set `EVAL_PROVIDER`, `EVAL_MODEL` and `EVAL_API_KEY` in
 `.env.local` first. Each run sends those threads to the provider and is billed by it.
@@ -233,6 +302,9 @@ This project hasn't been deployed yet. When it is:
 | `src/server`     | Auth, Gmail (read-only), LLM providers, analysis, jobs, queries.              |
 | `worker/`        | The worker's entry point.                                                     |
 | `prompts/`       | Versioned LLM prompts.                                                        |
+| `evals/`         | Labeled made-up inboxes that score the prompts on a model you pick.           |
+| `src/demo`       | The browser-only demo at `/demo` and `/demo-free`.                            |
+| `tests/guards`   | The privacy and read-only guard tests.                                        |
 | `prisma/`        | Schema, migrations and the demo seed.                                         |
 | `tests/db`       | Database tests.                                                               |
 | `tasks/`         | The PRD and the task list, with the decisions made along the way.             |
